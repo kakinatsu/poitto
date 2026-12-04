@@ -359,7 +359,7 @@ type DashboardView = {
 
 type Pace =
   | { readonly kind: "on_track"; readonly daysLeft: number; readonly perDay: Yen }
-  | { readonly kind: "settlement_due"; readonly perDay: Yen };   // 目安日を過ぎた。残り日数は 1 として計算する
+  | { readonly kind: "settlement_due"; readonly perDay: Yen };   // 目安日の当日か、過ぎた。残り日数は 1 として計算する
 ```
 
 `settlement_due` を別の場合にするのは、要件が目安日の超過時に「精算時期です」と表示すると定めているためである［要件 §5.1］。画面は `kind` で表示を分ける。
@@ -403,7 +403,7 @@ type Pace =
 | 関数 | 要件 | 性質 |
 | :--- | :--- | :--- |
 | `buildDashboard(input): DashboardView` | 要件 §5.1・§6 平時ダッシュボード | 外部払いが個別枠を超えても、`spendableRemaining` から二重に引かれない（例2） |
-| `pace(spendable: Yen, today, target): Pace` | 要件 §5.1・§6（`floor`、超過時は 1 日） | `perDay × daysLeft ≦ spendable`（`spendable ≧ 0` のとき） |
+| `pace(spendable: Yen, today, target): Pace` | 要件 §5.1・§6（`floor`、目安日の当日と超過時は 1 日） | `perDay × daysLeft ≦ spendable`（`spendable ≧ 0` のとき） |
 
 ### 4.5 明細（`domain/statement/`）
 
@@ -514,7 +514,7 @@ interface SettlementRepository {
 
 | 項目 | 決定 | 理由 |
 | :--- | :--- | :--- |
-| 「次回精算目安日までの残り日数」に今日を含むか | `残り日数 = 目安日 − 今日`（目安日当日は 0 → 超過と同じく 1 として扱う）。今日は含めない | 目安日当日に「あと 0 日」とならないようにするため。要件 §5.1 の「超過時は 1」と一貫する |
+| 「次回精算目安日までの残り日数」に今日を含むか | `残り日数 = 目安日 − 今日`（目安日当日は 0 → 超過と同じく 1 として扱う）。今日は含めない | 目安日当日に「あと 0 日」とならないようにするため。要件 §5.1 の「超過時は 1」と一貫する。当日から「精算時期です」と表示する |
 | 確認ダイアログの確認を、サーバーでも求めるか | 求める。`completeSettlement` の要求に確認済みの印を付けさせ、無ければ 409 を返す | 画面を通らない呼び出し（再送や将来の別の画面）でも、確認なしで確定しないようにするため |
 | 完了時の失敗をいくつ返すか | すべてを配列で返す | 画面で、足りない入力をまとめて示すため |
 
