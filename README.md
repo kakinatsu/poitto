@@ -8,8 +8,9 @@
 
 1. [要件定義書](docs/requirements.md) — 目的、用語・設計原則、機能要件、計算ロジックと具体数値トレース
 2. [アーキテクチャ・開発ガイドライン](docs/architecture.md) — 技術スタック、境界設計、型安全規約、認証・機密対策、テスト・CI 方針
-3. [開発方針（AGENTS.md）](AGENTS.md) — 開発・レビュー・変更範囲のルール
-4. [レビュー手順（.agents/verifier.md）](.agents/verifier.md) — 別セッションによる PR レビュー基準
+3. [コード構成・コーディング規約](docs/coding-guide.md) — フォルダ構成、ライブラリ選定、書き方の約束と、それを機械で強制するしくみ
+4. [開発方針（AGENTS.md）](AGENTS.md) — 開発・レビュー・変更範囲のルール
+5. [レビュー手順（.agents/verifier.md）](.agents/verifier.md) — 別セッションによる PR レビュー基準
 
 ## 採用予定の技術スタック
 
