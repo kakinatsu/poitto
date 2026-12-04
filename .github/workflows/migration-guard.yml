@@ -5,6 +5,11 @@
 #
 # 検知したらチェックを失敗させる。2 回に分けた 2 回目の PR など、意図した変更であれば、
 # PR にラベル destructive-migration-ok を付ける。チェックが再実行され、警告だけを出して成功する。
+#
+# マイグレーションが変わっていない PR では、検査のジョブをスキップする。
+# on.pull_request.paths で絞らないのは、ワークフローごとスキップされると、
+# このチェックを必須にしたとき「待機中」のまま PR をマージできなくなるためである。
+# ジョブを if でスキップした場合は、必須チェックとしては成功扱いになる。
 
 name: Migration guard
 
@@ -15,21 +20,46 @@ on:
 permissions:
   contents: read
 
+env:
+  # wrangler.toml.example の migrations_dir と一致させる
+  MIGRATIONS_DIR: migrations
+
 jobs:
-  check:
-    name: 破壊的マイグレーションの検知
+  changes:
+    name: マイグレーションの変更有無
     runs-on: ubuntu-latest
     timeout-minutes: 5
+    outputs:
+      migrations: ${{ steps.diff.outputs.migrations }}
     steps:
       - uses: actions/checkout@v7
         with:
           # 比較元（PR のベース）との差分を取るため、履歴をすべて取得する
           fetch-depth: 0
 
+      - id: diff
+        env:
+          BASE_SHA: ${{ github.event.pull_request.base.sha }}
+        run: |
+          if git diff --quiet "${BASE_SHA}...HEAD" -- "${MIGRATIONS_DIR}/*.sql"; then
+            echo "migrations=false" >> "$GITHUB_OUTPUT"
+          else
+            echo "migrations=true" >> "$GITHUB_OUTPUT"
+          fi
+
+  check:
+    name: 破壊的マイグレーションの検知
+    needs: changes
+    if: needs.changes.outputs.migrations == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          fetch-depth: 0
+
       - name: マイグレーションを検査
         env:
           BASE_SHA: ${{ github.event.pull_request.base.sha }}
-          # wrangler.toml.example の migrations_dir と一致させる
-          MIGRATIONS_DIR: migrations
           ALLOW_DESTRUCTIVE: ${{ contains(github.event.pull_request.labels.*.name, 'destructive-migration-ok') }}
         run: bash .github/scripts/check-destructive-migrations.sh "$BASE_SHA"

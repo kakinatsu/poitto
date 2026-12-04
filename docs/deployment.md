@@ -21,6 +21,8 @@ main に push されると（PR をマージすると）、GitHub Actions が次
 
 リポジトリ変数 `DEPLOY_ENABLED` が `true` になるまで、ワークフローは何もせずスキップされる。アプリのコードと Cloudflare 側の準備が揃う前に、main への push のたびに失敗するのを避けるためである。
 
+文書だけの変更（`docs/` 配下、`*.md`、`.agents/` 配下）では、ワークフローは動かない。本番に載るファイルが変わらないためである。1 回の push に文書以外の変更が 1 つでも含まれれば、通常どおり動く。
+
 Actions の画面から手動で実行することもできる（workflow_dispatch）。用途は、コードを変えずにデプロイだけをやり直すことである。
 
 ### 1.1 このしくみで防ぎたい失敗
@@ -133,6 +135,8 @@ Secret の名前は、アプリの初期構築で決める。
 - 新しいマイグレーションに含まれる `DROP`・`RENAME`・`DELETE FROM`
 
 失敗すると、該当する行が PR の「Files changed」に注釈として表示される。
+
+マイグレーションの `.sql` が変わっていない PR では、検査のジョブは「スキップ」と表示される。このチェックをブランチ保護の必須チェックにする場合は、ジョブ「破壊的マイグレーションの検知」を指定する。スキップされたジョブは、必須チェックとしては成功扱いになる（[GitHub Docs: Troubleshooting required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)）。ワークフローの `paths` 条件で絞り込まないのは、ワークフローごとスキップされると必須チェックが「待機中」のまま残り、PR をマージできなくなるためである。
 
 2 回に分けた 2 回目の PR など、意図した変更であれば、PR にラベル `destructive-migration-ok` を付ける。チェックが再実行され、注釈を警告として残したまま成功する。このラベルは、初めて使うときに「Issues → Labels」で作っておく。
 

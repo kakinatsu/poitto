@@ -15,6 +15,12 @@ name: Deploy
 on:
   push:
     branches: [main]
+    # 文書だけの変更では動かさない。本番に載るファイルが変わらないためである。
+    # 1 回の push に文書以外の変更が 1 つでも含まれれば、通常どおり動く。
+    paths-ignore:
+      - "docs/**"
+      - "**/*.md"
+      - ".agents/**"
   # 失敗したデプロイを、コードを変えずにやり直すための手動実行
   workflow_dispatch:
 
