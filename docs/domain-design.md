@@ -34,12 +34,12 @@
 
 値の型（`Yen`・`NonNegativeYen`・`PositiveYen`・`RatioBp`・`PlainDate`・`Instant`・各 ID）は、[コード構成・コーディング規約](coding-guide.md) §4.1 のとおりとする。本書では次を追加で決める。
 
-- **入力の上限**：`NonNegativeYen` と `PositiveYen` を外部の入力から作る関数（`Yen.input`）は、1億円を超える値を拒む［要件 §6 金額の制約。PR #17 で追加を提案中］。計算の途中で作る `Yen`（符号付き）には上限を課さない。
+- **入力の上限**：`NonNegativeYen` と `PositiveYen` を外部の入力から作る関数（`Yen.input`）は、1億円を超える値を拒む［要件 §6 金額の制約］。計算の途中で作る `Yen`（符号付き）には上限を課さない。
 - **`PlainMonth`**：年と月の組（例：2026 年 12 月）。給料月と年払いの更新月の判定に使う。
 - **`Month`**：1〜12 の整数。年払いの更新月に使う。
 - **`DayOfMonth`**：1〜31 の整数。給料日に使う。
 - **`OffsetDays`**：0〜27 の整数。給料日から精算目安日までの日数 N に使う［要件 §5.4］。
-- **`NonEmptyText`**：前後の空白を除いて 1 文字以上の文字列。カテゴリ名・返済先の名称などに使う［schema §1.7］。
+- **`NonEmptyText`**：前後の空白を除いて 1 文字以上の文字列。カテゴリ名・返済先の名称などに使う［schema §1.7］置き場所は `src/domain/non-empty-text.ts` とする。
 
 ## 3. ドメインモデル
 
@@ -112,10 +112,10 @@ type ShortcutError =
 
 ```ts
 type RecurringCost =
-  | { readonly kind: "fixed";          readonly id: RecurringCostId; readonly name: NonEmptyText; readonly group: CostGroup; readonly amount: NonNegativeYen }
-  | { readonly kind: "annual_reserve"; readonly id: RecurringCostId; readonly name: NonEmptyText; readonly group: CostGroup; readonly annualAmount: PositiveYen; readonly renewalMonth: Month }
-  | { readonly kind: "variable";       readonly id: RecurringCostId; readonly name: NonEmptyText; readonly group: CostGroup }
-  | { readonly kind: "occasional";     readonly id: RecurringCostId; readonly name: NonEmptyText; readonly group: CostGroup };
+  | { readonly kind: "fixed";          readonly id: RecurringCostId; readonly name: NonEmptyText; readonly costGroup: CostGroup; readonly amount: NonNegativeYen }
+  | { readonly kind: "annual_reserve"; readonly id: RecurringCostId; readonly name: NonEmptyText; readonly costGroup: CostGroup; readonly annualAmount: PositiveYen; readonly renewalMonth: Month }
+  | { readonly kind: "variable";       readonly id: RecurringCostId; readonly name: NonEmptyText; readonly costGroup: CostGroup }
+  | { readonly kind: "occasional";     readonly id: RecurringCostId; readonly name: NonEmptyText; readonly costGroup: CostGroup };
 
 type CostGroup = "living" | "subscription" | "debt_minimum" | "other";
 ```
@@ -127,6 +127,8 @@ type CostLine =
   | { readonly state: "confirmed";   readonly source: RecurringCostRef | "adhoc"; readonly name: NonEmptyText; readonly amount: NonNegativeYen }
   | { readonly state: "unconfirmed"; readonly source: RecurringCostRef & { readonly kind: "variable" }; readonly name: NonEmptyText };
 ```
+
+完了した精算の行は、すべて確定している。履歴では `Extract<CostLine, { state: "confirmed" }>` を `ConfirmedCostLine` と名付けて使う。
 
 下書きを作るときの各行の初期状態［schema §5.2］は、1 つの関数で作る。
 
@@ -208,6 +210,7 @@ function validateForCompletion(
   cycle: OpenCycle,
   current: CurrentCycleTotals,          // 今のサイクルのデビット入力合計・途中補充合計・外部払い入力合計
   next: { readonly variableBudget: NonNegativeYen; readonly rule: SweepRule },
+  previous: PreviousActuals,            // 前回の精算の実績。低い変動費の確認（§3.3）の判定に使う
   acknowledged: { readonly lowVariable: boolean },
 ): Result<ReadySettlement, readonly CompletionError[]>;
 
@@ -292,9 +295,20 @@ type Transfer =
 type CompletedSettlement = {
   readonly id: SettlementId;
   readonly cycleId: CycleId;
-  readonly input: ReadySettlement;
+  readonly input: CompletedInput;
   readonly result: SettlementResult;
   readonly completedAt: Instant;
+};
+
+// 完了時の入力の写し。schema §5.1・§5.2 が保存している列だけで作れる形にする
+type CompletedInput = {
+  readonly salary: NonNegativeYen;
+  readonly extraIncome: NonNegativeYen;
+  readonly extraIncomeMemo: NonEmptyText | null;
+  readonly costLines: readonly ConfirmedCostLine[];
+  readonly debitActualBalance: NonNegativeYen;
+  readonly external: ExternalEntry;
+  readonly nextVariableBudget: NonNegativeYen;
 };
 
 // 要件 §5.3-6
@@ -308,6 +322,13 @@ type UndoError =
   | { readonly type: "NotLatest" }
   | { readonly type: "NextCycleNotEmpty" };
 ```
+
+`CompletedSettlement` は、`ReadySettlement` を持たない。`db` は履歴の一覧や取り消しのために、D1 の行から `CompletedSettlement` を組み立てる。そのとき、次の 2 つの理由で `ReadySettlement` は作れないためである。
+
+- `ReadySettlement` を作れるのは `validateForCompletion` だけで、それは開いたサイクル（`OpenCycle`）を受け取る。完了した精算のサイクルは閉じている。
+- 配分ルール（`SweepRule`）は、schema §5.1 に保存していない。完了後にマスタの配分ルールを変えると、当時のルールは DB から分からない。当時の配分の結果は `extra_repayment`・`savings` の列と振替の行に残っているので、履歴の表示には足りる。
+
+そこで、`ReadySettlement` は「完了するときの計算の入力」専用とし、完了後は保存した列だけから作れる `CompletedInput` に置き換える。`result` の各値も、schema §5.1 の計算結果の 8 列と §5.3 の振替の行から作る。`allocation` は、`total_sweep` が 0 以上なら `surplus`（`extra_repayment`・`savings` の列）、負なら `deficit`（`shortfall` は `total_sweep` の符号を反転した値）とする。
 
 ### 3.6 ダッシュボード
 
@@ -388,7 +409,7 @@ type Pace =
 
 | 関数 | 要件 | 性質 |
 | :--- | :--- | :--- |
-| `renderStatement(rows, adjustments): string` | 要件 §5.7 | カテゴリ別の合計の和が総合計と一致する。支払方法の文字列を含まない |
+| `renderStatement(rows, adjustments): string` | 要件 §5.7 | カテゴリ別の合計の和が、調整分を含まない総合計と一致する（調整分は末尾に別の行で併記する）。支払方法だけを入れ替えた入力に対して、出力が変わらない |
 
 ## 5. 不変条件の置き場所
 
@@ -396,12 +417,12 @@ type Pace =
 
 | 不変条件 | 型 | 生成関数 | DB の `CHECK` | テスト |
 | :--- | :---: | :---: | :---: | :--- |
-| 金額は整数で、入力は 0〜1億円 | ○ | ○ | ○ | 性質 |
+| 金額は整数で、入力は 0〜1億円（`PositiveYen` の項目は 1〜1億円） | ○ | ○ | ○ | 性質 |
 | 比率は 0〜10000 | ○ | ○ | ○ | 性質 |
 | 配分ルールごとの必須項目 | ○（§3.4） | ― | ○ | 例 |
 | 閉じたサイクルの支出を編集しない | ○（§3.1） | ― | ― | 結合 |
 | 0 円の振替を作らない | ○（§1.3） | ― | ○（`amount >= 1`） | 性質 |
-| 完了した精算には結果がすべてある | ○（`CompletedSettlement`） | ― | ○ | 例 |
+| 完了した精算には入力と結果がすべてある | ○（`CompletedSettlement`・`CompletedInput`） | ― | ○ | 結合（行からの組み立て） |
 | 計算は検証を通った入力でしか行わない | ○（`ReadySettlement` の `private` コンストラクター） | ○ | ― | ― |
 | 追加返済＋貯金＝総スイープ額 | ― | ― | ― | 性質 |
 | 実残高は、入力後に支出が変わったら無効 | ― | ○（`ReadySettlement.validateForCompletion`） | トリガー［schema §4.4］ | 結合・シナリオ |
@@ -435,7 +456,7 @@ interface SettlementRepository {
 | :--- | :--- | :--- |
 | `recordExpense`・`editExpense`・`deleteExpense` | `ExpenseRepository` | 要件 §5.2 |
 | `recordShortcutExpense` | `ExpenseRepository`・`SettingsRepository` | 要件 §5.2 |
-| `recordTopUp`・`editTopUp`・`deleteTopUp` | `TopUpRepository` | 要件 §5.2 |
+| `recordTopUp`・`editTopUp`・`deleteTopUp` | `DebitTopUpRepository` | 要件 §5.2 |
 | `getDashboard` | `DashboardRepository`・`Clock` | 要件 §5.1 |
 | `startSettlement`・`updateSettlementStep` | `SettlementRepository` | 要件 §5.3 |
 | `completeSettlement` | `SettlementRepository`・`Clock` | 要件 §5.3 |
@@ -453,10 +474,11 @@ interface SettlementRepository {
 | メソッドとパス | ユースケース |
 | :--- | :--- |
 | `GET /api/dashboard` | `getDashboard` |
-| `GET /api/expenses` ／ `POST /api/expenses` | 今のサイクルの一覧 ／ `recordExpense` |
+| `GET /api/expenses` ／ `POST /api/expenses` | 今のサイクルの支出の一覧 ／ `recordExpense` |
 | `PATCH /api/expenses/:id` ／ `DELETE /api/expenses/:id` | `editExpense` ／ `deleteExpense` |
 | `POST /api/shortcut/expenses` | `recordShortcutExpense`（Bearer トークン。Access をバイパス） |
-| `POST /api/top-ups` ／ `PATCH`・`DELETE /api/top-ups/:id` | 途中補充の記録・修正・削除 |
+| `GET /api/top-ups` ／ `POST /api/top-ups` | 今のサイクルの途中補充の一覧［要件 §5.2］ ／ `recordTopUp` |
+| `PATCH /api/top-ups/:id` ／ `DELETE /api/top-ups/:id` | `editTopUp` ／ `deleteTopUp` |
 | `GET /api/settlement/draft` ／ `POST /api/settlement/draft` | 下書きの取得 ／ `startSettlement` |
 | `PUT /api/settlement/draft/steps/:step` | `updateSettlementStep`（ステップ 1〜4 の入力） |
 | `POST /api/settlement/draft/complete` | `completeSettlement` |
@@ -477,6 +499,7 @@ interface SettlementRepository {
 | ショートカットのトークンが無い・誤り | 401 | ― |
 | 対象が無い（`CategoryNotFound` など） | 404 | ― |
 | `DefaultCategoryNotSet` | 422 | 初期設定で既定カテゴリを選ぶよう促す |
+| `CategoryArchived` | 422 | アーカイブ済みのカテゴリは指定できないことを示す |
 | `SalaryMissing`・`CostLineUnconfirmed`・`DebitBalanceMissing`・`ExternalMissing` | 422 | 該当するステップへ戻す |
 | `LowVariableNotAcknowledged` | 409 | 確認ダイアログを出し、確認後に再送する |
 | `DebitBalanceStale` | 409 | ステップ 3 へ戻し、実残高を入れ直させる |

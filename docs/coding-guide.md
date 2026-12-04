@@ -60,6 +60,7 @@
     ├── worker.ts              # Workers の入口。依存を組み立て、fetch と scheduled（Cron）を束ねる
     ├── domain/                # 【内部】計算とルール。純粋な TS だけで書く
     │   ├── ids.ts             # CycleId などの ID 型
+    │   ├── non-empty-text.ts  # 空でない文字列（カテゴリ名・返済先の名称など）
     │   ├── money/             # 円（Yen）・比率（RatioBp）の型と演算
     │   ├── calendar/          # 暦日（PlainDate）・時刻（Instant）・給料日・精算目安日・給料月
     │   ├── budget/            # ダッシュボードの計算（理論残高・実質あと使える額・ペース）［要件 §5.1］
@@ -141,16 +142,22 @@ flowchart LR
 | `web` | ✕ | ✕ | ○ | ✕ | ✕ | `app-type.ts` だけ | ― |
 | `worker.ts` | ○ | ○ | ✕ | ○ | ○ | ○ | ✕ |
 
-外部ライブラリの import も、層ごとに絞る。
+どの層も `src/worker.ts` を import しない。`worker.ts` は依存を組み立てる側であり、組み立てられる側から参照されると循環するためである。
+
+外部ライブラリの import も、層ごとに絞る。表にないもの（`node:*`・`cloudflare:*` を含む）は、すべて禁止する。
 
 | 層 | import してよい外部ライブラリ |
 | :--- | :--- |
-| `domain`・`usecase` | `better-result` だけ。テストのファイルは、加えて `vitest` と `fast-check` |
+| `domain`・`usecase` | `better-result` だけ |
 | `contract` | `zod` だけ |
+| `domain`・`contract` のテスト（`*.test.ts`） | その層の分に加えて、`vitest` と `fast-check` |
 | `db` | `drizzle-orm`・`zod`・`better-result` |
-| `runtime` | `better-result` |
+| `runtime` | `better-result`（Web Push の実装に着手するときに見直す） |
 | `api` | `hono`・`@hono/zod-validator`・`zod`・`better-result` |
-| `web` | `react` などの画面用ライブラリと、Hono RPC のクライアント（`hono/client`） |
+| `web` | `react` などの画面用ライブラリと、Hono RPC のクライアント（`hono/client`）。段階 5 で確定する |
+| `test/` | 上の表に加えて、`vitest`・`fast-check`・`@cloudflare/vitest-plugin` |
+
+禁止は「許すもの以外をすべて禁じる」形（ホワイトリスト）で書く。「禁じるものを並べる」形だと、並べ忘れたライブラリ（例：`node:crypto`）を素通りさせるためである。`usecase` のテストは `test/integration/` に置くので（本書 §2.1）、`usecase` のフォルダにはテストのファイルが無い。
 
 画面が API の型を使うのは、Hono RPC で API の応答の型を画面に伝えるためである［architecture §2］。画面が読み込むのは、型だけを書いた `src/api/app-type.ts` に限る。`import type` は JavaScript に変換すると消えるので、サーバーのコードが画面に混ざることはない。
 
@@ -176,7 +183,7 @@ flowchart LR
 | 入力の検証 | Zod ＋ `@hono/zod-validator` | 4.6.7 ／ 0.9.1 | 既定どおり。スキーマから TS の型を作れるので、型・検証・ドキュメントが 1 か所で済む |
 | D1 へのアクセス | Drizzle ORM ＋ drizzle-kit | 0.45.4 ／ 0.31.11 | 既定どおり。1.0 は RC のため、安定版を使う（本書 §3.3） |
 | Result 型 | better-result | 3.0.1 | Rust の Result に最も近い（本書 §3.3） |
-| テスト | Vitest ＋ `@vitest/coverage-v8` | 5.1.2 ／ 5.1.2 | 既定どおり。カバレッジの下限を CI で強制する |
+| テスト | Vitest ＋ `@vitest/coverage-istanbul` | 5.1.2 ／ 5.1.2 | 既定どおり。カバレッジの下限を CI で強制する。Workers 上のテストは V8 のカバレッジに対応せず、Istanbul を使うよう公式に案内されている（[Known issues](https://developers.cloudflare.com/workers/testing/vitest-integration/known-issues/)）。Node.js 側も同じ方式にそろえる |
 | Workers 上のテスト | `@cloudflare/vitest-plugin` | 1.10.3 | 旧 `@cloudflare/vitest-pool-workers`（2026-08 に改名）。本物の Workers ランタイムとローカルの D1 でテストできる。Vitest 4.1 以上・5 に対応 |
 | 性質ベースのテスト | fast-check | 4.11.0 | 「どんな入力でも、追加返済＋貯金＝総スイープ額」のような性質を、ランダムな入力で確かめる（本書 §5.2） |
 | ミューテーションテスト | Stryker（`@stryker-mutator/core` ＋ `@stryker-mutator/vitest-runner`） | 10.1.1 | コードをわざと壊し（例：`<` を `<=` に変える）、テストが落ちるかを確かめる。Vitest 5 で動くことを手元で確認済み |
@@ -265,7 +272,7 @@ const signed: Yen = salary;       // OK：0 以上の円は、符号付きの円
 ```
 
 - 円の演算は、`Yen` の関数だけで行う。`+`・`-`・`*`・`/` の結果は `number` になり、`Yen` に入れると型エラーになる。
-- Branded Type の値を作る関数の中だけは、`number` を `Yen` とみなす型アサーション（`as`）を使ってよい。例外は `domain/money/`・`domain/calendar/`・`domain/ids.ts` に限り、lint で強制する（本書 §6）。`as` の前の検査が正しいかは型検査では分からないので、性質ベースのテストとミューテーションテストで確かめる。
+- Branded Type の値を作る関数の中だけは、`number` を `Yen` とみなす型アサーション（`as`）を使ってよい。例外は `domain/money/`・`domain/calendar/`・`domain/ids.ts`・`domain/non-empty-text.ts` に限り、lint で強制する（本書 §6）。`as` の前の検査が正しいかは型検査では分からないので、性質ベースのテストとミューテーションテストで確かめる。
 
 ### 4.2 不変のデータと、新しい値を返すメソッド
 
@@ -284,35 +291,27 @@ const signed: Yen = salary;       // OK：0 以上の円は、符号付きの円
   - 「検証を通った値だけ」を表す class（例：精算の `ReadySettlement`）には、`#` で始まる private フィールドを 1 つ持たせる。TS は型を構造で比べるので、`private` コンストラクターだけでは、同じ形のオブジェクトリテラルを代入できてしまう。手元で確認済みである。
 
 ```ts
-// src/domain/settlement/settlement-draft.ts（イメージ）
-export class SettlementDraft {
-  readonly cycleId: CycleId;
-  readonly salary: NonNegativeYen | null;
-  readonly debitActualBalance: NonNegativeYen | null;
+// src/domain/settlement/ready-settlement.ts（イメージ。型の全体は domain-design §3.5）
+export class ReadySettlement {
+  readonly salary: NonNegativeYen;
+  readonly debitActualBalance: NonNegativeYen;
+  // ほかのフィールドも、すべて readonly
+  readonly #validated = true; // 同じ形のオブジェクトリテラルを代入できなくする
 
-  private constructor(
-    cycleId: CycleId,
-    salary: NonNegativeYen | null,
-    debitActualBalance: NonNegativeYen | null,
-  ) {
-    this.cycleId = cycleId;
+  private constructor(salary: NonNegativeYen, debitActualBalance: NonNegativeYen) {
     this.salary = salary;
     this.debitActualBalance = debitActualBalance;
   }
 
-  static start(cycleId: CycleId): SettlementDraft {
-    return new SettlementDraft(cycleId, null, null);
+  // 作れるのはこの関数だけ。足りない入力は、最初の 1 つで止めずにすべて返す
+  static validateForCompletion(
+    draft: SettlementDraft,
+    /* ... */
+  ): Result<ReadySettlement, readonly CompletionError[]> {
+    /* ... throw しない */
   }
 
-  withSalary(salary: NonNegativeYen): SettlementDraft {
-    return new SettlementDraft(this.cycleId, salary, this.debitActualBalance);
-  }
-
-  // withDebitActualBalance なども、同じく新しいインスタンスを返す
-
-  complete(input: CompletionInput): Result<SettlementResult, CompletionError> {
-    // 未入力の項目があれば Result.err を返す。throw しない
-  }
+  // 「変更」するメソッドを持たせるなら、自分を書き換えず新しいインスタンスを返す
 }
 ```
 
@@ -325,12 +324,16 @@ export class SettlementDraft {
 ```ts
 import { Result } from "better-result";
 
-// Rust の ? にあたる書き方
-export const completeSettlement = (/* ... */): Result<SettlementResult, CompletionError> =>
+// Rust の ? にあたる書き方（domain-design §3.2 のショートカットの支出）
+export const resolveShortcutExpense = (
+  input: ShortcutExpenseInput,
+  settings: ShortcutSettings,
+  categories: readonly Category[],
+): Result<NewExpense, ShortcutError> =>
   Result.gen(function* () {
-    const salary = yield* Yen.nonNegative(input.salary);          // 失敗ならここで抜ける
-    const balance = yield* checkDebitBalanceFresh(draft, cycle);  // 同上
-    return Result.ok(computeResult(salary, balance /* ... */));
+    const categoryId = yield* chooseCategory(input, settings);          // 失敗ならここで抜ける
+    const category = yield* findActiveCategory(categories, categoryId); // 同上
+    return Result.ok(newExpense(input, category));
   });
 
 // 呼び出し側は、成功と失敗の両方を書く
@@ -339,6 +342,8 @@ result.match({
   err: (error) => /* ... */,
 });
 ```
+
+`Result.gen` は、最初の失敗で抜ける。失敗をすべて集めたいとき（精算の完了前の検証など）は、各検査の結果を配列に集めてから 1 つの `Result` にまとめる。
 
 - `.unwrap()` を使わない。値を取り出すときは、`Result.gen` の `yield*`、`match`、`unwrapOr` のどれかを使う。
 - 失敗した Result を受け取ったら、必ず呼び出し元へ返すか、`match` で処理する。黙って捨てない。
@@ -356,9 +361,9 @@ export type CompletionError =
 
 失敗の種類や状態（例：定期支出の発生パターン）で処理を分けるときは、次の約束を守る。
 
-- `switch` を使い、`default` 節を書かない。すべての場合を `case` で書く。
-- 網羅していないと、Biome の `useExhaustiveSwitchCases` がエラーにする。手元で確認済みである。
-- `default` を禁止するのは、`default` があると、新しい種類を足しても `default` に吸い込まれ、検査をすり抜けるためである。
+- `switch` を使い、`default` 節を書かない。すべての場合を `case` で書く。この約束は `domain`・`usecase` に限らず、`src/` 全体に適用する。
+- 網羅していないと、Biome の `useExhaustiveSwitchCases` がエラーにする。オプション `requireExplicitCase: true` を付け、`default` があっても、`case` で書いていない種類があればエラーにする。どちらも手元で確認済みである。
+- `default` を禁止するのは、`default` があると、新しい種類を足しても `default` に吸い込まれ、検査をすり抜けるためである。たとえば `api` で失敗の種類を HTTP 応答に対応づけるとき、`default: return 500` があると、新しい想定内の失敗が黙って 500 になる。
 
 この約束は、architecture §3.2 の「`default` 節で `never` の網羅性検査をする」を置き換える。`never` による検査は、`default` 節に正しく書いて初めて効く。書き忘れても、機械は検出できない。
 
@@ -386,8 +391,9 @@ function daysUntilTarget(today: PlainDate, target: PlainDate): number { /* ... *
 日付の計算は、自作の `PlainDate`（`src/domain/calendar/plain-date.ts`）で行う。
 
 - JST（`Asia/Tokyo`）は UTC+9 で夏時間がない。そのため、`Instant` に 9 時間を足せば JST の日付になる。
-- 中身の計算には、JavaScript の `Date.UTC` と `getUTC*` を使ってよい。これらは現在時刻を読まない、ただの計算だからである。
-- `Date` を使ってよいのは、`plain-date.ts` とそのテスト、および `src/runtime/` だけとする（本書 §6 で強制する）。
+- 中身の計算には、JavaScript の `Date.UTC`、エポックミリ秒を渡す `new Date(ms)`、`getUTC*` を使ってよい。これらは現在時刻を読まない、ただの計算だからである。
+- 引数なしの `new Date()` と `Date.now()` は現在時刻を読むので、`src/runtime/` の外では禁止する。
+- `Date` を使ってよいのは、`plain-date.ts`、`domain` のテスト（`Date.UTC` との突き合わせに使う）、および `src/runtime/` だけとする。`plain-date.ts` で許すのは `Date` だけで、`crypto`・`globalThis` は禁止のままにする（本書 §6 で強制する）。
 
 ### 4.6 入口で検証し、ドメインの型に変換する
 
@@ -400,7 +406,7 @@ function daysUntilTarget(today: PlainDate, target: PlainDate): number { /* ... *
 `contract` のスキーマは、次を守る。
 
 - オブジェクトは `z.strictObject` で書き、知らないキーを含む入力を拒む。キーの綴り間違い（例：`ammount`）を、黙って無視しないためである。
-- 金額には上限（1億円）を付ける［要件 §6 金額の制約。PR #17 で追加を提案中］。
+- 金額には上限（1億円）を付ける［要件 §6 金額の制約］。
 
 DB から読んだ行も、信用せずに検証してからドメインの型に変換する［schema §9］。
 
@@ -412,10 +418,12 @@ DB から読んだ行も、信用せずに検証してからドメインの型�
 | :--- | :--- |
 | 精算サイクル | `Cycle` |
 | 精算 ／ 精算の下書き | `Settlement` ／ `SettlementDraft` |
-| 支出 ／ 途中補充 | `Expense` ／ `DebitTopUp` |
+| 支出 ／ 途中補充 | `Expense` ／ `DebitTopUp`（URL のパスとユースケースの名前では `top-ups`・`recordTopUp` と略してよい） |
 | 支払方法（デビット・外部払い） | `PaymentKind`（`"debit"`・`"external"`） |
 | 定期支出 ／ 臨時固定費 | `RecurringCost` ／ `AdhocCost` |
 | 発生パターン（毎月定額・年払い積立・毎月変動・不定期） | `RecurringCostKind`（`"fixed"`・`"annual_reserve"`・`"variable"`・`"occasional"`） |
+| 定期支出の区分 | `CostGroup`（フィールド名は列名どおり `costGroup`） |
+| 年払いの年額 | `annualAmount`（列は `recurring_costs.amount` を発生パターンで共用するが、型では意味ごとに名前を分ける） |
 | 変動費枠 | `variableBudget` |
 | デビット開始残高 ／ 理論残高 ／ 精算時実残高 | `debitOpeningBalance` ／ `debitTheoreticalBalance` ／ `debitActualBalance` |
 | デビット支払い実績 ／ 未記録分 | `debitSpent` ／ `unrecordedAmount` |
@@ -548,32 +556,32 @@ architecture §5.2 の 3 つに 4 を足し、1 と 3 を厳しくしたもの�
 
 ### 6.1 規約と、それを強制するしくみ
 
-「確認状況」は、2026-12-04 に Biome 2.6.10・TS 7.0.2・Stryker 10.1.1 で、違反するコードと違反しないコードを実際に検査した結果である。
+「確認状況」は、2026-12-04〜05 に Biome 2.6.10・TS 7.0.2・Stryker 10.1.1 で、違反するコードと違反しないコードを実際に検査した結果である。`domain` と `usecase` の禁止（`throw` など）は、テストのファイル（`*.test.ts`）には適用しない。テストでは `.unwrap()` を使ってよいためである（本書 §3.3）。
 
 | 規約 | しくみ | 確認状況 |
 | :--- | :--- | :--- |
 | 層の依存の向き（本書 §2.3） | Biome `noRestrictedImports` の `patterns` を、`overrides` で層ごとに設定 | 手元で確認済み（相対パス `../db/client` も、`!` による例外の指定も効く） |
-| 層ごとの外部ライブラリの制限 | 同上 | 手元で確認済み（`drizzle-orm/d1` のようなサブパスも検出） |
+| 層ごとの外部ライブラリの制限（ホワイトリスト） | 同上。`"**"` で全体を禁じ、許すパッケージと相対パスを `!` で外す | 手元で確認済み（`hono`・`@hono/zod-validator`・`vitest`・`node:crypto`・`cloudflare:workers` を検出し、`zod` と相対パスは通す。`"*"` ではスコープ付きの `@hono/zod-validator` を検出できない） |
 | `domain`・`usecase` で `throw` しない | GritQL プラグイン（`overrides` で範囲を限定） | 手元で確認済み。範囲の外の `throw` は検出しない |
-| `domain`・`usecase` で `.unwrap()` を使わない | 同上 | 手元で確認済み |
-| `domain`・`usecase` で `let` を使わない | 同上 | 手元で確認済み（`const letter` のような名前には反応しない） |
-| `domain`・`usecase` で破壊的な配列操作と `delete` を使わない | 同上 | 手元で確認済み（`push`・`sort`・`delete`） |
-| `domain`・`usecase` の `switch` に `default` を書かない | 同上 | 手元で確認済み（`export default` には反応しない） |
-| `switch` の網羅 | Biome `useExhaustiveSwitchCases`（型情報を使う nursery ルール） | 手元で確認済み |
+| `domain`・`usecase` で `.unwrap()` を使わない | 同上 | 手元で確認済み（引数なし・引数あり・静的メソッド `Result.unwrap(r, m)` のすべて） |
+| `domain`・`usecase` で `let` を使わない | 同上 | 手元で確認済み（`for (let ...)` も検出。`const letter` のような名前には反応しない） |
+| `domain`・`usecase` で破壊的な配列操作と `delete` を使わない | 同上 | 手元で確認済み（`push(a, b)`・引数なしの `sort()`・`delete`） |
+| `switch` に `default` を書かない（`src/` 全体） | GritQL プラグイン（`src/` 全体に適用） | 手元で確認済み（`src/api/` でも検出。`export default` には反応しない） |
+| `switch` の網羅 | Biome `useExhaustiveSwitchCases`（型情報を使う nursery ルール）。`requireExplicitCase: true` | 手元で確認済み（`default` があっても、書いていない `case` があれば検出） |
 | `async` の戻り値の放置 | Biome `noFloatingPromises`（同上） | 手元で確認済み |
 | `extends` で継承しない | GritQL プラグイン（全体に適用） | 手元で確認済み。`interface` の `extends` は検出しない |
-| `Date.now()`・`new Date()`・`Math.random()` を `runtime` の外で使わない | GritQL プラグイン | パターンは手元で確認済み。範囲を「`runtime` 以外の全体」にした設定は未確認 |
-| `domain`・`usecase` で `Date`・`crypto`・`globalThis` を使わない（`plain-date.ts` とそのテストを除く） | Biome `noRestrictedGlobals` | 手元で確認済み。`const now = Date.now` や `globalThis.Date.now()` も検出 |
-| `as` を使わない（`domain/money/`・`domain/calendar/`・`domain/ids.ts` を除く） | Biome `noUnsafeTypeAssertion`（nursery。`as const` は許す） | 手元で確認済み |
+| `Date.now()`・引数なしの `new Date()`・`Math.random()` を `runtime` の外で使わない | GritQL プラグイン | パターンは手元で確認済み（`new Date(0)` には反応しない）。範囲を「`runtime` 以外の全体」にした設定は未確認 |
+| `domain`・`usecase` で `Date`・`crypto`・`globalThis` を使わない（`plain-date.ts` では `Date` だけを許す） | Biome `noRestrictedGlobals`。`plain-date.ts` は、`Date` を除いた `deniedGlobals` で上書きする | 手元で確認済み。`const now = Date.now` や `globalThis.Date.now()` も検出し、`plain-date.ts` の `crypto`・`globalThis` も検出 |
+| `as` を使わない（`domain/money/`・`domain/calendar/`・`domain/ids.ts`・`domain/non-empty-text.ts` を除く） | Biome `noUnsafeTypeAssertion`（nursery。`as const` は許す） | 手元で確認済み |
 | `any`・非 null アサーション（`!`）を使わない | Biome `noExplicitAny`・`noNonNullAssertion` | 既定［architecture §3.1］ |
-| `readonly` の付け忘れ | Biome `useReadonlyClassProperties` | ルールの存在のみ確認 |
+| class のフィールドの `readonly` の付け忘れ | Biome `useReadonlyClassProperties`。`checkAllProperties: true`（既定では `private` と `#` のフィールドしか見ない） | 手元で確認済み（public のフィールドも検出）。`type` のプロパティには効かないので、レビューで見る |
 | `default export` を使わない | Biome `noDefaultExport`（`src/worker.ts` を除く） | ルールの存在のみ確認 |
 | `index.ts` で再エクスポートしない | Biome `noBarrelFile`・`noReExportAll` | ルールの存在のみ確認 |
 | ファイル名のケバブケース | Biome `useFilenamingConvention` | ルールの存在のみ確認 |
 | 円どうしを `+` で足さない、`readonly` 配列を変更しない | TS の型検査 | 手元で確認済み |
 | パラメータープロパティ・`enum`・`namespace` を使わない | `tsconfig.json` の `erasableSyntaxOnly` | 手元で確認済み |
 | テストが計算の誤りを見逃さない | Stryker の `thresholds.break: 100` | 手元で確認済み（生き残りがあると終了コード 1） |
-| 抑制コメントを `domain`・`usecase` で使わない | CI のスクリプトで `git grep` し、等価な変異の除外以外があれば失敗させる | 未作成（段階 1 で作る） |
+| 抑制コメントを `domain`・`usecase` で使わない。Stryker の除外には理由を書く | CI のスクリプトで `git grep` し、等価な変異の除外以外があれば失敗させる。除外の行が `: <理由>` で終わっていなければ失敗させる | 未作成（段階 1 で作る） |
 
 nursery は、Biome の試験段階のルールである。Biome を更新すると、挙動や名前が変わる可能性があります。そのため Biome の版を固定し、更新するときは本書 §6.1 の確認をやり直す。
 
@@ -583,21 +591,24 @@ nursery は、Biome の試験段階のルールである。Biome を更新する
 
 ```jsonc
 {
-  "plugins": ["./biome-plugins/no-inheritance.grit"],
+  "plugins": ["./biome-plugins/no-inheritance.grit", "./biome-plugins/no-default-clause.grit"],
   "linter": {
     "domains": { "types": "all" },
     "rules": {
-      "recommended": true,
+      "preset": "recommended",
       "nursery": {
-        "useExhaustiveSwitchCases": "error",
+        "useExhaustiveSwitchCases": { "level": "error", "options": { "requireExplicitCase": true } },
         "noFloatingPromises": "error",
         "noUnsafeTypeAssertion": "error"
+      },
+      "style": {
+        "useReadonlyClassProperties": { "level": "error", "options": { "checkAllProperties": true } }
       }
     }
   },
   "overrides": [
     {
-      "includes": ["src/domain/**", "src/usecase/**"],
+      "includes": ["src/domain/**", "src/usecase/**", "!**/*.test.ts"],
       "plugins": ["./biome-plugins/pure-core.grit"],
       "linter": {
         "rules": {
@@ -620,8 +631,12 @@ nursery は、Biome の試験段階のルールである。Biome を更新する
               "options": {
                 "patterns": [
                   {
-                    "group": ["**/usecase/**", "**/contract/**", "**/db/**", "**/runtime/**", "**/api/**", "**/web/**", "zod", "drizzle-orm", "drizzle-orm/**", "hono", "hono/**"],
-                    "message": "domain は他の層と外部ライブラリを import しない（coding-guide §2.3）"
+                    "group": ["**", "!better-result", "!./**", "!../**"],
+                    "message": "domain が import してよい外部ライブラリは better-result だけ（coding-guide §2.3）"
+                  },
+                  {
+                    "group": ["**/usecase/**", "**/contract/**", "**/db/**", "**/runtime/**", "**/api/**", "**/web/**", "**/worker"],
+                    "message": "domain は他の層を import しない（coding-guide §2.3）"
                   }
                 ]
               }
@@ -631,36 +646,62 @@ nursery は、Biome の試験段階のルールである。Biome を更新する
       }
     },
     {
-      "includes": ["src/domain/calendar/plain-date.ts", "src/domain/calendar/plain-date.test.ts"],
-      "linter": { "rules": { "style": { "noRestrictedGlobals": "off" } } }
+      "includes": ["src/domain/calendar/plain-date.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": { "deniedGlobals": { "crypto": "乱数・UUID は引数で受け取る", "globalThis": "グローバルに触らない" } }
+            }
+          }
+        }
+      }
     }
   ]
 }
 ```
+
+- 手元の Biome 2.6.10 では、`"recommended": true` に非推奨の警告が出た。代わりに `"preset": "recommended"` と書く。
+- 外部ライブラリの禁止は、`"**"` で全体を禁じてから、許すものを `!` で外す。`"*"` は `/` を含む名前に一致しないので、`@hono/zod-validator` のようなスコープ付きのパッケージを素通りさせる。
+- `domain` のテストのファイルは、テスト用の `overrides` で `vitest`・`fast-check` を許す（上では省略）。
 
 `noRestrictedGlobals` のエラーには、設定に書いたメッセージではなく、Biome 既定の英語のメッセージ（`Do not use the global variable Date.`）が出た。
 
 GritQL プラグインは、コードの形か構文の種類で、パターンを書く。
 
 ```grit
-// biome-plugins/pure-core.grit（domain と usecase に適用）
+// biome-plugins/pure-core.grit（domain と usecase のテスト以外に適用）
 language js
 
 or {
   `throw $e` as $x where { register_diagnostic(span=$x, message="throw せず Result を返す（coding-guide §4.3）") },
-  `$o.unwrap()` as $x where { register_diagnostic(span=$x, message="unwrap せず yield* か match を使う（coding-guide §4.3）") },
-  `$o.push($a)` as $x where { register_diagnostic(span=$x, message="配列を書き換えない（coding-guide §4.2）") },
-  `$o.sort($a)` as $x where { register_diagnostic(span=$x, message="toSorted を使う（coding-guide §4.2）") },
+  `$o.unwrap($...)` as $x where { register_diagnostic(span=$x, message="unwrap せず yield* か match を使う（coding-guide §4.3）") },
+  `$o.push($...)` as $x where { register_diagnostic(span=$x, message="配列を書き換えない（coding-guide §4.2）") },
+  `$o.sort($...)` as $x where { register_diagnostic(span=$x, message="toSorted を使う（coding-guide §4.2）") },
   `delete $p` as $x where { register_diagnostic(span=$x, message="delete しない（coding-guide §4.2）") },
-  JsDefaultClause() as $x where { register_diagnostic(span=$x, message="default を書かず全 case を書く（coding-guide §4.4）") },
   JsVariableDeclaration() as $x where {
+    $x <: r"let[\s\S]*",
+    register_diagnostic(span=$x, message="let を使わない（coding-guide §4.2）")
+  },
+  JsForVariableDeclaration() as $x where {
     $x <: r"let[\s\S]*",
     register_diagnostic(span=$x, message="let を使わない（coding-guide §4.2）")
   }
 }
 ```
 
-`pop`・`shift`・`unshift`・`splice`・`reverse`・`fill`・`copyWithin` も、`push` と同じ形で並べる。手元で確かめたのは、`push`・`sort`・`delete` までである。
+```grit
+// biome-plugins/no-default-clause.grit（src/ 全体に適用）
+language js
+
+JsDefaultClause() as $x where { register_diagnostic(span=$x, message="default を書かず全 case を書く（coding-guide §4.4）") }
+```
+
+- 引数の数を問わず一致させるため、引数は `$...` で書く。`$o.sort($a)` と書くと、引数が 1 つの呼び出しにしか一致せず、`xs.sort()` や `xs.push(a, b)` を素通りさせる。`$o.unwrap($...)` は、静的メソッドの `Result.unwrap(r, "msg")` にも一致する。
+- `for (let x of xs)` の `let` は、構文木では `JsVariableDeclaration` ではなく `JsForVariableDeclaration` になる。そのため両方を並べる。
+- `pop`・`shift`・`unshift`・`splice`・`reverse`・`fill`・`copyWithin` も、`push` と同じ形で並べる。
+
 
 ### 6.3 機械では強制できないもの
 次の規約は lint で検出できないので、レビュー（[.agents/verifier.md](../.agents/verifier.md)）で確かめる。
@@ -691,7 +732,7 @@ or {
 | 項目 | 状況 | 確かめる時期 |
 | :--- | :--- | :--- |
 | `@cloudflare/vitest-plugin` で、D1 のマイグレーションをテスト前に当てる設定 | 公式の移行ガイドに `readD1Migrations` がある。実際の設定は試していない | 段階 3 |
-| Workers 上のテストのカバレッジ | `@cloudflare/vitest-plugin` で `@vitest/coverage-v8` が動くかは試していない。動かなければ、`db`・`usecase` のカバレッジの下限を外し、本書 §5.3 のシナリオで補う | 段階 3 |
+| Workers 上のテストのカバレッジ | 公式の Known issues によれば V8 は非対応で、Istanbul を使う。Istanbul で `db`・`usecase` のカバレッジが実際に取れるかは試していない。取れなければ、下限を外し、本書 §5.3 のシナリオで補う | 段階 3 |
 | Drizzle 0.45 の drizzle-kit が出力するマイグレーションの形と、wrangler の `migrations_dir` の対応 | 試していない。PR #12 の `docs/deployment.md` §6 でも未確定 | 段階 3 |
 | TS 7.0 と、各ツール（Vite・drizzle-kit）の組み合わせ | 型検査そのものと、Vitest・Stryker での実行は確認した。Vite と drizzle-kit との組み合わせは試していない | 段階 1・3 |
 | Biome の型情報を使うルールの速さ | 小さなファイルでは問題なかった。コードが増えたときの速さは試していない | 段階 4 |
