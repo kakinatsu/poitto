@@ -2,7 +2,7 @@
 
 作成：2026-12-04（草案。未決事項は本書 §7 を参照）
 
-借り入れの残高・金利を管理しない要件変更（PR #4）を反映済みである。要件の節番号は、その変更後の要件定義書を指す。
+借り入れの残高・金利を管理しない要件変更（PR #4）、および定期支出の 4 パターン分類・最低返済額の定期支出マスタへの統合（PR #6）を反映済みである。要件の節番号は、それらの変更後の要件定義書を指す。
 
 本ドキュメントは、Cloudflare D1（SQLite）上のテーブル定義と、それぞれが要件のどこに対応するかを定める。業務要件と計算式の正本は [要件定義書](requirements.md)、技術構成と型規約の正本は [アーキテクチャ・開発ガイドライン](architecture.md) であり、ここでは転記せず節番号で参照する。
 
@@ -20,9 +20,9 @@
 ## 1. 設計方針
 
 ### 1.1 マスタは「現在の設定」、精算は「その時点の写し」を持つ
-予算マスタ（固定費・枠・借入の最低返済額）は、画面から何度でも書き換えられる現在の設定として持つ。一方、精算（要件 §5.3）は、確定時点の金額をすべて自分の行に写し取って保存する。
+予算マスタ（定期支出・変動費枠・外部払い枠・スイープ配分ルール）は、画面から何度でも書き換えられる現在の設定として持つ。一方、精算（要件 §5.3）は、確定時点の金額をすべて自分の行に写し取って保存する。
 
-こうする理由は、履歴（要件 §5.6）がマスタ変更の影響を受けないようにするためである。たとえば家賃を 60,000円から 62,000円に変えても、過去の精算履歴の固定費は 60,000円のまま残る。
+こうする理由は、履歴（要件 §5.6）がマスタ変更の影響を受けないようにするためである。たとえば家賃を 60,000円から 62,000円に変えても、過去の精算履歴の定期支出は 60,000円のまま残る。
 
 代わりに、マスタを適用開始日つきで履歴管理する方式（effective dating）は採らない。個人利用で、過去時点のマスタを参照する機能が要件にないためである［仮定 A1］。
 
@@ -39,33 +39,30 @@ SQLite には列挙型がないため、`TEXT` 列に `CHECK (col IN (...))` を
 
 ### 1.5 削除の扱い
 - 支出・途中補充は物理削除できる。ただし、精算が完了した期間の行は変更・削除できないものとする（API 層で拒否する）［仮定 A4］。
-- マスタ（カテゴリ・外部払い枠・固定費・借入）は、過去の行から参照されるため物理削除しない。`archived_at` を入れて画面から隠す。
+- マスタ（カテゴリ・外部払い枠・定期支出）は、過去の行から参照されるため物理削除しない。`archived_at` を入れて画面から隠す［要件 §5.4］。
 
 ## 2. 全体像
 
 ```mermaid
 erDiagram
-  loans |o--o| settings : "スイープ返済先"
   periods ||--o{ expenses : "含む"
   periods ||--o{ debit_top_ups : "含む"
   periods ||--o| settlements : "締める"
   categories ||--o{ expenses : "分類"
   external_envelopes |o--o{ categories : "既定の支払先"
   external_envelopes |o--o{ expenses : "外部払いの枠"
-  settlements ||--o{ settlement_cost_lines : "固定費"
+  settlements ||--o{ settlement_cost_lines : "定期支出・臨時"
   settlements ||--o{ settlement_envelope_lines : "外部払い実績"
   settlements ||--o{ settlement_transfers : "振替"
-  fixed_costs |o--o{ settlement_cost_lines : "写し元"
-  loans |o--o{ settlement_cost_lines : "写し元"
-  loans |o--o{ settlement_transfers : "返済先"
+  recurring_costs |o--o{ settlement_cost_lines : "写し元"
   external_envelopes ||--o{ settlement_envelope_lines : "写し元"
 ```
 
-テーブルは役割で 3 群に分かれる。
+テーブルは役割で 3 群（計 11 テーブル）に分かれる。
 
 | 群 | テーブル | 役割 |
 | :--- | :--- | :--- |
-| マスタ | `settings` / `categories` / `external_envelopes` / `fixed_costs` / `loans` | 予算マスタ（要件 §5.4）。現在の設定 |
+| マスタ | `settings` / `categories` / `external_envelopes` / `recurring_costs` | 予算マスタ（要件 §5.4）。現在の設定 |
 | 日次の記録 | `periods` / `expenses` / `debit_top_ups` | ダッシュボード（要件 §5.1）と記録（要件 §5.2） |
 | 精算と履歴 | `settlements` / `settlement_*` | 精算ウィザード（要件 §5.3）・履歴（要件 §5.6） |
 
@@ -82,13 +79,19 @@ API トークンと Webhook URL は Workers Secrets で管理し、DB には持�
 | `default_salary` | INTEGER | `>= 0` | 精算ステップ1の初期値［要件 §5.3-1］ |
 | `variable_budget` | INTEGER | `>= 0` | 変動費の月枠（例：50,000）［要件 §5.4］ |
 | `daily_cap` | INTEGER | NULL 可, `>= 0` | 1日キャップ（例：1,000）。NULL はペース判定なし［要件 §5.1・§5.4］ |
-| `sweep_rule` | TEXT | `IN ('fixed','ratio')` | スイープ配分ルールの種類［要件 §5.4］ |
-| `sweep_repay_fixed` | INTEGER | NULL 可, `>= 0` | `fixed` のときの返済額 |
-| `sweep_repay_ratio_bp` | INTEGER | NULL 可, `BETWEEN 0 AND 10000` | `ratio` のときの返済比率 |
-| `sweep_target_loan_id` | INTEGER | NULL 可, FK → `loans.id` | 返済の振替先。NULL なら全額を貯金へ［仮定 A5］ |
+| `sweep_rule` | TEXT | `IN ('savings_only','fixed','ratio')` | スイープ配分ルールの種類（`savings_only` = 全額貯金）［要件 §5.4］ |
+| `sweep_repay_label` | TEXT | NULL 可 | 追加返済先の名称（例：`借入返済`）。`fixed` / `ratio` のとき必須［要件 §5.4、仮定 A5］ |
+| `sweep_repay_fixed` | INTEGER | NULL 可, `>= 0` | `fixed` のときの追加返済額 |
+| `sweep_repay_ratio_bp` | INTEGER | NULL 可, `BETWEEN 0 AND 10000` | `ratio` のときの追加返済比率 |
 | `updated_at` | TEXT | NOT NULL | |
 
-表全体に `CHECK` を付け、`sweep_rule = 'fixed'` なら `sweep_repay_fixed` が非 NULL、`'ratio'` なら `sweep_repay_ratio_bp` が非 NULL であることを強制する。こうすると「比率モードなのに比率が未設定」という状態を DB が受け付けない。
+表全体に `CHECK` を付け、`sweep_rule` に応じて以下の整合性を強制する。
+
+- `savings_only`：`sweep_repay_label`・`sweep_repay_fixed`・`sweep_repay_ratio_bp` はすべて NULL
+- `fixed`：`sweep_repay_label` が非 NULL かつ空文字不可（`length(trim(sweep_repay_label)) > 0`）、`sweep_repay_fixed` が非 NULL、`sweep_repay_ratio_bp` は NULL
+- `ratio`：`sweep_repay_label` が非 NULL かつ空文字不可、`sweep_repay_ratio_bp` が非 NULL、`sweep_repay_fixed` は NULL
+
+こうすると「比率モードなのに比率や返済先名が未設定」という状態を DB が受け付けない。
 
 ### 3.2 `categories`（支出カテゴリ）
 
@@ -118,38 +121,33 @@ API トークンと Webhook URL は Workers Secrets で管理し、DB には持�
 
 外部払い枠は変動費の月枠の内側にあるものとして扱う［要件 §6 変動費の余りの注記］。
 
-### 3.4 `fixed_costs`（固定費・年払いサブスク）
+### 3.4 `recurring_costs`（定期支出・固定費）
 
 | 列 | 型 | 制約 | 意味・根拠 |
 | :--- | :--- | :--- | :--- |
 | `id` | INTEGER | PK | |
-| `name` | TEXT | NOT NULL | 例：家賃・電気代・サービスA |
-| `billing_cycle` | TEXT | `IN ('monthly','variable','annual')` | 請求サイクル［要件 §5.4、仮定 A7］ |
-| `amount` | INTEGER | `>= 0` | `monthly`/`variable` は月額、`annual` は年額 |
-| `renewal_month` | INTEGER | NULL 可, `BETWEEN 1 AND 12` | `annual` のときの更新月。`annual` なら必須 |
+| `name` | TEXT | NOT NULL | 例：家賃・電気代・水道代・サービスA・借入最低返済・奨学金 |
+| `cost_group` | TEXT | `IN ('living','subscription','debt_minimum','other')` | 区分（生活費／サブスク／最低返済／その他）［要件 §5.4、仮定 A7］ |
+| `kind` | TEXT | `IN ('fixed','annual_reserve','variable','occasional')` | 発生・確定パターン［要件 §4・§5.4］ |
+| `amount` | INTEGER | NULL 可, `>= 0` | 基準額（`fixed` は月額、`annual_reserve` は年額、`variable` / `occasional` は任意の目安額） |
+| `renewal_month` | INTEGER | NULL 可, `BETWEEN 1 AND 12` | `annual_reserve` のときの更新月。`annual_reserve` なら必須、それ以外は NULL |
 | `is_split` | INTEGER | `IN (0,1)` | 折半の有無［要件 §5.4、未決 Q2］ |
 | `sort_order` | INTEGER | NOT NULL | |
-| `archived_at` | TEXT | NULL 可 | |
+| `archived_at` | TEXT | NULL 可 | 完済・解約後に非表示化［要件 §5.4］ |
 
-`billing_cycle` の意味は次のとおりとする［仮定 A7］。
+`kind`（発生・確定パターン）の意味は次のとおりとする［要件 §4・§5.3-2］。
 
-- `monthly`：毎月同額。精算ウィザードでは確認のみ。
-- `variable`：月によって有無や金額が変わる（例：2か月ごとの水道代、光熱費）。精算ウィザードで毎月入力を促す［要件 §5.3-2］。
-- `annual`：年払いサブスク。月割り積立額 `ceil(amount ÷ 12)` を毎月の固定費として計上する［要件 §6 端数処理ルール］。積立額は計算で求まるため列として持たない。
+- `fixed`（毎月定額）：毎月必ず同額が発生する。精算開始時は既定額（`amount`）で確定済みとして折りたたみ表示し、例外月のみ上書きできる。
+- `annual_reserve`（年払い積立）：年額（`amount`）と更新月（`renewal_month`）を持ち、月割り積立額 `ceil(amount ÷ 12)` を毎月の固定費として計上する［要件 §6 端数処理ルール］。積立額は計算で求まるため列として持たない。精算開始時は確定済みとして折りたたみ表示する。
+- `variable`（毎月変動）：毎月必ず発生するが金額が変動する（例：電気代、ガス代）。精算時は未確定状態で強調表示し、金額の確定を必須とする。
+- `occasional`（不定期・発生時のみ）：発生しない月がある（例：隔月の水道代、不定期の請求）。精算開始時は既定で「今月なし（0円確定）」とし、発生月のみ金額を入力する。
 
-借入返済・奨学金の月額はここに登録しない。`loans.minimum_payment` から精算時に固定費の行を作る（本書 §5.2）。同じ金額を 2 か所に書くと、片方だけ更新して食い違う失敗が起きるためである。
+表全体に `CHECK` を付け、`kind` ごとに `(amount, renewal_month)` の組み合わせを強制する。
+- `kind = 'fixed'`：`amount IS NOT NULL AND renewal_month IS NULL`
+- `kind = 'annual_reserve'`：`amount IS NOT NULL AND renewal_month IS NOT NULL`
+- `kind IN ('variable','occasional')`：`renewal_month IS NULL`（`amount` は目安額として NULL 可）
 
-### 3.5 `loans`（借り入れ・奨学金）
-
-| 列 | 型 | 制約 | 意味・根拠 |
-| :--- | :--- | :--- | :--- |
-| `id` | INTEGER | PK | |
-| `name` | TEXT | NOT NULL | |
-| `kind` | TEXT | `IN ('loan','scholarship')` | ［要件 §5.4］ |
-| `minimum_payment` | INTEGER | `> 0` | 最低返済額（例：20,000）。利用者が決める［要件 §5.4］ |
-| `archived_at` | TEXT | NULL 可 | 完済後に隠す |
-
-残高と年利は持たない［要件 §5.4・§8］。そのため、完済したかどうかもアプリは判定しない。完済したら、利用者が `archived_at` を入れてスイープの返済先からも外す。
+借り入れおよび奨学金の最低返済額は別テーブル（`loans`）に分けず、`cost_group = 'debt_minimum'`, `kind = 'fixed'` として本テーブルに統合する［要件 §5.4］。残高・金利は管理せず、完済時は `archived_at` でアーカイブする。スイープからの追加返済先の名称と配分ルールは `settings` に持つ（本書 §3.1）。
 
 ## 4. 日次の記録
 
@@ -232,25 +230,34 @@ API トークンと Webhook URL は Workers Secrets で管理し、DB には持�
 - `status = 'completed'` のときは、入力列と計算結果列がすべて非 NULL であることを `CHECK` で強制する。下書き中は未入力を許す。
 - 計算結果を保存するのは、履歴（要件 §5.6）を「当時の計算」のまま残すためである。入力から毎回再計算する方式だと、将来計算式を直したときに過去の履歴まで変わる。代わりに、入力と結果が食い違う余地が生まれる。これは、結果を書くのを精算完了の 1 回だけにし、完了後は更新しないことで抑える。
 
-### 5.2 `settlement_cost_lines`（精算時の固定費の行）
+### 5.2 `settlement_cost_lines`（精算時の定期支出・臨時固定費の行）
 
-ステップ2 で確認・修正した固定費を写す。
+ステップ2 で確認・修正した定期支出および臨時固定費を写す。
 
 | 列 | 型 | 制約 | 意味・根拠 |
 | :--- | :--- | :--- | :--- |
 | `id` | INTEGER | PK | |
-| `settlement_id` | INTEGER | FK, NOT NULL | |
-| `source` | TEXT | `IN ('fixed_cost','loan','adhoc')` | 行の出どころ |
-| `fixed_cost_id` | INTEGER | NULL 可, FK | `source = 'fixed_cost'` のとき必須 |
-| `loan_id` | INTEGER | NULL 可, FK | `source = 'loan'` のとき必須 |
+| `settlement_id` | INTEGER | FK → `settlements.id`, NOT NULL | |
+| `source` | TEXT | `IN ('recurring_cost','adhoc')` | 行の出どころ［要件 §4・§5.3-2］ |
+| `recurring_cost_id` | INTEGER | NULL 可, FK → `recurring_costs.id` | `source = 'recurring_cost'` のとき必須、`adhoc` のとき NULL |
+| `rule_kind` | TEXT | NULL 可, `IN ('fixed','annual_reserve','variable','occasional')` | 精算開始時点の発生パターンの写し（`recurring_cost` のとき必須、`adhoc` のとき NULL） |
+| `cost_group` | TEXT | NULL 可, `IN ('living','subscription','debt_minimum','other')` | 精算時点の区分の写し（`recurring_cost` のとき必須、`adhoc` のとき NULL） |
 | `name` | TEXT | NOT NULL | 名称の写し |
-| `amount` | INTEGER | `>= 0` | 今月の実績額（自己負担分）［未決 Q2］ |
+| `amount` | INTEGER | NULL 可, `>= 0` | 今月の実績額（自己負担分）［未決 Q2］。下書き中の未確定 `variable` は NULL 可 |
+| `confirmed` | INTEGER | `IN (0,1)`, NOT NULL | 確定済みフラグ［要件 §5.3-2］ |
 | `sort_order` | INTEGER | NOT NULL | |
 
-- 表全体の `CHECK` で、`source` と `fixed_cost_id`・`loan_id` の組み合わせを強制する（`adhoc` なら両方 NULL）。
-- `adhoc` は臨時の固定費で、導入初月の「前月分の未払クレカ請求」がこれに当たる［要件 §5.3-2］。
-- `annual` の固定費は、月割り積立額を `amount` に入れる。
-- `variable` で今月請求がない項目は、`amount = 0` の行として残す。「確認して 0 円だった」ことと「確認し忘れた」ことを区別するためである［仮定 A9］。
+- 表全体の `CHECK`：
+  - `source = 'recurring_cost'` なら `recurring_cost_id`・`rule_kind`・`cost_group` が非 NULL、`adhoc` ならすべて NULL。
+  - `confirmed = 1` なら `amount IS NOT NULL`（未確定の行を確定扱いにしない）。
+- 精算下書きの生成時、各行の初期状態は次のとおりとする［要件 §5.3-2］。
+  - `fixed`：既定額で `confirmed = 1`（折りたたみ表示）
+  - `annual_reserve`：`ceil(年額 ÷ 12)` で `confirmed = 1`（折りたたみ表示）
+  - `variable`：`amount = NULL`, `confirmed = 0`（入力確定を必須とする。確定操作で `confirmed = 1` になる）
+  - `occasional`：`amount = 0`, `confirmed = 1`（既定「今月なし（0円確定）」。発生月のみオンにして金額を上書きする）
+  - `adhoc`：追加時に金額入力を必須とし `confirmed = 1` で登録する（導入初月の「前月分の未払クレカ請求」等）
+- `settlements.status = 'completed'` へ遷移するときは、配下の全行が `confirmed = 1`（特に `variable` の未入力がないこと）をドメイン層・API 層で検証する。
+- ステップ2 画面で表示する「`variable` の前月実績」および「`occasional` の前月 0 円ヒント（今月請求の可能性あり）」は、直前の完了済み精算の `settlement_cost_lines` を `recurring_cost_id` で引いて取得できるため、専用の列は持たない［要件 §5.3-2］。
 
 ### 5.3 `settlement_envelope_lines`（精算時の外部払い実績）
 
@@ -270,14 +277,16 @@ API トークンと Webhook URL は Workers Secrets で管理し、DB には持�
 | :--- | :--- | :--- | :--- |
 | `id` | INTEGER | PK | |
 | `settlement_id` | INTEGER | FK, NOT NULL | |
-| `kind` | TEXT | `IN ('debit_refill','loan_repayment','savings','savings_withdrawal')` | 振替の種類［要件 §5.3-5］ |
-| `loan_id` | INTEGER | NULL 可, FK | `loan_repayment` のとき必須 |
+| `kind` | TEXT | `IN ('debit_refill','extra_repayment','savings','savings_withdrawal')` | 振替の種類［要件 §5.3-5］ |
+| `label` | TEXT | NULL 可 | `extra_repayment` のとき `settings.sweep_repay_label` の写しを必須、それ以外は NULL |
 | `amount` | INTEGER | `>= 0` | ［未決 Q3］ |
 | `checked_at` | TEXT | NULL 可 | 銀行アプリで実行済みにした時刻 |
 | `sort_order` | INTEGER | NOT NULL | |
 
+- `extra_repayment` はスイープからの追加返済であり、最低返済額はステップ2（`settlement_cost_lines`）で計上済みのため含まない［要件 §5.3-5］。
+- `settings.sweep_rule = 'savings_only'` のときは `extra_repayment` 行を作らない。
 - `savings_withdrawal` は赤字時の「貯金口座 → メイン口座（補填）」である［要件 §5.3-5］。
-- 赤字時の返済・貯金は、要件どおり `amount = 0` の行として出す。
+- 赤字時の追加返済（ルール設定時）・貯金は、要件どおり `amount = 0` の行として出す。
 
 ## 6. 仮定の一覧
 
@@ -287,11 +296,11 @@ API トークンと Webhook URL は Workers Secrets で管理し、DB には持�
 | A2 | （欠番。年利の管理を廃止したため削除） | |
 | A3 | 日付は日本時間の暦日で扱う | 日付境界の計算を見直す |
 | A4 | 精算完了後の期間の支出は編集させない | 編集を許すなら、精算結果の再計算方針が要る |
-| A5 | スイープの返済先は借入 1 件 | 複数の借入へ配分するなら配分ルール表が要る |
+| A5 | スイープの追加返済先は最大 1 件（`settings.sweep_repay_label` で管理） | 複数の借入先へスイープ配分するなら配分ルール表が要る |
 | A6 | カテゴリ内訳の合計と月枠の一致は強制しない | 強制するなら保存時の検証を追加する |
-| A7 | 請求サイクルは `monthly` / `variable` / `annual` の 3 種で足りる | 種類を追加する（`never` 網羅性チェックで漏れを検出できる） |
+| A7 | 定期支出の区分（`cost_group`）は `living` / `subscription` / `debt_minimum` / `other` の 4 種で足りる | 区分を追加する（`never` 網羅性チェックで漏れを検出できる） |
 | A8 | ショートカットは二重送信しうるので、任意の `client_request_id` で重複を弾く | 不要なら列を削る |
-| A9 | 請求なしの月も 0 円の行として残す | 行を作らない方式にしても計算結果は同じ |
+| A9 | `occasional` で今月請求なしの項目も `amount = 0, confirmed = 1` の行として残し、次月ヒント参照に使う | 行を作らない方式にしても計算結果は同じ |
 | A10 | 外部払いの記録漏れ額を振り返りたい | 不要なら `recorded_total` を削る |
 
 ## 7. 未決事項（利用者の判断を待つもの）
@@ -302,17 +311,17 @@ API トークンと Webhook URL は Workers Secrets で管理し、DB には持�
   - 仮説：登録時点で開いている期間に `period_id` で紐づける。
   - 理由：25日の精算より前に使った分は、日付が 25日でも前の期間に入るのが自然だと考える。日付の範囲で決めると、給料日当日がどちらの期間か曖昧になる。
   - 代償：精算の下書き中に登録した支出は前の期間に入るため、ステップ4 の初期値が途中で変わりうる。
-- **Q2 折半の固定費は、どの額を登録するか**
+- **Q2 折半の定期支出は、どの額を登録するか**
   - 仮説：マスタの `amount` には請求の総額を入れ、自己負担額は `amount ÷ 2` で求める。端数の扱い（切り上げ／切り捨て）は未定。
   - 別案：マスタには最初から自己負担額を入れ、`is_split` は表示用の印にとどめる。
 - **Q3 来月補充額がマイナスになったときの扱い**
   - 起こる例：月枠 50,000円で、途中補充をしたが使わず、月末実残高が 52,000円になった場合。補充額は `50,000 − 52,000 = −2,000円` になる。
   - 要件に記述がない。仮説は「デビット → メインへ 2,000円戻す」振替を出すことである。この場合は `kind` に `debit_return` を追加する。
 - **Q4 配分ルールの端数と上限**
-  - 比率指定で 1円未満が出たとき、返済と貯金のどちらに寄せるか（仮説：返済を切り捨て、残りを貯金）。
-  - 固定額指定で総スイープ額が固定額を下回るとき（仮説：返済は総スイープ額までに抑え、貯金は 0円）。
+  - 比率指定で 1円未満が出たとき、追加返済と貯金のどちらに寄せるか（仮説：追加返済を切り捨て、残りを貯金）。
+  - 固定額指定で総スイープ額が固定額を下回るとき（仮説：追加返済は総スイープ額までに抑え、貯金は 0円）。
 - **Q5（解決済み）チェックリストの「借入返済」は最低返済額か、追加の返済か**
-  - 要件変更（PR #4）で、最低返済額は固定費として毎月差し引くと明記された。よって、チェックリストの返済はスイープからの追加返済である。
+  - 要件変更（PR #4・PR #6）で、最低返済額は定期支出マスタ（`cost_group = 'debt_minimum'`）としてステップ2 で毎月差し引くと明記された。よって、チェックリストの追加返済（`extra_repayment`）はスイープからの追加返済のみである。
 - **Q6 未記録分を明細出力（要件 §5.7）に含めるか**
   - 仮説：「未記録分」という行として含める。含めないと、明細の合計が実際の支出より少なくなるためである。
 - **Q7 返金・取消をどう記録するか**
@@ -325,5 +334,6 @@ API トークンと Webhook URL は Workers Secrets で管理し、DB には持�
 ## 8. ドメイン層との対応（実装時の指針）
 
 - `src/db/` のリポジトリは、DB の行を Zod で検証したうえで、Branded Types を持つドメイン型へ変換して返す。配分比率は `RatioBp` のような型にし、円の金額と混ざらないようにする［architecture §3.2］。
+- 定期支出の発生・確定パターンはドメイン層で判別共用体 `RecurringCostRule`（`fixed` / `annual_reserve` / `variable` / `occasional`）として表現し、`settlement_cost_lines` の初期状態生成や未確定チェックを行う。
 - 計算結果（本書 §5.1 の結果列・§5.4 の振替）は `src/domain/` の純粋関数が作る。DB 層は計算をしない。
-- `status`・`kind`・`billing_cycle` などの列挙値は、ドメイン層で判別共用体にし、`never` で網羅性を検査する。
+- `status`・`kind`・`rule_kind`・`cost_group`・`sweep_rule` などの列挙値は、ドメイン層で判別共用体にし、`never` で網羅性を検査する。
