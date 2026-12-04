@@ -34,7 +34,7 @@ Actions の画面から手動で実行することもできる（workflow_dispat
 | 列の削除・改名を 1 回の PR で出してしまう | PR のチェックで `DROP`・`RENAME` などを検知する（本書 §3.1） | PR の「Migration guard」が赤になり、該当行に注釈が付く |
 | マイグレーションが 2 本同時に走る | `concurrency` でデプロイを 1 本ずつに並べる | 後から来た実行が「待機中」になる |
 | `database_id` がリポジトリに載る | `wrangler.toml` を CI で生成し、値は Secrets から読む | `git ls-files` に `wrangler.toml` が出てこない |
-| 依存パッケージが API トークンを盗む | トークンを `npm ci` のステップに渡さない | `deploy.yml` で、トークンの `env` が wrangler のステップにだけ書かれている |
+| 依存パッケージのインストールスクリプトが、環境変数から API トークンを読む | トークンを `npm ci` のステップに渡さない | `deploy.yml` で、トークンの `env` が wrangler のステップにだけ書かれている |
 
 ### 1.2 このしくみでは防げないこと
 
@@ -132,17 +132,23 @@ Secret の名前は、アプリの初期構築で決める。
 この約束を忘れたまま PR を出すミスは、PR のチェック「Migration guard」が見つける（`.github/workflows/migration-guard.yml`）。チェックは、PR で変わった `migrations/` 内の `.sql` を調べ、次のどちらかがあれば失敗する。
 
 - 既存のマイグレーションファイルの変更・削除・改名
-- 新しいマイグレーションに含まれる `DROP`・`RENAME`・`DELETE FROM`
+- 新しいマイグレーションに含まれる `DROP`・`RENAME`・`DELETE`（外部キーの `ON DELETE` は除く）
 
 失敗すると、該当する行が PR の「Files changed」に注釈として表示される。
 
-マイグレーションの `.sql` が変わっていない PR では、検査のジョブは「スキップ」と表示される。このチェックをブランチ保護の必須チェックにする場合は、ジョブ「破壊的マイグレーションの検知」を指定する。スキップされたジョブは、必須チェックとしては成功扱いになる（[GitHub Docs: Troubleshooting required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)）。ワークフローの `paths` 条件で絞り込まないのは、ワークフローごとスキップされると必須チェックが「待機中」のまま残り、PR をマージできなくなるためである。
+このチェックは 1 つのジョブ「破壊的マイグレーションの検知」で動く。マイグレーションの `.sql` が変わっていない PR では、検査のステップだけをスキップし、ジョブは成功になる。ブランチ保護の必須チェックにする場合は、このジョブを指定する。
+
+組み方には、必須チェックで素通りや足止めが起きないための理由がある（[GitHub Docs: Troubleshooting required status checks](https://docs.github.com/en/pull-requests/how-tos/merge-and-close-pull-requests/troubleshooting-required-status-checks)）。
+
+- ワークフローの `paths` 条件では絞らない。ワークフローごとスキップされると、必須チェックが「待機中」のまま残り、PR をマージできなくなる。
+- ジョブを分けない。スキップされたジョブは必須チェックとしては成功扱いになるため、上流のジョブが失敗して下流がスキップされると、未検査のまま通ってしまう。
+- 検査そのものが失敗したとき（`git diff` のエラー、ファイルが読めないなど）は、「問題なし」で通さずチェックを失敗させる。
 
 2 回に分けた 2 回目の PR など、意図した変更であれば、PR にラベル `destructive-migration-ok` を付ける。チェックが再実行され、注釈を警告として残したまま成功する。このラベルは、初めて使うときに「Issues → Labels」で作っておく。
 
 このチェックはキーワードを探すだけで、SQL の意味は解釈しない。そのため、次の限界がある。
 
-- **誤検知**：文字列リテラルや `/* */` 形式のコメントの中の `drop` などにも反応する。`--` 形式のコメントと、`dropdown_order` のような識別子の一部には反応しない。
+- **誤検知**：文字列リテラルや `/* */` 形式のコメントの中の `drop` などにも反応する。`--` 形式のコメント、外部キーの `ON DELETE`、`dropdown_order` のような識別子の一部には反応しない。
 - **見逃し**：`UPDATE` によるデータの書き換えや、`NOT NULL` 制約の追加は検知しない。
 - **Drizzle の列変更**：Drizzle は SQLite の列変更を「新しいテーブルを作る → データを移す → `DROP TABLE` → `RENAME`」の順で書く。これも検知する。列が消えている可能性があるので、生成された SQL を読んで判断する。
 

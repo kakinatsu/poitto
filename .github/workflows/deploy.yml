@@ -41,7 +41,9 @@ env:
 jobs:
   verify:
     name: 検査（biome / tsc / vitest）
-    if: vars.DEPLOY_ENABLED == 'true'
+    # 手動実行では UI から main 以外のブランチも選べる。
+    # Environment 側のブランチ制限に加えて、ここでも main に限る（設定漏れへの保険）。
+    if: vars.DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 15
     steps:
@@ -81,7 +83,9 @@ jobs:
           cache: npm
 
       # Cloudflare の資格情報は、このステップには渡さない。
-      # 依存パッケージのインストールスクリプトから API トークンを読めないようにするためである。
+      # 依存パッケージのインストールスクリプトが、環境変数から API トークンを読めないようにするためである。
+      # ただし、インストール時に node_modules 内のファイル（wrangler 本体など）を書き換えられると、
+      # 後続の wrangler のステップでトークンを読まれうる。そこまでは防げない。
       - run: npm ci
 
       - name: ビルド
@@ -93,7 +97,7 @@ jobs:
         env:
           D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
         run: |
-          if [[ ! "$D1_DATABASE_ID" =~ ^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ ]]; then
+          if [[ ! "$D1_DATABASE_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
             echo "::error::Secrets の D1_DATABASE_ID が未登録か、UUID の形式ではありません。"
             exit 1
           fi

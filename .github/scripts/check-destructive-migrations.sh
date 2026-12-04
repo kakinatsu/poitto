@@ -8,9 +8,9 @@
 #   1. 既存のマイグレーションファイルの変更・削除・改名
 #      本番に適用済みのファイルを書き換えても、D1 は再適用しない。
 #   2. 新しいマイグレーションに含まれる次のキーワード（大文字・小文字を区別しない）
-#      DROP        … テーブル・列・インデックス・トリガー・ビューの削除
-#      RENAME      … テーブル・列の改名
-#      DELETE FROM … データの削除
+#      DROP   … テーブル・列・インデックス・トリガー・ビューの削除
+#      RENAME … テーブル・列の改名
+#      DELETE … データの削除。外部キーの「ON DELETE」は除く
 #
 # 検知の限界
 #   - キーワードで見るだけで、SQL を解釈しない。文字列リテラル内の単語でも検知する（誤検知）。
@@ -22,15 +22,20 @@
 #   MIGRATIONS_DIR      マイグレーションのフォルダ（既定：migrations）
 #   ALLOW_DESTRUCTIVE   "true" なら、検知しても終了コード 0 で終える（警告だけ出す）
 #
-# 終了コード：0 = 問題なし または 許可済み、1 = 破壊的変更あり、2 = 使い方の誤り
+# 終了コード：0 = 問題なし または 許可済み、1 = 破壊的変更あり、2 = 使い方の誤り・検査できなかった
+#
+# 検査そのものが失敗したとき（git や sed のエラー、ファイルが読めない）は、
+# 「問題なし」で通さず、必ず終了コード 2 で失敗させる（フェイルクローズ）。
 
 set -euo pipefail
 
-base="${1:-}"
-if [[ -z "$base" ]]; then
-  echo "使い方: $0 <比較元のコミット>" >&2
+fail() {
+  echo "検査できませんでした：$1" >&2
   exit 2
-fi
+}
+
+base="${1:-}"
+[[ -n "$base" ]] || fail "比較元のコミットを指定してください（使い方: $0 <比較元のコミット>）"
 
 migrations_dir="${MIGRATIONS_DIR:-migrations}"
 allow="${ALLOW_DESTRUCTIVE:-false}"
@@ -41,34 +46,60 @@ report() {
   if [[ "${GITHUB_ACTIONS:-}" == "true" ]]; then
     local level="error"
     [[ "$allow" == "true" ]] && level="warning"
-    if [[ -n "$line" ]]; then
-      echo "::${level} file=${file},line=${line}::${message}"
-    else
-      echo "::${level} file=${file}::${message}"
-    fi
+    echo "::${level} file=${file}${line:+,line=${line}}::${message}"
   else
     echo "${file}${line:+:${line}}: ${message}"
   fi
 }
 
+# 差分の一覧を一時ファイルに書き出す。
+# プロセス置換を使うと git の失敗が捨てられるため、ここで終了コードを確かめる。
+# -z と core.quotePath=false で、日本語や空白を含むファイル名もそのまま扱う。
+# pathspec の * は Git の既定で / にも一致するので、サブフォルダ内の .sql も対象になる。
+diff_list="$(mktemp)"
+trap 'rm -f "$diff_list"' EXIT
+git -c core.quotePath=false diff -z --name-status --no-renames "${base}...HEAD" -- "${migrations_dir}/*.sql" > "$diff_list" \
+  || fail "git diff が失敗しました（比較元：${base}）"
+
+mapfile -d '' -t entries < "$diff_list"
+(( ${#entries[@]} % 2 == 0 )) || fail "git diff の出力を解釈できません"
+
 found=0
 
-while IFS=$'\t' read -r status path; do
-  [[ -z "$status" ]] && continue
-  case "$status" in
-    A)
-      # -- 以降をコメントとして取り除いてから、行ごとにキーワードを探す
-      while IFS=: read -r lineno content; do
-        report "$path" "$lineno" "破壊的な可能性がある SQL です：$(echo "$content" | sed -E 's/^[[:space:]]+//')"
-        found=1
-      done < <(sed -E 's/--.*$//' "$path" | grep -n -i -E '\b(drop|rename)\b|\bdelete[[:space:]]+from\b' || true)
-      ;;
-    *)
-      report "$path" "" "既存のマイグレーションファイルが変更・削除されています（状態：${status}）。適用済みのファイルは書き換えず、新しいマイグレーションを追加してください。"
+for (( i = 0; i < ${#entries[@]}; i += 2 )); do
+  status="${entries[i]}"
+  path="${entries[i + 1]}"
+
+  if [[ "$status" != "A" ]]; then
+    report "$path" "" "既存のマイグレーションファイルが変更・削除されています（状態：${status}）。適用済みのファイルは書き換えず、新しいマイグレーションを追加してください。"
+    found=1
+    continue
+  fi
+
+  [[ -f "$path" ]] || fail "${path} を読めません"
+  # -- 以降をコメントとして取り除く。sed の失敗は set -e で止まる。
+  stripped="$(sed -E 's/--.*$//' "$path")" || fail "${path} を読めません"
+
+  lineno=0
+  while IFS= read -r line || [[ -n "$line" ]]; do
+    lineno=$((lineno + 1))
+    hit=0
+    if [[ "$line" =~ ([^[:alnum:]_]|^)([Dd][Rr][Oo][Pp]|[Rr][Ee][Nn][Aa][Mm][Ee])([^[:alnum:]_]|$) ]]; then
+      hit=1
+    else
+      # 「ON DELETE」を取り除いても DELETE が残る行だけを検知する。
+      # DELETE と FROM が別の行に分かれていても、DELETE の行で検知できる。
+      without_fk="$(printf '%s' "$line" | sed -E 's/(^|[^[:alnum:]_])[Oo][Nn][[:space:]]+[Dd][Ee][Ll][Ee][Tt][Ee]([^[:alnum:]_]|$)/\1\2/g')"
+      if [[ "$without_fk" =~ ([^[:alnum:]_]|^)[Dd][Ee][Ll][Ee][Tt][Ee]([^[:alnum:]_]|$) ]]; then
+        hit=1
+      fi
+    fi
+    if (( hit )); then
+      report "$path" "$lineno" "破壊的な可能性がある SQL です：$(printf '%s' "$line" | sed -E 's/^[[:space:]]+//')"
       found=1
-      ;;
-  esac
-done < <(git diff --name-status --no-renames "${base}...HEAD" -- "${migrations_dir}/*.sql" "${migrations_dir}/**/*.sql")
+    fi
+  done <<< "$stripped"
+done
 
 if [[ "$found" -eq 0 ]]; then
   echo "破壊的な変更は見つかりませんでした。"
