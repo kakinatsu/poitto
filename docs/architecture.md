@@ -31,8 +31,10 @@ Cloudflare の無料枠内で完結し、個人で長期保守しやすい王道
 │   └── schema.md         # DBスキーマ・ドメインモデル定義（今後作成）
 └── src/
     ├── domain/           # 【内部】純粋な TypeScript の計算ロジック・ドメイン型（DB/HTTP非依存）
+    ├── usecase/          # DB の読み込み → ドメインの計算 → 書き込みの手順
     ├── contract/         # API の入出力の形（Zod スキーマ）。api と web が共有する
     ├── db/               # Drizzle スキーマ定義・リポジトリ層（D1 アクセス）
+    ├── runtime/          # 時計など Workers 固有の処理
     ├── api/              # 【入口・出口】Hono ルーティング・Zod バリデーション
     └── web/              # React 画面コンポーネント（Hono RPC 経由で API と通信）
 ```
@@ -63,9 +65,9 @@ Rust 等における「コンパイラと型でバグを未然に防ぐ」設計
   - 金額（円）・比率（%）などのプリミティブ値を単なる `number` で混ぜない。
   - 例：`type Yen = number & { readonly __brand: "Yen" }`（整数チェックを通った値のみ生成可能にする）
 - **`Result` 型によるエラーハンドリング**：
-  - 判別共用体（`{ ok: true; value: T } | { ok: false; error: E }`）または `neverthrow` を用い、呼び出し側にエラー処理を強制する。
-- **`never` 型による網羅性チェック**：
-  - `switch` 文の `default` 節で `const _: never = value` のようにチェックし、状態追加時の処理漏れをコンパイルエラーにする。
+  - `better-result` を用い、呼び出し側にエラー処理を強制する（選定理由は [コード構成・コーディング規約](coding-guide.md) §3.3）。
+- **`switch` の網羅性チェック**：
+  - `switch` 文に `default` 節を書かずにすべての `case` を書き、Biome の `useExhaustiveSwitchCases` で網羅性を検査する。状態追加時の処理漏れを lint エラーにする（詳細は [コード構成・コーディング規約](coding-guide.md) §4.4）。
 
 ## 4. 認証・セキュリティ・公開リポジトリ運用
 
@@ -98,6 +100,9 @@ Rust 等における「コンパイラと型でバグを未然に防ぐ」設計
 
 ### 5.2 CI（GitHub Actions）
 プッシュおよびプルリクエスト作成時に以下を自動実行し、すべてパスすることをマージ条件とする。
-1. **フォーマット・静的解析**：`biome check .`
+1. **フォーマット・静的解析**：`biome ci --error-on-warnings .`
 2. **型チェック**：`tsc --noEmit`
-3. **単体テスト**：`vitest run`
+3. **テスト**：`vitest run --coverage`（カバレッジの下限を強制する）
+4. **ミューテーションテスト**：`stryker run`（`src/domain/` の変異スコア 100%）
+
+各項目の詳細と下限の値は、[コード構成・コーディング規約](coding-guide.md) §5・§6 を正本とする。
