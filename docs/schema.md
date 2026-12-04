@@ -45,6 +45,12 @@ SQLite には列挙型がないため、`TEXT` 列に `CHECK (col IN (...))` を
 - 支出・途中補充は、今のサイクル（未精算）に属するものだけ修正・削除できる。確定済みサイクルの行は API 層で拒否する［要件 §5.2］。
 - マスタ（カテゴリ・定期支出）は、過去の行から参照されるため物理削除しない。`archived_at` を入れて画面から隠す［要件 §5.4］。
 
+### 1.7 NULL と外部キーの共通ルール
+- 表で「NULL 可」と書いていない列には、すべて `NOT NULL` を付ける。SQLite の `CHECK (col >= 0)` や `CHECK (col IN (...))` は、NULL を拒否しないためである。
+- 「空文字不可」と書いた TEXT 列は、`CHECK (length(trim(col)) > 0)` で空白だけの値も拒否する。
+- 外部キーは、すべて `ON DELETE RESTRICT`（既定の動作）とし、`CASCADE` を使わない。子の行が残っているのに親を消す操作は、DB がエラーにする。D1 が外部キー制約を既定で検査することは、実装時に確かめる。
+- SQLite は外部キー列にインデックスを自動で作らない。本書で別にインデックスを挙げていない外部キー列（`debit_top_ups.cycle_id`・`settlement_cost_lines.settlement_id`・`settlement_transfers.settlement_id`）にも、インデックスを張る。
+
 ## 2. 全体像
 
 ```mermaid
@@ -86,7 +92,7 @@ erDiagram
 | `payday` | INTEGER | `BETWEEN 1 AND 31` | 給料日（毎月の日。例：25）。その月にない日は月末日として扱い、土日祝の前倒しは扱わない［要件 §5.4］ |
 | `reminder_offset_days` | INTEGER | `BETWEEN 0 AND 27` | 給料日から精算目安日までの日数 N（例：3）。通知とペース判定にだけ使い、締め日としては使わない［要件 §4 設計原則・§5.4］ |
 | `push_enabled` | INTEGER | `IN (0,1)` | プッシュ通知の有効／無効［要件 §5.4］ |
-| `external_payment_label` | TEXT | NOT NULL, 空文字不可 | 外部払いの表示名（例：`Suica`）［要件 §4 用語・§5.4］ |
+| `external_payment_label` | TEXT | 空文字不可 | 外部払いの表示名（例：`Suica`）［要件 §4 用語・§5.4］ |
 | `shortcut_default_category_id` | INTEGER | NULL 可, FK → `categories.id` | ショートカットでカテゴリを省略したときの既定カテゴリ［要件 §5.2・§5.4、決定 Q3、Q5］ |
 | `sweep_rule` | TEXT | `IN ('savings_only','fixed','ratio')` | 配分ルール。`savings_only` は全額貯金［要件 §5.4・§6］ |
 | `sweep_repay_label` | TEXT | NULL 可 | 追加返済先の名称。MVP では最大 1 件［要件 §5.4］ |
@@ -232,7 +238,7 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 | `extra_income_memo` | TEXT | NULL 可 | |
 | `debit_actual_balance` | INTEGER | NULL 可, `>= 0` | ステップ3 のデビット精算時実残高 |
 | `debit_balance_change_count` | INTEGER | NULL 可 | 実残高を入れた時点の変更回数（本書 §4.4） |
-| `external_recorded_total` | INTEGER | NULL 可, `>= 0` | ステップ4 の初期値（外部払いの日次入力合計）の写し |
+| `external_recorded_total` | INTEGER | NULL 可, `>= 0` | ステップ4 で確認した時点の、外部払いの日次入力合計の写し |
 | `external_actual` | INTEGER | NULL 可, `>= 0` | ステップ4 で確定した外部払い実績［要件 §5.3-4］ |
 | `next_variable_budget` | INTEGER | NULL 可, `>= 0` | 次のサイクルの変動費枠（確定時の写し） |
 | `debit_spent` | INTEGER | NULL 可 | 計算結果：デビット支払い実績 |
@@ -245,8 +251,16 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 | `savings` | INTEGER | NULL 可, `>= 0` | 計算結果：貯金額 |
 | `started_at` / `completed_at` | TEXT | `completed_at` は NULL 可 | |
 
-- `status = 'completed'` のときは、入力列と計算結果列がすべて非 NULL であることを `CHECK` で強制する。下書き中は未入力を許す。
-- 完了するときは、`debit_balance_change_count` がサイクルの `debit_change_count` と一致することを API 層で確かめる。一致しなければ、ステップ3 に戻して実残高を入れ直させる（本書 §4.4）。
+表全体の `CHECK` で、次の 3 点を強制する。
+
+- `status = 'completed'` なら、次の列がすべて非 NULL：`salary`・`debit_actual_balance`・`debit_balance_change_count`・`external_recorded_total`・`external_actual`・`next_variable_budget`・計算結果の 8 列（`debit_spent`〜`savings`）・`completed_at`。`extra_income_memo` だけは完了後も NULL を許す。
+- `status = 'draft'` なら、`next_variable_budget`・計算結果の 8 列・`completed_at` はすべて NULL。これらは完了時に 1 回だけ書く列である。
+- `debit_actual_balance` と `debit_balance_change_count` は、両方 NULL か両方非 NULL。`external_recorded_total` と `external_actual` も同様とする。
+
+完了するときは、ステップ3・4 で確認した値が今も有効かを API 層で確かめる。下書きを中断している間に、ショートカットなどから支出が追加されうるためである。
+
+- `debit_balance_change_count` がサイクルの `debit_change_count` と一致しなければ、ステップ3 に戻して実残高を入れ直させる（本書 §4.4）。
+- `external_recorded_total` が、今のサイクルの外部払いの最新の合計と一致しなければ、ステップ4 に戻して外部払い実績を確認し直させる。外部払いは実残高と違って合計額そのものを比べられるので、変更回数は要らない。たとえばステップ4 で合計 8,000円を確認して中断し、その間に 500円が追加されたら、完了時に 8,500円との不一致で気づける。これを見逃すと、明細出力の合計（8,500円）と精算の外部払い実績（8,000円）が食い違ったまま確定する。
 - 外部払いの修正差額（`external_actual − external_recorded_total`）は列にせず、計算で出す。明細出力の末尾に併記する調整分に使う［要件 §5.7］。カテゴリ別の内訳は参考表示なので、写さない［要件 §5.3-4］。
 - 計算結果を保存するのは、履歴（要件 §5.6）を「当時の計算」のまま残すためである。入力から毎回再計算する方式だと、将来計算式を直したときに過去の履歴まで変わる。代わりに、入力と結果が食い違う余地が生まれる。これは、結果を書くのを完了時の 1 回だけにし、完了後は更新しないことで抑える。
 - `extra_repayment` と `savings` を持つのは、0円の振替をチェックリストから省いても、サマリには 0円と表示するためである［要件 §5.3-5］。
@@ -272,6 +286,8 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 
 - `source = 'recurring_cost'` なら `recurring_cost_id`・`rule_kind`・`cost_group` が非 NULL、`adhoc` ならすべて NULL
 - `confirmed = 1` なら `amount` が非 NULL
+
+あわせて `UNIQUE (settlement_id, recurring_cost_id)` を張り、同じ精算に同じ定期支出の行が 2 つできるのを防ぐ。SQLite の `UNIQUE` は NULL どうしを重複とみなさないので、`recurring_cost_id` が NULL の臨時固定費は何行でも作れる。
 
 下書きを作るときの各行の初期状態は、次のとおりとする［要件 §5.3-2］。
 
@@ -299,17 +315,23 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 | `sort_order` | INTEGER | NOT NULL | |
 
 - 振替額が 0円の項目は行を作らない［要件 §5.3-5］。そのため `amount >= 1` とする。
+- 表全体の `CHECK` で、`kind = 'extra_repayment'` なら `label` が空文字でない非 NULL、それ以外なら `label` が NULL であることを強制する。
 - `debit_return` は「デビット口座 → メイン口座（余剰回収）」、`savings_withdrawal` は赤字時の「貯金口座 → メイン口座（補填）」である［要件 §5.3-5］。
 - 行は精算の完了時に作る。チェック状態は、完了後も履歴画面から更新できる［要件 §5.3-6・§5.6］。
 
 ### 5.4 直近の精算の取り消し
 
-要件は、直近の確定済み精算を 1 回だけ取り消せると定めている。条件は、次のサイクルに支出・途中補充が 1 件もないことである［要件 §5.3-6］。DB では、次の操作を 1 つのバッチで行う。
+要件は、直近の確定済み精算を 1 回だけ取り消せると定めている。条件は、次のサイクルに支出・途中補充が 1 件もないことである［要件 §5.3-6］。DB では、次の操作を 1 つのバッチ（トランザクション）で、子の行から順に行う。
 
-1. 次のサイクル（空の今のサイクル）を削除する。そのサイクルに下書きの精算があれば、先にその精算と行を削除する。
-2. 直近のサイクルの `closed_at` を NULL に戻す。
-3. 精算の `status` を `draft` に、`completed_at` と計算結果列を NULL に戻す。入力列（給料・実残高など）と `settlement_cost_lines` は残す。
-4. `settlement_transfers` の行を削除する。チェック状態も消える［決定 Q4］。
+1. 次のサイクル（空の今のサイクル）に下書きの精算があれば、その `settlement_cost_lines`、精算の順に削除する。
+2. 次のサイクルを削除する。
+3. 直近のサイクルの `closed_at` を NULL に戻す。
+4. 直近の精算の `settlement_transfers` の行を削除する。チェック状態も消える［決定 Q4］。
+5. 直近の精算の `status` を `draft` に戻し、`next_variable_budget`・計算結果の 8 列・`completed_at` を NULL に戻す。入力列（給料・実残高など）と `settlement_cost_lines` は残す。
+
+`next_variable_budget` も NULL に戻すのは、再確定のときに最新のマスタから取り直すためである。たとえば変動費枠の直し忘れに気づいて取り消し、マスタを直してから再確定する場合に、古い枠が残らない。実残高と外部払いの確認値は残すが、再確定の時点で本書 §5.1 の照合をもう一度通す。
+
+空かどうかの確認からバッチの実行までの間に、ショートカットから次のサイクルへ支出が入る可能性がある。その場合も、外部キーが `RESTRICT` なので手順 2 の削除がエラーになり、バッチ全体が取り消される（本書 §1.7）。
 
 取り消せるかの判定（直近か、次のサイクルが空か）は、ドメイン層の純粋関数で行う。
 
@@ -336,9 +358,9 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 | A1 | マスタの過去時点の値を参照する機能は不要。精算の写しで履歴は足りる | マスタに適用開始日を持たせる改修が要る |
 | A2 | 個別枠の合計と変動費枠の一致は強制しない | 強制するなら保存時の検証を足す |
 | A3 | 定期支出の区分は `living`／`subscription`／`debt_minimum`／`other` の 4 種で足りる | 区分を足す（`never` の網羅性検査で漏れを検出できる） |
-| A4 | ショートカットは二重送信しうるので、任意の `client_request_id` で重複を弾く | 不要なら列を削る |
+| A4 | ショートカットは二重送信しうるので、任意の `client_request_id` で重複を弾く。空文字は API の入口で NULL にそろえる | 不要なら列を削る |
 | A5 | 請求がないサイクルの `occasional` も 0円の行として残し、次の精算のヒントに使う | 行を作らない方式にしても計算結果は同じ |
-| A6 | Cron は同じ日に同じ通知を 2 回送らない。重複を防ぐ送信履歴は要らない | 重複が起きるなら、送信履歴のテーブルを足す |
+| A6 | 通知がまれに 2 回届いても許容する。Cron の二重起動や、「目安日翌日のチェックイン」の後に精算して「完了翌日のチェックイン」が届く場合がありうる。そのため送信履歴は持たない | 厳密に 1 回にしたいなら、送信履歴のテーブルを足す |
 
 ## 8. 決定事項（2026-12-04、利用者の判断）
 
