@@ -1,0 +1,60 @@
+# D1 マイグレーションの破壊的変更を PR の段階で検知する
+#
+# 列・テーブルの削除や改名は、PR を 2 回に分けて出す約束になっている（docs/deployment.md §3）。
+# この約束を忘れたまま 1 回の PR で出すミスを、マージ前に見つけるためのチェック。
+#
+# 検知したらチェックを失敗させる。2 回に分けた 2 回目の PR など、意図した変更であれば、
+# PR にラベル destructive-migration-ok を付ける。チェックが再実行され、警告だけを出して成功する。
+#
+# 必須チェックにする前提で、次のように組んでいる。
+# - on.pull_request.paths では絞らない。ワークフローごとスキップされると、
+#   必須チェックが「待機中」のまま残り、PR をマージできなくなるためである。
+# - 1 つのジョブにまとめ、マイグレーションが変わっていなければ検査のステップだけをスキップする。
+#   ジョブを分けると、上流のジョブが失敗したときに下流が「スキップ」になり、
+#   必須チェックとしては成功扱いで素通りしてしまうためである。
+
+name: Migration guard
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, labeled, unlabeled]
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: 破壊的マイグレーションの検知
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    env:
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      # wrangler.toml.example の migrations_dir と一致させる
+      MIGRATIONS_DIR: migrations
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          # 比較元（PR のベース）との差分を取るため、履歴をすべて取得する
+          fetch-depth: 0
+
+      # git diff --quiet の終了コード：0 = 差分なし、1 = 差分あり、それ以外 = エラー。
+      # エラーを「差分なし」と取り違えないよう、0 と 1 以外ではジョブを失敗させる。
+      # pathspec の * は Git の既定で / にも一致するので、サブフォルダ内の .sql も対象になる。
+      - name: マイグレーションの変更有無を判定
+        id: diff
+        run: |
+          set +e
+          git diff --quiet "${BASE_SHA}...HEAD" -- "${MIGRATIONS_DIR}/*.sql"
+          rc=$?
+          set -e
+          case "$rc" in
+            0) echo "migrations=false" >> "$GITHUB_OUTPUT"; echo "マイグレーションの変更はありません。" ;;
+            1) echo "migrations=true" >> "$GITHUB_OUTPUT" ;;
+            *) echo "::error::git diff が失敗しました（終了コード ${rc}）。"; exit 1 ;;
+          esac
+
+      - name: マイグレーションを検査
+        if: steps.diff.outputs.migrations == 'true'
+        env:
+          ALLOW_DESTRUCTIVE: ${{ contains(github.event.pull_request.labels.*.name, 'destructive-migration-ok') }}
+        run: bash .github/scripts/check-destructive-migrations.sh "$BASE_SHA"
