@@ -1,0 +1,20 @@
+# wrangler.toml のテンプレート
+#
+# wrangler.toml 本体は環境固有の ID を含むため、リポジトリに置かない（docs/architecture.md §4.2）。
+# - ローカル開発：このファイルを wrangler.toml にコピーし、__D1_DATABASE_ID__ を自分の値に置き換える。
+# - 本番デプロイ：GitHub Actions が Secrets の D1_DATABASE_ID で置き換えて生成する（.github/workflows/deploy.yml）。
+#
+# 「仮」と書いた値は、アプリの初期構築（Hono / Vite の雛形作成）で確定させる。
+
+name = "poitto"
+main = "src/api/index.ts" # 仮：Worker の入口ファイル
+compatibility_date = "2026-12-04" # 仮：初期構築の日付に合わせる
+
+[assets]
+directory = "./dist" # 仮：Vite のビルド出力先
+
+[[d1_databases]]
+binding = "DB"
+database_name = "poitto" # deploy.yml の D1_DATABASE_NAME と一致させる
+database_id = "__D1_DATABASE_ID__"
+migrations_dir = "migrations" # 仮：Drizzle の出力先に合わせる
