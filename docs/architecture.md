@@ -71,7 +71,7 @@ Rust 等における「コンパイラと型でバグを未然に防ぐ」設計
 ### 4.1 認証方式
 - **Web 画面（個人利用）**：**Cloudflare Access (Zero Trust)** を前段に配置する。アプリ本体にログイン機能やパスワード管理を実装せず、許可された本人のアカウントのみを通過させる。
 - **iPhone ショートカット連携 API**：対象エンドポイント（例：`POST /api/shortcut/expenses`）のみ Cloudflare Access をバイパスし、`Authorization: Bearer <TOKEN>` ヘッダーで Workers Secrets の API トークンを検証する。
-- **リマインダー通知**：Cloudflare Workers の Cron Triggers を使用し、毎月25日・26日に Discord Webhook 等へ通知する。
+- **リマインダー通知**：Cloudflare Workers の Cron Triggers を使用し、設定した精算目安日・翌日（例：毎月25日・26日や月初）に Discord Webhook 等へ通知する。
 
 ### 4.2 公開リポジトリの個人情報・機密対策
 1. **個人の数値・口座情報をコードに書かない**：給料、固定費内訳、借入の返済額などの実数値はコード・SQL・テストに一切記載せず、デプロイ後にアプリ画面（予算マスタ）から D1 へ登録する。テストやドキュメントの例にはすべてダミー値を使用する。
