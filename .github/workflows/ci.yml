@@ -2,13 +2,14 @@
 #
 # 次をすべて実行し、1 つでも失敗したらチェックを失敗させる。
 #   1. biome ci --error-on-warnings .
-#   2. tsc --noEmit
+#   2. tsc --noEmit（本番の設定と、test/integration/ の設定の 2 回）
 #   3. vitest run --coverage（カバレッジの下限は vitest.config.ts で強制する）
 #   4. stryker run（src/domain/ の変異スコア 100%）
 # 加えて、検査のしくみそのものが効いているかを確かめる。
 #   - Biome の設定が、coding-guide §6.1 の禁止を本当に検出するか
 #   - domain・usecase に抑制コメントがないか
 #   - Migration guard の検査スクリプトが、期待どおりに検知・除外するか
+#   - テストでだけ渡すバインディングの型が、本番の型検査に漏れていないか
 #
 # 必須チェックにする前提で、次のように組んでいる（Migration guard と同じ理由。docs/deployment.md §3.1）。
 # - on.pull_request.paths では絞らない。
@@ -44,7 +45,7 @@ jobs:
         run: npx biome ci --error-on-warnings .
 
       - name: 型チェック
-        run: npx tsc --noEmit
+        run: npm run typecheck
 
       - name: テストとカバレッジ
         run: npx vitest run --coverage
@@ -60,3 +61,6 @@ jobs:
 
       - name: Migration guard の検査スクリプトのテスト
         run: bash .github/scripts/check-destructive-migrations.test.sh
+
+      - name: テスト用のバインディングの型が本番に漏れていないか
+        run: bash .github/scripts/check-test-env-isolation.sh

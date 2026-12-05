@@ -8,13 +8,14 @@
   "scripts": {
     "lint": "biome ci --error-on-warnings .",
     "format": "biome check --write .",
-    "typecheck": "tsc --noEmit",
+    "typecheck": "tsc --noEmit && tsc --noEmit -p test/integration",
     "test": "vitest run --coverage",
     "mutation": "stryker run",
     "build": "vite build"
   },
   "devDependencies": {
     "@biomejs/biome": "2.6.10",
+    "@cloudflare/vitest-plugin": "1.10.3",
     "@cloudflare/workers-types": "5.20261203.1",
     "@stryker-mutator/core": "10.1.1",
     "@stryker-mutator/vitest-runner": "10.1.1",
