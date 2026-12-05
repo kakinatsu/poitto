@@ -101,20 +101,87 @@ describe("Yen.input（利用者の入力。要件 §6 金額の制約）", () =>
   });
 });
 
+const MAX = Number.MAX_SAFE_INTEGER;
+const MIN = Number.MIN_SAFE_INTEGER;
+const outOfSafeRange = (operation: "add" | "sub") =>
+  Result.err({ type: "OutOfSafeRange", operation });
+
 describe("円の演算", () => {
   it("足し算・引き算・符号の反転", () => {
-    expect(Yen.add(yen(30_000), yen(-2_000))).toBe(28_000);
-    expect(Yen.sub(yen(30_000), yen(32_000))).toBe(-2_000);
+    expect(Yen.add(yen(30_000), yen(-2_000))).toEqual(Result.ok(28_000));
+    expect(Yen.sub(yen(30_000), yen(32_000))).toEqual(Result.ok(-2_000));
     expect(Yen.negate(yen(15_000))).toBe(-15_000);
     expect(Object.is(Yen.negate(yen(0)), 0)).toBe(true);
+    expect(Yen.negate(yen(MIN))).toBe(MAX);
   });
 
   it("合計は、空なら 0、そうでなければ各値の和", () => {
-    expect(Yen.sum([])).toBe(0);
-    expect(Yen.sum([yen(1), yen(-2), yen(30)])).toBe(29);
-    expect(Yen.sumNonNegative([])).toBe(0);
-    expect(Yen.sumNonNegative([nonNegative(150_000), nonNegative(417)])).toBe(150_417);
+    expect(Yen.sum([])).toEqual(Result.ok(0));
+    expect(Yen.sum([yen(1), yen(-2), yen(30)])).toEqual(Result.ok(29));
+    expect(Yen.sumNonNegative([])).toEqual(Result.ok(0));
+    expect(Yen.sumNonNegative([nonNegative(150_000), nonNegative(417)])).toEqual(
+      Result.ok(150_417),
+    );
+    expect(Yen.addNonNegative(nonNegative(1), nonNegative(2))).toEqual(Result.ok(3));
     expect(Yen.zero).toBe(0);
+  });
+});
+
+describe("円の演算の上下限（結果が安全な整数でなければ失敗する）", () => {
+  it("足し算：上限ちょうどは成功、1 円でも超えれば失敗", () => {
+    expect(Yen.add(yen(MAX - 1), yen(1))).toEqual(Result.ok(MAX));
+    expect(Yen.add(yen(MAX), yen(1))).toEqual(outOfSafeRange("add"));
+    // レビューで再現した例：真の和 9007199254740993 は浮動小数点では 9007199254740992 に丸まる
+    expect(Yen.add(yen(MAX), yen(2))).toEqual(outOfSafeRange("add"));
+    expect(Yen.add(yen(MAX), yen(MAX))).toEqual(outOfSafeRange("add"));
+  });
+
+  it("足し算：下限ちょうどは成功、1 円でも下回れば失敗", () => {
+    expect(Yen.add(yen(MIN + 1), yen(-1))).toEqual(Result.ok(MIN));
+    expect(Yen.add(yen(MIN), yen(-1))).toEqual(outOfSafeRange("add"));
+    expect(Yen.add(yen(MIN), yen(MIN))).toEqual(outOfSafeRange("add"));
+  });
+
+  it("引き算：上下限ちょうどは成功、超えれば失敗", () => {
+    expect(Yen.sub(yen(MAX - 1), yen(-1))).toEqual(Result.ok(MAX));
+    expect(Yen.sub(yen(MAX), yen(-1))).toEqual(outOfSafeRange("sub"));
+    expect(Yen.sub(yen(MIN + 1), yen(1))).toEqual(Result.ok(MIN));
+    expect(Yen.sub(yen(MIN), yen(1))).toEqual(outOfSafeRange("sub"));
+    expect(Yen.sub(yen(MAX), yen(MIN))).toEqual(outOfSafeRange("sub"));
+  });
+
+  it("0 以上の足し算：上限ちょうどは成功、超えれば失敗", () => {
+    expect(Yen.addNonNegative(nonNegative(MAX - 1), nonNegative(1))).toEqual(Result.ok(MAX));
+    expect(Yen.addNonNegative(nonNegative(MAX), nonNegative(1))).toEqual(outOfSafeRange("add"));
+  });
+
+  it("合計：上下限ちょうどは成功、途中の和が超えれば、後の値で戻っても失敗", () => {
+    expect(Yen.sum([yen(MAX - 1), yen(1)])).toEqual(Result.ok(MAX));
+    expect(Yen.sum([yen(MIN + 1), yen(-1)])).toEqual(Result.ok(MIN));
+    expect(Yen.sum([yen(MAX), yen(1)])).toEqual(outOfSafeRange("add"));
+    expect(Yen.sum([yen(MIN), yen(-1)])).toEqual(outOfSafeRange("add"));
+    expect(Yen.sum([yen(MAX), yen(1), yen(-1)])).toEqual(outOfSafeRange("add"));
+    expect(Yen.sumNonNegative([nonNegative(MAX - 1), nonNegative(1)])).toEqual(Result.ok(MAX));
+    expect(Yen.sumNonNegative([nonNegative(MAX), nonNegative(0), nonNegative(1)])).toEqual(
+      outOfSafeRange("add"),
+    );
+  });
+
+  it("どんな安全な整数の組でも、成功するのは真の和・差が安全な整数のときだけで、値は真の値と一致する", () => {
+    const safe = fc.integer({ min: MIN, max: MAX });
+    const isSafe = (n: bigint): boolean => n >= BigInt(MIN) && n <= BigInt(MAX);
+    fc.assert(
+      fc.property(safe, safe, (a, b) => {
+        const exactSum = BigInt(a) + BigInt(b);
+        const exactDiff = BigInt(a) - BigInt(b);
+        expect(Yen.add(yen(a), yen(b))).toEqual(
+          isSafe(exactSum) ? Result.ok(Number(exactSum)) : outOfSafeRange("add"),
+        );
+        expect(Yen.sub(yen(a), yen(b))).toEqual(
+          isSafe(exactDiff) ? Result.ok(Number(exactDiff)) : outOfSafeRange("sub"),
+        );
+      }),
+    );
   });
 });
 
