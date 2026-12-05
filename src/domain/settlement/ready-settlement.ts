@@ -15,6 +15,7 @@ import type { SweepRule } from "./sweep-rule";
 export type CompletionError =
   | { readonly type: "SalaryMissing" }
   | { readonly type: "CostLineUnconfirmed"; readonly name: NonEmptyText }
+  | { readonly type: "CostTotalOutOfRange" } // 確定した行の合計が安全な整数を超える
   | { readonly type: "DebitBalanceMissing" }
   | { readonly type: "DebitBalanceStale" } // 変更回数が一致しない（schema §4.4）
   | { readonly type: "ExternalMissing" }
@@ -124,7 +125,9 @@ const checkCostLines = (lines: readonly CostLine[]): Check<NonNegativeYen> => {
     line.state === "unconfirmed" ? [{ type: "CostLineUnconfirmed", name: line.name }] : [],
   );
   return confirmed.length === lines.length
-    ? Result.ok(Yen.sumNonNegative(confirmed.map((line) => line.amount)))
+    ? Yen.sumNonNegative(confirmed.map((line) => line.amount)).mapError(
+        (): readonly CompletionError[] => [{ type: "CostTotalOutOfRange" }],
+      )
     : Result.err(unconfirmed);
 };
 

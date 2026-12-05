@@ -112,6 +112,16 @@ describe("ReadySettlement.validateForCompletion（要件 §5.3-6）", () => {
     ]);
   });
 
+  it("確定した行の合計が安全な整数を超えるなら CostTotalOutOfRange、ちょうど上限なら通る", () => {
+    const max = Number.MAX_SAFE_INTEGER;
+    expect(errorsOf({ ...complete, costLines: [electricity(max), electricity(1)] })).toEqual([
+      { type: "CostTotalOutOfRange" },
+    ]);
+    expect(errorsOf({ ...complete, costLines: [electricity(max - 1), electricity(1)] })).toEqual(
+      [],
+    );
+  });
+
   it("実残高が未入力なら DebitBalanceMissing、入力後に変更回数が変わっていれば DebitBalanceStale（schema §4.4）", () => {
     expect(errorsOf({ ...complete, debitBalance: null })).toEqual([
       { type: "DebitBalanceMissing" },

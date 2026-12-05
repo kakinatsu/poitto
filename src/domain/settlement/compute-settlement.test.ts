@@ -1,3 +1,4 @@
+import { Result } from "better-result";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { Instant } from "../calendar/instant";
@@ -7,7 +8,7 @@ import { RatioBp } from "../money/ratio-bp";
 import { type NonNegativeYen, Yen } from "../money/yen";
 import { NonEmptyText } from "../non-empty-text";
 import type { CostLine } from "../recurring-cost/cost-line";
-import { computeSettlement } from "./compute-settlement";
+import { computeSettlement, type SettlementResult } from "./compute-settlement";
 import { ReadySettlement } from "./ready-settlement";
 import type { SweepRule } from "./sweep-rule";
 
@@ -36,6 +37,9 @@ type Scenario = {
   readonly externalActual: number;
   readonly rule: SweepRule;
 };
+
+/** 失敗しない入力の計算結果。失敗の例は「安全な整数の範囲」の describe で確かめる */
+const settle = (input: ReadySettlement): SettlementResult => computeSettlement(input).unwrap();
 
 /** 下書きから、検証を通して ReadySettlement を作る（ReadySettlement は検証でしか作れない） */
 const ready = (s: Scenario): ReadySettlement => {
@@ -77,7 +81,7 @@ const ready = (s: Scenario): ReadySettlement => {
 
 describe("総スイープ額（要件 §6 計算トレース）", () => {
   it("例1：通常月（日次入力漏れあり・Suica 枠内）", () => {
-    const r = computeSettlement(
+    const r = settle(
       ready({
         salary: 250_000,
         costs: [150_000],
@@ -110,7 +114,7 @@ describe("総スイープ額（要件 §6 計算トレース）", () => {
   });
 
   it("例2：途中補充 ＋ Suica 枠超過 ＋ 年払い積立・比率配分の端数あり", () => {
-    const r = computeSettlement(
+    const r = settle(
       ready({
         salary: 250_000,
         costs: [150_000, 417],
@@ -141,7 +145,7 @@ describe("総スイープ額（要件 §6 計算トレース）", () => {
   });
 
   it("例3：赤字月（臨時固定費発生）。来月枠は削らず、不足額を貯金から補填する", () => {
-    const r = computeSettlement(
+    const r = settle(
       ready({
         salary: 250_000,
         costs: [150_000, 70_000],
@@ -171,7 +175,7 @@ describe("総スイープ額（要件 §6 計算トレース）", () => {
   });
 
   it("例4：枠減額による逆方向補充（余剰回収）", () => {
-    const r = computeSettlement(
+    const r = settle(
       ready({
         salary: 250_000,
         costs: [150_000],
@@ -201,7 +205,7 @@ describe("総スイープ額（要件 §6 計算トレース）", () => {
   });
 
   it("二重入力や返金で、未記録分が負になっても止めない（要件 §5.3-3）", () => {
-    const r = computeSettlement(
+    const r = settle(
       ready({
         salary: 250_000,
         costs: [150_000],
@@ -232,11 +236,71 @@ describe("総スイープ額（要件 §6 計算トレース）", () => {
       externalActual: 10_000,
       rule: savingsOnly,
     };
-    const r = computeSettlement(ready({ ...base, extraIncome: 15_000 }));
+    const r = settle(ready({ ...base, extraIncome: 15_000 }));
     expect(r.mainSurplus).toBe(-5_000);
     expect(r.totalSweep).toBe(0);
     // 総スイープ額が 0 円なら、振替は来月補充だけになる（0 円の振替は省く）
     expect(r.transfers).toEqual([{ kind: "debit_refill", amount: 35_000 }]);
+  });
+});
+
+describe("安全な整数の範囲（途中の値が範囲を超えたら失敗する）", () => {
+  const MAX = Number.MAX_SAFE_INTEGER;
+  const quiet: Scenario = {
+    salary: 0,
+    costs: [],
+    opening: 0,
+    nextBudget: 0,
+    debitRecorded: 0,
+    externalRecorded: 0,
+    topUp: 0,
+    actual: 0,
+    externalActual: 0,
+    rule: savingsOnly,
+  };
+  const outOfSafeRange = (operation: "add" | "sub") =>
+    Result.err({ type: "OutOfSafeRange", operation });
+
+  it("デビット開始残高 ＋ 途中補充額合計が上限を超える", () => {
+    expect(computeSettlement(ready({ ...quiet, opening: MAX, topUp: 1 }))).toEqual(
+      outOfSafeRange("add"),
+    );
+  });
+
+  it("未記録分が下限を下回る", () => {
+    expect(computeSettlement(ready({ ...quiet, actual: MAX, debitRecorded: MAX }))).toEqual(
+      outOfSafeRange("sub"),
+    );
+  });
+
+  it("給料 ＋ 臨時収入が上限を超える", () => {
+    expect(computeSettlement(ready({ ...quiet, salary: MAX, extraIncome: 1 }))).toEqual(
+      outOfSafeRange("add"),
+    );
+  });
+
+  it("メイン口座の余りが下限を下回る", () => {
+    expect(computeSettlement(ready({ ...quiet, costs: [MAX], nextBudget: 1 }))).toEqual(
+      outOfSafeRange("sub"),
+    );
+  });
+
+  it("変動費の余りが下限を下回る", () => {
+    expect(computeSettlement(ready({ ...quiet, externalActual: MAX, topUp: 1 }))).toEqual(
+      outOfSafeRange("sub"),
+    );
+  });
+
+  it("総スイープ額が下限を下回る", () => {
+    expect(computeSettlement(ready({ ...quiet, nextBudget: MAX, externalActual: 1 }))).toEqual(
+      outOfSafeRange("add"),
+    );
+  });
+
+  it("どの値も範囲内に収まれば、上限に近くても成功する", () => {
+    const r = computeSettlement(ready({ ...quiet, salary: MAX, actual: MAX, nextBudget: MAX }));
+    expect(r.isOk()).toBe(true);
+    expect(r.map((v) => v.totalSweep)).toEqual(Result.ok(MAX));
   });
 });
 
@@ -259,7 +323,7 @@ describe("計算の性質（domain-design §4.2）", () => {
   it("総スイープ額 ＝ メイン口座の余り ＋ 変動費の余り、未記録分 ＝ デビット理論残高 − 実残高", () => {
     fc.assert(
       fc.property(scenario, (s) => {
-        const r = computeSettlement(ready(s));
+        const r = settle(ready(s));
         expect(r.totalSweep).toBe(r.mainSurplus + r.variableSurplus);
         const theoretical = s.opening + s.topUp - s.debitRecorded;
         expect(r.unrecordedAmount).toBe(theoretical - s.actual);

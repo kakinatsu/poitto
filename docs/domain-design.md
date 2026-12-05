@@ -16,13 +16,15 @@
 ### 1.1 不正な状態は、型で作れなくする
 「精算が完了しているのに総スイープ額が無い」「比率モードなのに比率が無い」といった状態は、DB では `CHECK` 制約で防ぐ［schema §3.1・§5.1］。コードでも同じ状態を、型で表せなくする。たとえば配分ルールは、`kind` によって持つフィールドが変わる判別共用体にする（§3.4）。比率モードの値には、必ず比率がある。
 
-### 1.2 計算は失敗しない関数にし、失敗は検証に集める
-総スイープ額の計算そのものは、入力が揃っていれば失敗しない。そこで、精算は次の 2 段に分ける。
+### 1.2 入力の失敗は検証に集め、計算は範囲の超過だけで失敗する
+精算は次の 2 段に分ける。
 
 1. **検証**：下書き（未入力を含む）を受け取り、入力が揃っているか、古くなっていないかを調べる。失敗しうるので `Result` を返す。
-2. **計算**：揃った入力（`ReadySettlement`）だけを受け取り、結果を返す。失敗しないので `Result` を返さない。
+2. **計算**：揃った入力（`ReadySettlement`）だけを受け取り、結果を返す。入力の欠けや古さでは失敗しない。
 
-こうすると、計算の関数は「すべての入力に対して答えを返す」ことになり、性質ベースのテストで網羅的に確かめやすい。失敗の扱いは検証の 1 か所に集まる。
+ただし、円の足し算・引き算は、結果が安全な整数の範囲を超えると失敗する（coding-guide §4.1）。入力 1 件ごとの上限（1億円）は、何件も足した合計が範囲に収まる保証にならないためである。そこで、計算も `Result<_, YenError>` を返し、失敗は `OutOfSafeRange` の 1 種類だけとする。実際の家計の金額では起きないが、起きたときに誤った額を出さないための失敗である。
+
+こうすると、入力の失敗の扱いは検証の 1 か所に集まる。計算の関数は「範囲に収まる入力には必ず答えを返す」ので、性質ベースのテストで網羅的に確かめられる。
 
 ### 1.3 0 円の振替は、型で作れなくする
 要件は、0 円の振替をチェックリストから省くと定めている［要件 §5.3-5］。振替の金額を `PositiveYen`（1 以上の円）にすると、0 円の振替を作るコードは型エラーになる。省き忘れが起きない。
@@ -174,7 +176,7 @@ schema §3.1 の表全体の `CHECK`（`sweep_rule` に応じた列の組み合�
 ```mermaid
 flowchart LR
   draft["SettlementDraft<br/>（未入力を含む）"] -- "ReadySettlement.validateForCompletion<br/>Result を返す" --> ready["ReadySettlement<br/>（入力がすべて揃った）"]
-  ready -- "computeSettlement<br/>失敗しない" --> result["SettlementResult"]
+  ready -- "computeSettlement<br/>範囲の超過だけで失敗" --> result["SettlementResult"]
   result -- "usecase が保存" --> completed["CompletedSettlement"]
   completed -- "planUndo<br/>Result を返す" --> draft
 ```
@@ -217,6 +219,7 @@ function validateForCompletion(
 type CompletionError =
   | { readonly type: "SalaryMissing" }
   | { readonly type: "CostLineUnconfirmed"; readonly name: NonEmptyText }
+  | { readonly type: "CostTotalOutOfRange" }                              // 確定した行の合計が安全な整数を超える
   | { readonly type: "DebitBalanceMissing" }
   | { readonly type: "DebitBalanceStale" }                                // 変更回数が一致しない［schema §4.4］
   | { readonly type: "ExternalMissing" }
@@ -248,7 +251,7 @@ class ReadySettlement {
   static validateForCompletion(/* 上の検証の引数 */): Result<ReadySettlement, readonly CompletionError[]> { /* ... */ }
 }
 
-function computeSettlement(input: ReadySettlement): SettlementResult;   // 要件 §6 月次精算
+function computeSettlement(input: ReadySettlement): Result<SettlementResult, YenError>;   // 要件 §6 月次精算。§1.2
 
 type SettlementResult = {
   readonly debitSpent: Yen;
@@ -335,7 +338,7 @@ type UndoError =
 ダッシュボードの値［要件 §5.1・§6 平時ダッシュボード］は、1 つの入力から 1 つの出力を作る関数にまとめる。
 
 ```ts
-function buildDashboard(input: DashboardInput): DashboardView;
+function buildDashboard(input: DashboardInput): Result<DashboardView, YenError>;   // §1.2
 
 type DashboardInput = {
   readonly today: PlainDate;
@@ -383,7 +386,7 @@ type Pace =
 
 | 関数 | 要件 | 性質 |
 | :--- | :--- | :--- |
-| `computeSettlement(input): SettlementResult` | 要件 §6 月次精算・例1〜例4 | 例1〜例4 と一致する。`totalSweep = mainSurplus + variableSurplus`。`unrecordedAmount = debitTheoreticalBalance − debitActualBalance` |
+| `computeSettlement(input): Result<SettlementResult, YenError>` | 要件 §6 月次精算・例1〜例4 | 例1〜例4 と一致する。`totalSweep = mainSurplus + variableSurplus`。`unrecordedAmount = debitTheoreticalBalance − debitActualBalance`。途中の値が範囲を超えたときだけ `OutOfSafeRange` |
 | `allocate(total: Yen, rule: SweepRule): Allocation` | 要件 §6 総スイープ額の配分・端数処理 | `surplus` なら `extraRepayment + savings = total`、`0 ≦ extraRepayment ≦ total`。`deficit` なら `shortfall = −total` |
 | `buildTransfers(result, rule): readonly Transfer[]` | 要件 §5.3-5 | 0 円の振替が無い。赤字なら `savings_withdrawal` があり、`savings` と `extra_repayment` が無い |
 | `ReadySettlement.validateForCompletion(...)` | 要件 §5.3、schema §4.4・§5.1 | 入力がすべて揃い、古くなければ必ず成功する。どれか 1 つでも欠ければ必ず失敗する |
@@ -402,7 +405,7 @@ type Pace =
 
 | 関数 | 要件 | 性質 |
 | :--- | :--- | :--- |
-| `buildDashboard(input): DashboardView` | 要件 §5.1・§6 平時ダッシュボード | 外部払いが個別枠を超えても、`spendableRemaining` から二重に引かれない（例2） |
+| `buildDashboard(input): Result<DashboardView, YenError>` | 要件 §5.1・§6 平時ダッシュボード | 外部払いが個別枠を超えても、`spendableRemaining` から二重に引かれない（例2）。途中の値が範囲を超えたときだけ `OutOfSafeRange` |
 | `pace(spendable: Yen, today, target): Pace` | 要件 §5.1・§6（`floor`、目安日の当日と超過時は 1 日） | `perDay × daysLeft ≦ spendable`（`spendable ≧ 0` のとき） |
 
 ### 4.5 明細（`domain/statement/`）
@@ -501,6 +504,7 @@ interface SettlementRepository {
 | `DefaultCategoryNotSet` | 422 | 初期設定で既定カテゴリを選ぶよう促す |
 | `CategoryArchived` | 422 | アーカイブ済みのカテゴリは指定できないことを示す |
 | `SalaryMissing`・`CostLineUnconfirmed`・`DebitBalanceMissing`・`ExternalMissing` | 422 | 該当するステップへ戻す |
+| `CostTotalOutOfRange`・`OutOfSafeRange`（金額の計算が安全な整数の範囲を超えた） | 422 | 金額が大きすぎて計算できないことを示す |
 | `LowVariableNotAcknowledged` | 409 | 確認ダイアログを出し、確認後に再送する |
 | `DebitBalanceStale` | 409 | ステップ 3 へ戻し、実残高を入れ直させる |
 | `ExternalTotalChanged` | 409 | ステップ 4 へ戻し、最新の合計を示す |
