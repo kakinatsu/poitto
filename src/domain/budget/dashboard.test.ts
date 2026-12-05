@@ -99,13 +99,20 @@ describe("buildDashboard（要件 §5.1・§6 平時ダッシュボード）", (
 describe("buildDashboard：サイクルの境目をまたぐ週（schema §4.2）", () => {
   it("今週の合計は前のサイクルの支出も含み、サイクルの合計とは独立に計算する", () => {
     const L = Yen.totalLimit;
-    // 前のサイクルで同じ週に上限ちょうど（1兆円）を使い、新しいサイクルでは 1 円だけ使った
+    // 前のサイクルで同じ週に 1兆円 − 1 円を使い、新しいサイクルで今日 1 円を使った。
+    // 週の合計はちょうど上限（1兆円）で、暦週の上限（要件 §6）の内側にある有効な入力
+    const previousCycleInWeek = L - 1;
+    const todayInNewCycle = 1;
     const v = buildDashboard(
       input({
         debitRecordedTotal: yen(1),
         externalRecordedTotal: yen(0),
         categories: [{ categoryId: lunch, budget: yen(10_000), spent: yen(1) }],
-        dailyCap: { cap: yen(1_000), todaySpent: yen(1), weekSpent: yen(L) },
+        dailyCap: {
+          cap: yen(1_000),
+          todaySpent: yen(todayInNewCycle),
+          weekSpent: yen(previousCycleInWeek + todayInNewCycle),
+        },
       }),
     );
     // サイクルの値は新しいサイクルの 1 円だけで決まる
