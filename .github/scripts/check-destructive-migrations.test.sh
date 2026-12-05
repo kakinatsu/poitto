@@ -44,6 +44,10 @@ run_case "BEFORE DELETE ON のトリガー" 0 "CREATE TRIGGER t BEFORE DELETE ON
 run_case "INSTEAD OF DELETE ON のトリガー" 0 "CREATE TRIGGER t INSTEAD OF DELETE ON v BEGIN UPDATE cycles SET n = n + 1; END;"
 run_case "小文字のトリガーの宣言" 0 "create trigger t after delete on expenses begin update cycles set n = n + 1; end;"
 run_case "ON が次の行にあるトリガーの宣言" 0 $'CREATE TRIGGER t AFTER DELETE\n  ON expenses\nBEGIN\n  UPDATE cycles SET n = n + 1;\nEND;'
+run_case "AFTER と DELETE が別の行のトリガーの宣言" 0 $'CREATE TRIGGER t AFTER\nDELETE ON a\nBEGIN\n  SELECT 1;\nEND;'
+run_case "INSTEAD と OF DELETE が別の行のトリガーの宣言" 0 $'CREATE TRIGGER t INSTEAD\nOF DELETE ON v\nBEGIN\n  SELECT 1;\nEND;'
+run_case "空行とコメントをはさんだトリガーの宣言" 0 $'CREATE TRIGGER t BEFORE -- 削除の前\n\n  DELETE\n  ON a\nBEGIN\n  SELECT 1;\nEND;'
+run_case "ON と DELETE が別の行の外部キー" 0 $'CREATE TABLE a (id INTEGER PRIMARY KEY, b INTEGER REFERENCES b(id) ON\nDELETE CASCADE);'
 run_case "外部キーの ON DELETE" 0 "CREATE TABLE a (id INTEGER PRIMARY KEY, b INTEGER REFERENCES b(id) ON DELETE CASCADE);"
 run_case "識別子の一部の drop" 0 "ALTER TABLE a ADD COLUMN dropdown_order INTEGER;"
 run_case "-- コメントの中の DELETE" 0 "CREATE TABLE a (id INTEGER PRIMARY KEY); -- DELETE FROM a は書かない"
@@ -53,6 +57,9 @@ run_case "DELETE FROM" 1 "DELETE FROM expenses;"
 run_case "DELETE と FROM が別の行" 1 $'DELETE\nFROM expenses;'
 run_case "トリガーの本体の DELETE FROM" 1 "CREATE TRIGGER t AFTER DELETE ON expenses BEGIN DELETE FROM logs; END;"
 run_case "複数行のトリガーの本体の DELETE FROM" 1 $'CREATE TRIGGER t AFTER DELETE ON expenses\nBEGIN\n  DELETE FROM logs;\nEND;'
+run_case "複数行の宣言と本体の DELETE FROM" 1 $'CREATE TRIGGER t AFTER\nDELETE ON a\nBEGIN\n  DELETE FROM logs;\nEND;'
+run_case "空行をはさんだ DELETE と FROM" 1 $'DELETE\n\nFROM expenses;'
+run_case "AFTER の直後でも FROM が続く DELETE" 1 $'UPDATE a SET n = 1 WHERE after;\nDELETE FROM expenses;'
 run_case "DROP TABLE" 1 "DROP TABLE expenses;"
 run_case "RENAME" 1 "ALTER TABLE a RENAME TO b;"
 run_case "ラベルで許可された DELETE FROM" 0 "DELETE FROM expenses;" true
