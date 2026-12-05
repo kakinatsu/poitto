@@ -4,7 +4,7 @@
     "lib": ["es2024"],
     "module": "preserve",
     "moduleResolution": "bundler",
-    "types": ["@cloudflare/workers-types"],
+    "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types"],
     "noEmit": true,
     "skipLibCheck": true,
 

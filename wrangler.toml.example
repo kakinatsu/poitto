@@ -3,8 +3,6 @@
 # wrangler.toml 本体は環境固有の ID を含むため、リポジトリに置かない（docs/architecture.md §4.2）。
 # - ローカル開発：このファイルを wrangler.toml にコピーし、__D1_DATABASE_ID__ を自分の値に置き換える。
 # - 本番デプロイ：GitHub Actions が Secrets の D1_DATABASE_ID で置き換えて生成する（.github/workflows/deploy.yml）。
-#
-# 「仮」と書いた値は、まだ実際に動かして確かめていない（docs/deployment.md §6）。
 
 name = "poitto"
 main = "src/worker.ts" # Worker の入口ファイル（docs/coding-guide.md §2.1）
@@ -17,4 +15,4 @@ directory = "./dist" # npm run build（vite build）の出力先
 binding = "DB"
 database_name = "poitto" # deploy.yml の D1_DATABASE_NAME と一致させる
 database_id = "__D1_DATABASE_ID__"
-migrations_dir = "migrations" # 仮：Drizzle の出力先に合わせる
+migrations_dir = "migrations" # drizzle-kit の出力先（Issue #18 で確認）

@@ -488,6 +488,16 @@
       }
     },
     {
+      "includes": ["test/integration/env.d.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noNamespace": "off"
+          }
+        }
+      }
+    },
+    {
       "includes": ["src/worker.ts", "*.config.ts"],
       "linter": {
         "rules": {

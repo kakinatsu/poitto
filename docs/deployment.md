@@ -210,7 +210,7 @@ npx wrangler d1 time-travel restore poitto --timestamp=<Summary に出ている�
 | :--- | :--- | :--- |
 | ビルドのコマンドと出力先 | 確定：`npm run build`（`vite build`）で `./dist` に出力する。初期構築の時点では、ルートの `index.html`（準備中の表示）だけを出力する。`wrangler deploy --dry-run` で、`./dist` を静的アセットとして読めることを確かめた | ― |
 | Worker の入口ファイル | 確定：`src/worker.ts`（coding-guide §2.1） | ― |
-| マイグレーションのフォルダ構成 | `migrations` と仮置き。Drizzle がサブフォルダ形式（`migrations/<名前>/migration.sql`）で出力する場合は、`migrations_pattern` の指定が要る（[D1 Migrations](https://developers.cloudflare.com/d1/reference/migrations/)） | アプリの初期構築 |
+| マイグレーションのフォルダ構成 | 確定：`migrations`。drizzle-kit 0.31.11 は平らな形（`migrations/0000_<名前>.sql`）で出力し、wrangler がそのまま読めることを確かめた（Issue #18）。`migrations_pattern` は要らない | ― |
 | Node.js のバージョン | 確定：`.node-version` の `24`。`deploy.yml` と `ci.yml` は、このファイルを読む | ― |
 | API トークンの最小権限 | テンプレート＋D1 Edit で案内している。どこまで削れるかは未確認 | 初回デプロイのあと |
 | `wrangler deploy` のログに出る情報 | Worker の URL が出ると想定している。ほかに伏せたい値が出ないかは未確認 | 初回デプロイのとき、ログを読んで確かめる |
