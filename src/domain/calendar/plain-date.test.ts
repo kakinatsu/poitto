@@ -2,15 +2,20 @@ import { Result } from "better-result";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { Instant } from "./instant";
+import { Month, PlainMonth } from "./month";
 import { PlainDate } from "./plain-date";
 
 const MS_PER_DAY = 86_400_000;
 const date = (y: number, m: number, d: number): PlainDate => PlainDate.of(y, m, d).unwrap();
+const plainMonth = (y: number, m: number): PlainMonth =>
+  PlainMonth.from(y, Month.of(m).unwrap()).unwrap();
 
 // 2000-01-01〜2099-12-31 の範囲の日付
 const MIN = date(2000, 1, 1);
 const MAX = date(2099, 12, 31);
-const arbDate = fc.integer({ min: MIN, max: MAX }).map((n) => PlainDate.addDays(MIN, n - MIN));
+const arbDate = fc
+  .integer({ min: MIN, max: MAX })
+  .map((n) => PlainDate.addDays(MIN, n - MIN).unwrap());
 
 describe("PlainDate.of", () => {
   it("実在する日付は Date.UTC の日数と一致する", () => {
@@ -51,6 +56,21 @@ describe("PlainDate.of", () => {
     }
   });
 
+  it("範囲は 1900-01-01〜9999-12-31。外は OutOfRange", () => {
+    expect(PlainDate.of(1900, 1, 1)).toEqual(Result.ok(Date.UTC(1900, 0, 1) / MS_PER_DAY));
+    expect(PlainDate.of(9999, 12, 31)).toEqual(Result.ok(Date.UTC(9999, 11, 31) / MS_PER_DAY));
+    expect(PlainDate.of(1899, 12, 31)).toEqual(Result.err({ type: "OutOfRange" }));
+    expect(PlainDate.of(10000, 1, 1)).toEqual(Result.err({ type: "OutOfRange" }));
+    expect([PlainDate.min, PlainDate.max]).toEqual([
+      Date.UTC(1900, 0, 1) / MS_PER_DAY,
+      Date.UTC(9999, 11, 31) / MS_PER_DAY,
+    ]);
+    // 範囲の端でも、文字列・年月日が正しく出る
+    expect(PlainDate.toIsoString(PlainDate.min)).toBe("1900-01-01");
+    expect(PlainDate.toIsoString(PlainDate.max)).toBe("9999-12-31");
+    expect(PlainDate.dayOfWeek(PlainDate.min)).toBe(1);
+  });
+
   it("うるう年の 2 月 29 日は作れる", () => {
     expect(PlainDate.toIsoString(date(2028, 2, 29))).toBe("2028-02-29");
   });
@@ -67,6 +87,11 @@ describe("PlainDate.fromInstant（JST の日付。要件 §6 タイムゾーン�
     const at = (iso: string) => PlainDate.fromInstant(Instant.of(Date.parse(iso)).unwrap());
     expect(PlainDate.toIsoString(at("2026-12-04T14:59:59.999Z"))).toBe("2026-12-04");
     expect(PlainDate.toIsoString(at("2026-12-04T15:00:00.000Z"))).toBe("2026-12-05");
+  });
+
+  it("Instant の範囲の端は、PlainDate の範囲の端の日付になる", () => {
+    expect(PlainDate.fromInstant(Instant.of(Instant.min).unwrap())).toBe(PlainDate.min);
+    expect(PlainDate.fromInstant(Instant.of(Instant.max).unwrap())).toBe(PlainDate.max);
   });
 
   it("どの時刻でも、9 時間足した UTC の日付と一致する", () => {
@@ -88,20 +113,41 @@ describe("日数の計算", () => {
   it("daysBetween(d, addDays(d, n)) = n", () => {
     fc.assert(
       fc.property(arbDate, fc.integer({ min: -1000, max: 1000 }), (d, n) => {
-        expect(PlainDate.daysBetween(d, PlainDate.addDays(d, n))).toBe(n);
+        expect(PlainDate.addDays(d, n).map((e) => PlainDate.daysBetween(d, e))).toEqual(
+          Result.ok(n),
+        );
       }),
     );
   });
 
+  it("addDays：整数でない日数を拒む（0.5 日を足すと、暦日でない値になるため）", () => {
+    const d = date(2026, 12, 7);
+    for (const n of [0.5, -0.5, Number.NaN, Number.POSITIVE_INFINITY, 2 ** 53]) {
+      expect(PlainDate.addDays(d, n)).toEqual(Result.err({ type: "NotIntegerDays", value: n }));
+    }
+  });
+
+  it("addDays：範囲の端ちょうどは成功し、1 日でも出れば OutOfRange", () => {
+    expect(PlainDate.addDays(PlainDate.max, 0)).toEqual(Result.ok(PlainDate.max));
+    expect(PlainDate.addDays(PlainDate.max, 1)).toEqual(Result.err({ type: "OutOfRange" }));
+    expect(PlainDate.addDays(PlainDate.min, 0)).toEqual(Result.ok(PlainDate.min));
+    expect(PlainDate.addDays(PlainDate.min, -1)).toEqual(Result.err({ type: "OutOfRange" }));
+    expect(PlainDate.addDays(PlainDate.min, Number.MAX_SAFE_INTEGER)).toEqual(
+      Result.err({ type: "OutOfRange" }),
+    );
+  });
+
   it("月の日数は、翌月の 0 日（Date.UTC）と一致する", () => {
-    expect(PlainDate.daysInMonth(2026, 2)).toBe(28);
-    expect(PlainDate.daysInMonth(2028, 2)).toBe(29);
-    expect(PlainDate.daysInMonth(2026, 4)).toBe(30);
-    expect(PlainDate.daysInMonth(2026, 12)).toBe(31);
+    expect(PlainDate.daysInMonth(plainMonth(2026, 2))).toBe(28);
+    expect(PlainDate.daysInMonth(plainMonth(2028, 2))).toBe(29);
+    expect(PlainDate.daysInMonth(plainMonth(2026, 4))).toBe(30);
+    expect(PlainDate.daysInMonth(plainMonth(2026, 12))).toBe(31);
   });
 
   it("月の 1 日", () => {
-    expect(PlainDate.toIsoString(PlainDate.firstDayOfMonth(2026, 3))).toBe("2026-03-01");
+    expect(PlainDate.toIsoString(PlainDate.firstDayOfMonth(plainMonth(2026, 3)))).toBe(
+      "2026-03-01",
+    );
   });
 
   it("daysUntil：今日は含めない。当日と過ぎた日は reached（domain-design §9）", () => {
@@ -125,7 +171,7 @@ describe("曜日と週の始まり（今週は月〜日。要件 §5.1）", () =
 
   it("1970 年より前の日付でも曜日を求められる", () => {
     // 1969-12-29 は月曜日
-    expect(PlainDate.dayOfWeek(PlainDate.addDays(date(1970, 1, 1), -3))).toBe(1);
+    expect(PlainDate.dayOfWeek(date(1969, 12, 29))).toBe(1);
   });
 
   it("週の始まりは月曜日で、元の日付との差は 0〜6 日", () => {
@@ -150,6 +196,23 @@ describe("曜日と週の始まり（今週は月〜日。要件 §5.1）", () =
 });
 
 describe("Instant.of", () => {
+  it("範囲は 1900-01-01T00:00+09:00〜9999-12-31T23:59:59.999+09:00。外は OutOfRange", () => {
+    expect(Instant.min).toBe(Date.UTC(1899, 11, 31, 15));
+    expect(Instant.max).toBe(Date.UTC(9999, 11, 31, 14, 59, 59, 999));
+    expect(Instant.of(Instant.min)).toEqual(Result.ok(Instant.min));
+    expect(Instant.of(Instant.max)).toEqual(Result.ok(Instant.max));
+    expect(Instant.of(Instant.min - 1)).toEqual(
+      Result.err({ type: "OutOfRange", value: Instant.min - 1 }),
+    );
+    expect(Instant.of(Instant.max + 1)).toEqual(
+      Result.err({ type: "OutOfRange", value: Instant.max + 1 }),
+    );
+    // レビューで再現した例：以前は作れてしまい、toIsoString で RangeError になった
+    expect(Instant.of(Number.MAX_SAFE_INTEGER)).toEqual(
+      Result.err({ type: "OutOfRange", value: Number.MAX_SAFE_INTEGER }),
+    );
+  });
+
   it("安全な整数を受け入れ、それ以外を拒む", () => {
     expect(Instant.of(0)).toEqual(Result.ok(0));
     expect(Instant.of(1.5)).toEqual(Result.err({ type: "NotSafeInteger", value: 1.5 }));

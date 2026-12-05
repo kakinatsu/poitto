@@ -1,6 +1,6 @@
 import { Result } from "better-result";
-import { type PlainMonth, PlainMonth as PlainMonthOps } from "./month";
-import { PlainDate } from "./plain-date";
+import { type PlainMonth, type PlainMonthError, PlainMonth as PlainMonthOps } from "./month";
+import { PlainDate, type PlainDateError } from "./plain-date";
 
 declare const dayOfMonthBrand: unique symbol;
 declare const offsetDaysBrand: unique symbol;
@@ -33,22 +33,32 @@ export const OffsetDays = {
 
 /** その月の給料日の実日付。その月にない日（31 日など）は月末日にする（要件 §5.4、schema §3.1.1） */
 export const paydayIn = (month: PlainMonth, payday: DayOfMonth): PlainDate => {
-  const day = Math.min(payday, PlainDate.daysInMonth(month.year, month.month));
-  return PlainDate.addDays(PlainDate.firstDayOfMonth(month.year, month.month), day - 1);
+  const day = Math.min(payday, PlainDate.daysInMonth(month));
+  // その月の中の日なので、PlainMonth の範囲（＝ PlainDate の範囲）から出ない
+  return (PlainDate.firstDayOfMonth(month) + (day - 1)) as PlainDate;
 };
 
 /**
  * 給料月：date 以前で直近の給料日が属する月（要件 §4 用語、schema §3.1.1）。
  * 例：給料日 25 日で 1 月 2 日なら 12 月。
+ * 1900 年 1 月の給料日より前の日付では、前の月が範囲の外になるので失敗する。
  */
-export const payMonth = (date: PlainDate, payday: DayOfMonth): PlainMonth => {
+export const payMonth = (
+  date: PlainDate,
+  payday: DayOfMonth,
+): Result<PlainMonth, PlainMonthError> => {
   const month = PlainMonthOps.of(date);
-  return paydayIn(month, payday) <= date ? month : PlainMonthOps.previous(month);
+  return paydayIn(month, payday) <= date ? Result.ok(month) : PlainMonthOps.previous(month);
 };
 
-/** date より後で最初に来る給料日 */
-export const nextPaydayAfter = (date: PlainDate, payday: DayOfMonth): PlainDate =>
-  paydayIn(PlainMonthOps.next(payMonth(date, payday)), payday);
+/** date より後で最初に来る給料日。9999 年 12 月の給料日以後の日付では失敗する */
+export const nextPaydayAfter = (
+  date: PlainDate,
+  payday: DayOfMonth,
+): Result<PlainDate, PlainMonthError> =>
+  payMonth(date, payday)
+    .andThen(PlainMonthOps.next)
+    .map((month) => paydayIn(month, payday));
 
 /**
  * 精算目安日：サイクルの開始日より後で最初に来る給料日に、N 日を足した日（要件 §5.4、schema §3.1.1）。
@@ -58,4 +68,5 @@ export const settlementTargetDate = (
   cycleStart: PlainDate,
   payday: DayOfMonth,
   offset: OffsetDays,
-): PlainDate => PlainDate.addDays(nextPaydayAfter(cycleStart, payday), offset);
+): Result<PlainDate, PlainMonthError | PlainDateError> =>
+  nextPaydayAfter(cycleStart, payday).andThen((first) => PlainDate.addDays(first, offset));

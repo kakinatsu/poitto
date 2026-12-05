@@ -167,7 +167,11 @@ describe("pace（サイクル1日あたり目安額。要件 §6）", () => {
         fc.integer({ min: 0, max: 100_000_000 }),
         fc.integer({ min: 1, max: 60 }),
         (spendable, days) => {
-          const p = pace(Yen.of(spendable).unwrap(), today, PlainDate.addDays(today, days));
+          const p = pace(
+            Yen.of(spendable).unwrap(),
+            today,
+            PlainDate.addDays(today, days).unwrap(),
+          );
           expect(
             p.kind === "on_track" && p.perDay * p.daysLeft <= spendable && p.daysLeft === days,
           ).toBe(true);
