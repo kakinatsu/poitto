@@ -736,7 +736,7 @@ JsDefaultClause() as $x where { register_diagnostic(span=$x, message="default �
 
 | 項目 | 状況 | 確かめる時期 |
 | :--- | :--- | :--- |
-| `@cloudflare/vitest-plugin` で、D1 のマイグレーションをテスト前に当てる設定 | 確認済み（2026-12-05、Issue #18）。`vitest.config.ts` で `readD1Migrations` を呼び、結果をバインディングで渡す。テストでは `beforeEach` で `applyD1Migrations`、`afterEach` で `reset()` を呼ぶ。`reset()` を呼ばないと、同じファイルの前のテストの行が残ることも確かめた。トリガー・`CHECK` 制約・部分ユニークインデックスも、テストの中で効く（`test/integration/d1-harness.test.ts`） | ― |
+| `@cloudflare/vitest-plugin` で、D1 のマイグレーションをテスト前に当てる設定 | 確認済み（2026-12-05、Issue #18）。`vitest.config.ts` で `readD1Migrations` を呼び、結果をバインディングで渡す。テストでは `beforeEach` で `applyD1Migrations`、`afterEach` で `reset()` を呼ぶ。`reset()` を呼ばないと、同じファイルの前のテストの行が残ることも確かめた。テストでだけ渡すバインディング（`TEST_MIGRATIONS`）の型は `test/integration/env.d.ts` に置き、`test/integration/tsconfig.json` で別に型検査する。ルートの設定はこのフォルダを除くので、`src` から参照すると型エラーになる（`.github/scripts/check-test-env-isolation.sh` が CI で確かめる）。トリガー・`CHECK` 制約・部分ユニークインデックスも、テストの中で効く（`test/integration/d1-harness.test.ts`） | ― |
 | Workers 上のテストのカバレッジ | 確認済み（2026-12-05、Issue #18）。`src/db/` に置いた試しの関数を Workers 上のテストから呼び、Istanbul で行・分岐の数字と、通っていない行の番号が出ることを確かめた。試しの関数はリポジトリに入れていない。`db`・`usecase` のコードを足すときに、`vitest.config.ts` のカバレッジの対象に足す | ― |
 | Drizzle 0.45 の drizzle-kit が出力するマイグレーションの形と、wrangler の `migrations_dir` の対応 | 確認済み（2026-12-05、Issue #18）。drizzle-kit 0.31.11 は `<out>/0000_<名前>.sql` の平らな形で出力し、`<out>/meta/` に JSON を置く。wrangler 4.171.0 の `d1 migrations apply --local` は、このフォルダをそのまま読んで適用できた（`meta/` は無視される）。トリガーは `drizzle-kit generate --custom` で空のファイルを作り、手で書く | ― |
 | TS 7.0 と、各ツール（Vite・drizzle-kit）の組み合わせ | 型検査そのものと、Vitest・Stryker での実行は確認した。Vite と drizzle-kit との組み合わせは試していない | 段階 1・3 |

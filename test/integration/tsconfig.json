@@ -1,0 +1,10 @@
+{
+  // Workers 上のテスト専用の型検査。ルートの設定に、vitest-plugin の型と env.d.ts を足す。
+  // ルートの設定はこのフォルダを除くので、TEST_MIGRATIONS などは src から見えない。
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types"]
+  },
+  "include": ["."],
+  "exclude": []
+}

@@ -4,7 +4,7 @@
     "lib": ["es2024"],
     "module": "preserve",
     "moduleResolution": "bundler",
-    "types": ["@cloudflare/workers-types", "@cloudflare/vitest-plugin/types"],
+    "types": ["@cloudflare/workers-types"],
     "noEmit": true,
     "skipLibCheck": true,
 
@@ -24,5 +24,8 @@
     "isolatedModules": true,
     "forceConsistentCasingInFileNames": true
   },
-  "include": ["src", "test", "*.config.ts", "vitest.setup.ts"]
+  "include": ["src", "test", "*.config.ts", "vitest.setup.ts"],
+  // Workers 上のテストの型（テストでだけ注入するバインディング）は、本番の型検査に混ぜない。
+  // test/integration/tsconfig.json で別に検査する
+  "exclude": ["test/integration"]
 }
