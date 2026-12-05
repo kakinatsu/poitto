@@ -51,14 +51,21 @@ export const payMonth = (
   return paydayIn(month, payday) <= date ? Result.ok(month) : PlainMonthOps.previous(month);
 };
 
-/** date より後で最初に来る給料日。9999 年 12 月の給料日以後の日付では失敗する */
+/**
+ * date より後で最初に来る給料日。当月の給料日が date より後ならそれ、そうでなければ翌月の給料日。
+ * 給料月（前月になりうる）を経由しないので、1900 年 1 月でも求められる。
+ * 9999 年 12 月の給料日以後の日付では、翌月が範囲の外なので失敗する。
+ */
 export const nextPaydayAfter = (
   date: PlainDate,
   payday: DayOfMonth,
-): Result<PlainDate, PlainMonthError> =>
-  payMonth(date, payday)
-    .andThen(PlainMonthOps.next)
-    .map((month) => paydayIn(month, payday));
+): Result<PlainDate, PlainMonthError> => {
+  const month = PlainMonthOps.of(date);
+  const thisMonth = paydayIn(month, payday);
+  return thisMonth > date
+    ? Result.ok(thisMonth)
+    : PlainMonthOps.next(month).map((next) => paydayIn(next, payday));
+};
 
 /**
  * 精算目安日：サイクルの開始日より後で最初に来る給料日に、N 日を足した日（要件 §5.4、schema §3.1.1）。

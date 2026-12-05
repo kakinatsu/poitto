@@ -1,7 +1,7 @@
 import { Result } from "better-result";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { Month, PlainMonth } from "./month";
+import { Month, PlainMonth, Year } from "./month";
 import {
   DayOfMonth,
   nextPaydayAfter,
@@ -58,6 +58,18 @@ describe("値の型", () => {
     expect(PlainMonth.next(month(2026, 12))).toEqual(Result.ok(month(2027, 1)));
     expect(PlainMonth.next(month(2026, 7))).toEqual(Result.ok(month(2026, 8)));
     expect(PlainMonth.of(date(2026, 12, 5))).toEqual(month(2026, 12));
+  });
+
+  it("年は検証済みの型なので、スプレッドで年だけを書き換えて範囲の外の月を作れない（tsc --noEmit で確かめる）", () => {
+    const m = month(9999, 12);
+    // @ts-expect-error m.year + 1 は number で、Year ではない
+    const next: PlainMonth = { ...m, year: m.year + 1 };
+    // @ts-expect-error 生の number の年は、Year ではない
+    const literal: PlainMonth = { year: 10_000, month: 1 };
+    // 型エラーを無視して作った値は、範囲の外になる（だから型で防ぐ）
+    expect([next.year, literal.year]).toEqual([10_000, 10_000]);
+    expect(Year.of(10_000)).toEqual(outOfRange);
+    expect(Year.of(9_999)).toEqual(Result.ok(9_999));
   });
 
   it("PlainMonth の範囲は 1900 年 1 月〜9999 年 12 月。外は OutOfRange", () => {
@@ -139,6 +151,16 @@ describe("settlementTargetDate（精算目安日。要件 §5.4、schema §3.1.1
     );
     expect(nextPaydayAfter(date(2026, 12, 24), payday(25)).map(iso)).toEqual(
       Result.ok("2026-12-25"),
+    );
+  });
+
+  it("範囲の端：1900 年 1 月でも、当月の給料日がまだなら求められる（前月を経由しない）", () => {
+    expect(nextPaydayAfter(date(1900, 1, 1), payday(25)).map(iso)).toEqual(Result.ok("1900-01-25"));
+    expect(settlementTargetDate(date(1900, 1, 1), payday(25), offset(0)).map(iso)).toEqual(
+      Result.ok("1900-01-25"),
+    );
+    expect(nextPaydayAfter(date(1900, 1, 25), payday(25)).map(iso)).toEqual(
+      Result.ok("1900-02-25"),
     );
   });
 
