@@ -37,6 +37,7 @@
 値の型（`Yen`・`NonNegativeYen`・`PositiveYen`・`RatioBp`・`PlainDate`・`Instant`・各 ID）は、[コード構成・コーディング規約](coding-guide.md) §4.1 のとおりとする。本書では次を追加で決める。
 
 - **入力の上限**：`NonNegativeYen` と `PositiveYen` を外部の入力から作る関数（`Yen.input`）は、1億円を超える値を拒む［要件 §6 金額の制約］。計算の途中で作る `Yen`（符号付き）には上限を課さない。
+- **日付・時刻の範囲**：`PlainDate` は 1900-01-01（月曜日）〜9999-12-31、`PlainMonth` は 1900 年 1 月〜9999 年 12 月、`Instant` は JST でその範囲に入る時刻だけを表す。作る関数（`of`・`addDays`・前後の月など）は、範囲の外なら `OutOfRange` で失敗する。年月日の取り出しや ISO 形式の文字列が、どの値でも正しく動くようにするためである。下限を月曜日にしたので、週の始まりは範囲の外に出ない。`addDays` は整数の日数だけを受け取る。
 - **`PlainMonth`**：年と月の組（例：2026 年 12 月）。給料月と年払いの更新月の判定に使う。
 - **`Month`**：1〜12 の整数。年払いの更新月に使う。
 - **`DayOfMonth`**：1〜31 の整数。給料日に使う。
@@ -210,13 +211,14 @@ type ExternalEntry = { readonly recordedTotal: NonNegativeYen; readonly actual: 
 function validateForCompletion(
   draft: SettlementDraft,
   cycle: OpenCycle,
-  current: CurrentCycleTotals,          // 今のサイクルのデビット入力合計・途中補充合計・外部払い入力合計
+  current: CurrentCycleTotals,          // 今のサイクルの ID と、デビット入力合計・途中補充合計・外部払い入力合計
   next: { readonly variableBudget: NonNegativeYen; readonly rule: SweepRule },
   previous: PreviousActuals,            // 前回の精算の実績。低い変動費の確認（§3.3）の判定に使う
   acknowledged: { readonly lowVariable: boolean },
 ): Result<ReadySettlement, readonly CompletionError[]>;
 
 type CompletionError =
+  | { readonly type: "CycleMismatch" }                                    // 下書き・合計が cycle のものでない。これだけを返す
   | { readonly type: "SalaryMissing" }
   | { readonly type: "CostLineUnconfirmed"; readonly name: NonEmptyText }
   | { readonly type: "CostTotalOutOfRange" }                              // 確定した行の合計が安全な整数を超える
@@ -376,11 +378,11 @@ type Pace =
 | 関数 | 要件 | 性質 |
 | :--- | :--- | :--- |
 | `PlainDate.fromInstant(i: Instant): PlainDate` | 要件 §6 タイムゾーン | `Date` で JST に変換した日付と一致する |
-| `PlainDate.addDays(d, n)`・`daysBetween(a, b)` | ― | `daysBetween(d, addDays(d, n)) = n` |
+| `PlainDate.addDays(d, n): Result<PlainDate, PlainDateError>`・`daysBetween(a, b)` | ― | `daysBetween(d, addDays(d, n)) = n`。整数でない `n` と、範囲の外に出る結果は失敗する |
 | `PlainDate.dayOfWeek(d)`・`weekStart(d)` | 要件 §5.1（今週は月〜日） | `weekStart(d)` は月曜日で、`d` との差が 0〜6 日 |
 | `paydayIn(month: PlainMonth, payday: DayOfMonth): PlainDate` | 要件 §5.4（無い日は月末） | 結果は必ずその月の中にある |
-| `settlementTargetDate(cycleStart: PlainDate, payday, offset: OffsetDays): PlainDate` | 要件 §5.4、schema §3.1.1 | 結果は `cycleStart` より後で、次の給料日を追い越さない |
-| `payMonth(date: PlainDate, payday): PlainMonth` | 要件 §4 用語（給料月） | 結果の月の給料日は `date` 以前で、その次の給料日は `date` より後 |
+| `settlementTargetDate(cycleStart: PlainDate, payday, offset: OffsetDays): Result<PlainDate, _>` | 要件 §5.4、schema §3.1.1 | 結果は `cycleStart` より後で、次の給料日を追い越さない。9999-12-31 を超えるときだけ失敗する |
+| `payMonth(date: PlainDate, payday): Result<PlainMonth, _>` | 要件 §4 用語（給料月） | 結果の月の給料日は `date` 以前で、その次の給料日は `date` より後。1900 年 1 月の給料日より前の日付だけ失敗する |
 
 ### 4.2 精算（`domain/settlement/`）
 
@@ -508,6 +510,7 @@ interface SettlementRepository {
 | `LowVariableNotAcknowledged` | 409 | 確認ダイアログを出し、確認後に再送する |
 | `DebitBalanceStale` | 409 | ステップ 3 へ戻し、実残高を入れ直させる |
 | `ExternalTotalChanged` | 409 | ステップ 4 へ戻し、最新の合計を示す |
+| `CycleMismatch` | 409 | 最新の状態を読み直して、もう一度試すよう促す |
 | `NotLatest`・`NextCycleNotEmpty` | 409 | 取り消せない理由を表示する |
 | `CompleteConflict`・`UndoConflict`（バッチ中の割り込み） | 409 | 最新の状態を読み直して、もう一度試すよう促す |
 | 想定外の例外 | 500 | ― |

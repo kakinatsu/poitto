@@ -29,6 +29,8 @@ type Scenario = {
   readonly extraIncome?: number;
   readonly costs: readonly number[];
   readonly opening: number;
+  /** 今のサイクルの変動費の月枠。省略時は opening と同じ（導入初月以外は、開始残高 ＝ 月枠になる） */
+  readonly budget?: number;
   readonly nextBudget: number;
   readonly debitRecorded: number;
   readonly externalRecorded: number;
@@ -48,7 +50,7 @@ const ready = (s: Scenario): ReadySettlement => {
     id: cycleId,
     startedAt: Instant.of(0).unwrap(),
     debitOpeningBalance: yen(s.opening),
-    variableBudget: yen(s.opening),
+    variableBudget: yen(s.budget ?? s.opening),
     debitChangeCount: 0,
   };
   const costLines: readonly CostLine[] = s.costs.map((amount, i) => ({
@@ -69,6 +71,7 @@ const ready = (s: Scenario): ReadySettlement => {
     },
     cycle,
     {
+      cycleId,
       debitRecordedTotal: yen(s.debitRecorded),
       topUpTotal: yen(s.topUp),
       externalRecordedTotal: yen(s.externalRecorded),
@@ -241,6 +244,42 @@ describe("総スイープ額（要件 §6 計算トレース）", () => {
     expect(r.totalSweep).toBe(0);
     // 総スイープ額が 0 円なら、振替は来月補充だけになる（0 円の振替は省く）
     expect(r.transfers).toEqual([{ kind: "debit_refill", amount: 35_000 }]);
+  });
+});
+
+describe("導入初月（要件 §2・§5.3-2・§5.4。architecture §5.1 の 1）", () => {
+  it("初回の実開始残高が月枠と違い、前月分の未払クレカ請求を臨時固定費に入れる", () => {
+    // 月枠 50,000 円に対し、導入時のデビットの実残高は 32,000 円だった（要件 §5.4 初回開始残高）。
+    // 前月分の未払クレカ請求 40,000 円は、臨時固定費として差し引く（要件 §2 クレカ・Suica のタイムラグ）
+    const s: Scenario = {
+      salary: 250_000,
+      costs: [150_000, 40_000],
+      opening: 32_000,
+      budget: 50_000,
+      nextBudget: 50_000,
+      debitRecorded: 20_000,
+      externalRecorded: 5_000,
+      topUp: 0,
+      actual: 9_000,
+      externalActual: 5_000,
+      rule: savingsOnly,
+    };
+    const r = settle(ready(s));
+    // デビット支払い実績 ＝ 32,000（月枠ではなく実開始残高）＋ 0 − 9,000 ＝ 23,000
+    expect(r.debitSpent).toBe(23_000);
+    // 未記録分 ＝ 23,000 − 20,000 ＝ 3,000（月枠 50,000 を使うと 21,000 になってしまう）
+    expect(r.unrecordedAmount).toBe(3_000);
+    // メイン口座の余り ＝ 250,000 −（150,000 ＋ 40,000）− 50,000 ＝ 10,000
+    expect(r.mainSurplus).toBe(10_000);
+    // 変動費の余り ＝ 9,000 − 5,000 − 0 ＝ 4,000
+    expect(r.variableSurplus).toBe(4_000);
+    expect(r.totalSweep).toBe(14_000);
+    // 来月補充額 ＝ 50,000 − 9,000 ＝ 41,000
+    expect(r.debitRefill).toBe(41_000);
+    expect(r.transfers).toEqual([
+      { kind: "debit_refill", amount: 41_000 },
+      { kind: "savings", amount: 14_000 },
+    ]);
   });
 });
 
