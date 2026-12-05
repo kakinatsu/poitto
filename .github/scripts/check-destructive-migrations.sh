@@ -10,7 +10,11 @@
 #   2. 新しいマイグレーションに含まれる次のキーワード（大文字・小文字を区別しない）
 #      DROP   … テーブル・列・インデックス・トリガー・ビューの削除
 #      RENAME … テーブル・列の改名
-#      DELETE … データの削除。外部キーの「ON DELETE」は除く
+#      DELETE … データの削除。次の 2 つは、データを消す文ではないので除く
+#                 - 外部キーの「ON DELETE」
+#                 - トリガーの宣言の「BEFORE DELETE」「AFTER DELETE」「INSTEAD OF DELETE」（Issue #13）
+#                 どちらも、語の間に改行・空行・-- コメントがあっても除く
+#                 直後の語が FROM の DELETE（トリガーの本体の中を含む）は、引き続き検知する
 #
 # 検知の限界
 #   - キーワードで見るだけで、SQL を解釈しない。文字列リテラル内の単語でも検知する（誤検知）。
@@ -80,25 +84,55 @@ for (( i = 0; i < ${#entries[@]}; i += 2 )); do
   # -- 以降をコメントとして取り除く。sed の失敗は set -e で止まる。
   stripped="$(sed -E 's/--.*$//' "$path")" || fail "${path} を読めません"
 
-  lineno=0
-  while IFS= read -r line || [[ -n "$line" ]]; do
-    lineno=$((lineno + 1))
+  # 行ではなく語の並びで判定する。トリガーの宣言や「DELETE FROM」が、改行や空行をはさんで
+  # 複数の行に分かれていても、同じ結果になるようにするため（Issue #13 のレビュー指摘）。
+  # 語は英数字と _ の連なりで、grep -n で行番号を付ける（行番号:語）。
+  mapfile -t lines <<< "$stripped"
+  mapfile -t tokens < <(printf '%s\n' "$stripped" | grep -noE '[[:alnum:]_]+' || true)
+  words=()
+  word_lines=()
+  for token in "${tokens[@]}"; do
+    word_lines+=("${token%%:*}")
+    word="${token#*:}"
+    words+=("${word^^}")
+  done
+
+  last_reported=0
+  for (( k = 0; k < ${#words[@]}; k++ )); do
     hit=0
-    if [[ "$line" =~ ([^[:alnum:]_]|^)([Dd][Rr][Oo][Pp]|[Rr][Ee][Nn][Aa][Mm][Ee])([^[:alnum:]_]|$) ]]; then
-      hit=1
-    else
-      # 「ON DELETE」を取り除いても DELETE が残る行だけを検知する。
-      # DELETE と FROM が別の行に分かれていても、DELETE の行で検知できる。
-      without_fk="$(printf '%s' "$line" | sed -E 's/(^|[^[:alnum:]_])[Oo][Nn][[:space:]]+[Dd][Ee][Ll][Ee][Tt][Ee]([^[:alnum:]_]|$)/\1\2/g')"
-      if [[ "$without_fk" =~ ([^[:alnum:]_]|^)[Dd][Ee][Ll][Ee][Tt][Ee]([^[:alnum:]_]|$) ]]; then
+    case "${words[k]}" in
+      DROP | RENAME)
         hit=1
-      fi
-    fi
-    if (( hit )); then
+        ;;
+      DELETE)
+        # 直前の語が ON（外部キーの ON DELETE）か、BEFORE・AFTER・INSTEAD OF（トリガーの宣言）なら、
+        # データを消す文ではなく宣言の一部なので除く。
+        # ただし、直後の語が FROM なら宣言ではありえない（SQLite の DELETE 文は必ず FROM を伴う）ので、
+        # 直前の語によらず検知する。
+        prev="${words[k - 1]:-}"
+        prev2="${words[k - 2]:-}"
+        next="${words[k + 1]:-}"
+        (( k >= 1 )) || prev=""
+        (( k >= 2 )) || prev2=""
+        if [[ "$next" == "FROM" ]]; then
+          hit=1
+        elif [[ "$prev" == "ON" || "$prev" == "BEFORE" || "$prev" == "AFTER" ]]; then
+          hit=0
+        elif [[ "$prev" == "OF" && "$prev2" == "INSTEAD" ]]; then
+          hit=0
+        else
+          hit=1
+        fi
+        ;;
+    esac
+    lineno="${word_lines[k]}"
+    if (( hit )) && (( lineno != last_reported )); then
+      line="${lines[lineno - 1]}"
       report "$path" "$lineno" "破壊的な可能性がある SQL です：$(printf '%s' "$line" | sed -E 's/^[[:space:]]+//')"
       found=1
+      last_reported="$lineno"
     fi
-  done <<< "$stripped"
+  done
 done
 
 if [[ "$found" -eq 0 ]]; then

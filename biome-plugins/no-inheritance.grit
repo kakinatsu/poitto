@@ -1,0 +1,11 @@
+// 全体に適用する（coding-guide §4.2）。interface の extends は対象外
+language js
+
+or {
+  JsClassDeclaration(extends_clause=JsExtendsClause()) as $x where {
+    register_diagnostic(span=$x, message="class を継承しない。共通の性質は type か interface で表す（coding-guide §4.2）")
+  },
+  JsClassExpression(extends_clause=JsExtendsClause()) as $x where {
+    register_diagnostic(span=$x, message="class を継承しない。共通の性質は type か interface で表す（coding-guide §4.2）")
+  }
+}
