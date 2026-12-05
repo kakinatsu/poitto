@@ -25,6 +25,7 @@ const cycle: OpenCycle = {
   debitChangeCount: 4,
 };
 const current: CurrentCycleTotals = {
+  cycleId,
   debitRecordedTotal: yen(30_000),
   topUpTotal: yen(1_000),
   externalRecordedTotal: yen(8_000),
@@ -51,12 +52,17 @@ const noPrevious: PreviousActuals = new Map();
 
 const validate = (
   draft: SettlementDraft,
-  options: { readonly previous?: PreviousActuals; readonly acknowledged?: boolean } = {},
+  options: {
+    readonly previous?: PreviousActuals;
+    readonly acknowledged?: boolean;
+    readonly cycle?: OpenCycle;
+    readonly current?: CurrentCycleTotals;
+  } = {},
 ) =>
   ReadySettlement.validateForCompletion(
     draft,
-    cycle,
-    current,
+    options.cycle ?? cycle,
+    options.current ?? current,
     { variableBudget: yen(40_000), rule },
     options.previous ?? noPrevious,
     { lowVariable: options.acknowledged ?? false },
@@ -85,6 +91,22 @@ describe("ReadySettlement.validateForCompletion（要件 §5.3-6）", () => {
       rule,
       validated: true,
     });
+  });
+
+  it("下書きか日次入力の合計が別のサイクルのものなら、CycleMismatch だけを返す", () => {
+    const otherCycleId: CycleId = Id.of<"Cycle">(2).unwrap();
+    // 変更回数と外部払いの合計が一致していても、サイクルが違えば通さない
+    expect(errorsOf(complete, { cycle: { ...cycle, id: otherCycleId } })).toEqual([
+      { type: "CycleMismatch" },
+    ]);
+    expect(errorsOf({ ...complete, cycleId: otherCycleId })).toEqual([{ type: "CycleMismatch" }]);
+    expect(errorsOf(complete, { current: { ...current, cycleId: otherCycleId } })).toEqual([
+      { type: "CycleMismatch" },
+    ]);
+    // 未入力があっても、サイクルの食い違いだけを返す
+    expect(errorsOf({ ...complete, cycleId: otherCycleId, salary: null })).toEqual([
+      { type: "CycleMismatch" },
+    ]);
   });
 
   it("給料が未入力なら SalaryMissing", () => {

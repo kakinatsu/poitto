@@ -28,8 +28,9 @@ export type SettlementDraft = {
   readonly external: ExternalEntry | null; // ステップ 4
 };
 
-/** 今のサイクルの、日次入力の合計 */
+/** 今のサイクルの、日次入力の合計。どのサイクルの合計かを cycleId で持つ */
 export type CurrentCycleTotals = {
+  readonly cycleId: CycleId;
   readonly debitRecordedTotal: NonNegativeYen;
   readonly topUpTotal: NonNegativeYen;
   readonly externalRecordedTotal: NonNegativeYen;

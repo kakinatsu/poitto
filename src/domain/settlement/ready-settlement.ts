@@ -13,6 +13,8 @@ import type { SweepRule } from "./sweep-rule";
 
 /** 精算を確定できない理由（domain-design §3.5） */
 export type CompletionError =
+  // 下書き・日次入力の合計が、渡したサイクルのものでない。ほかの検査の前に、これだけを返す
+  | { readonly type: "CycleMismatch" }
   | { readonly type: "SalaryMissing" }
   | { readonly type: "CostLineUnconfirmed"; readonly name: NonEmptyText }
   | { readonly type: "CostTotalOutOfRange" } // 確定した行の合計が安全な整数を超える
@@ -78,6 +80,11 @@ export class ReadySettlement {
     previous: PreviousActuals,
     acknowledged: { readonly lowVariable: boolean },
   ): Result<ReadySettlement, readonly CompletionError[]> {
+    // 別のサイクルの値が混ざると、実残高と開始残高などが食い違った精算になる。
+    // その組では、ほかの検査の結果にも意味がないので、ここで止める
+    if (draft.cycleId !== cycle.id || current.cycleId !== cycle.id) {
+      return Result.err([{ type: "CycleMismatch" }]);
+    }
     const salary = checkSalary(draft);
     const costs = checkCostLines(draft.costLines);
     const debit = checkDebitBalance(draft, cycle);
