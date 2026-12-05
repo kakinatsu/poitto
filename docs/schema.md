@@ -357,7 +357,7 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 | :--- | :--- | :--- |
 | A1 | マスタの過去時点の値を参照する機能は不要。精算の写しで履歴は足りる | マスタに適用開始日を持たせる改修が要る |
 | A2 | 個別枠の合計と変動費枠の一致は強制しない | 強制するなら保存時の検証を足す |
-| A3 | 定期支出の区分は `living`／`subscription`／`debt_minimum`／`other` の 4 種で足りる | 区分を足す（`never` の網羅性検査で漏れを検出できる） |
+| A3 | 定期支出の区分は `living`／`subscription`／`debt_minimum`／`other` の 4 種で足りる | 区分を足す（`default` なしの `switch` と網羅性の lint で漏れを検出できる［coding-guide §4.4］） |
 | A4 | ショートカットは二重送信しうるので、任意の `client_request_id` で重複を弾く。空文字は API の入口で NULL にそろえる | 不要なら列を削る |
 | A5 | 請求がないサイクルの `occasional` も 0円の行として残し、次の精算のヒントに使う | 行を作らない方式にしても計算結果は同じ |
 | A6 | 通知がまれに 2 回届いても許容する。Cron の二重起動や、「目安日翌日のチェックイン」の後に精算して「完了翌日のチェックイン」が届く場合がありうる。そのため送信履歴は持たない | 厳密に 1 回にしたいなら、送信履歴のテーブルを足す |
@@ -384,4 +384,4 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 - `src/db/` のリポジトリは、DB の行を Zod で検証したうえで、Branded Types を持つドメイン型へ変換して返す。追加返済の比率は `RatioBp` のような型にし、円の金額と混ざらないようにする［architecture §3.2］。
 - 計算結果（本書 §5.1 の結果列・§5.3 の振替）と、取り消しの可否判定は、`src/domain/` の純粋関数が作る。DB 層は計算をしない。
 - 定期支出の発生パターンは、ドメイン層で判別共用体（`fixed`／`annual_reserve`／`variable`／`occasional`）として表し、下書き行の初期状態の生成と未確定チェックに使う。
-- `status`・`kind`・`rule_kind`・`cost_group`・`sweep_rule`・`payment_kind` などの列挙値は、`never` で網羅性を検査する。
+- `status`・`kind`・`rule_kind`・`cost_group`・`sweep_rule`・`payment_kind` などの列挙値は、`default` なしの `switch` で分岐し、Biome の `useExhaustiveSwitchCases` で網羅性を検査する［coding-guide §4.4］。
