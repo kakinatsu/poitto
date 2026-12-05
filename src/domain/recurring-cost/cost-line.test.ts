@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { Month, type PlainMonth } from "../calendar/month";
+import { Month, PlainMonth } from "../calendar/month";
 import { Id, type RecurringCostId } from "../ids";
 import { type NonNegativeYen, Yen } from "../money/yen";
 import { NonEmptyText } from "../non-empty-text";
@@ -11,6 +11,7 @@ import {
   occasionalHints,
   type PreviousActuals,
   renewalReminders,
+  sourceKind,
 } from "./cost-line";
 import { annualReserveInstallment, type RecurringCost } from "./recurring-cost";
 
@@ -140,6 +141,17 @@ describe("lowVariableWarnings（低い変動費の確認。要件 §5.3-2）", (
     expect(lowVariableWarnings(lines, previous)).toEqual([]);
   });
 
+  it("未確定の行は、状態で除く（DB の行から組み立てるときに余分な amount が残っていても警告しない）", () => {
+    const withStrayAmount = {
+      state: "unconfirmed",
+      source: { id: electricity.id, kind: "variable", costGroup: "living" },
+      name: text("電気代"),
+      amount: yen(0),
+    } as const;
+    const line: CostLine = withStrayAmount;
+    expect(lowVariableWarnings([line], previous)).toEqual([]);
+  });
+
   it("前回実績が無ければ空。amount × 2 < previous または amount = 0 のときだけ警告がある", () => {
     fc.assert(
       fc.property(
@@ -153,6 +165,16 @@ describe("lowVariableWarnings（低い変動費の確認。要件 §5.3-2）", (
         },
       ),
     );
+  });
+});
+
+describe("sourceKind（行の出どころの発生パターン）", () => {
+  it("臨時固定費は adhoc、定期支出の行はその発生パターン", () => {
+    expect(sourceKind("adhoc")).toBe("adhoc");
+    expect(sourceKind({ id: electricity.id, kind: "variable", costGroup: "living" })).toBe(
+      "variable",
+    );
+    expect(sourceKind({ id: rent.id, kind: "fixed", costGroup: "living" })).toBe("fixed");
   });
 });
 
@@ -170,12 +192,18 @@ describe("occasionalHints（今月請求の可能性あり。要件 §5.3-2）",
 });
 
 describe("renewalReminders（更新月のリマインド。要件 §5.3-2）", () => {
-  const payMonth = (m: number): PlainMonth => ({ year: 2026, month: month(m) });
+  const payMonth = (m: number): PlainMonth => PlainMonth.from(2026, month(m)).unwrap();
 
   it("給料月が更新月と一致する年払いの項目だけを返す", () => {
     const costs = [rent, serviceA, { ...serviceA, id: id(7), renewalMonth: month(12) }];
     expect(renewalReminders(costs, payMonth(11))).toEqual([2]);
     expect(renewalReminders(costs, payMonth(12))).toEqual([7]);
     expect(renewalReminders(costs, payMonth(1))).toEqual([]);
+  });
+
+  it("年払いかどうかは kind で判定する（余分な renewalMonth を持つ毎月定額は返さない）", () => {
+    const withStrayMonth = { ...rent, renewalMonth: month(11) };
+    const costs: readonly RecurringCost[] = [withStrayMonth, serviceA];
+    expect(renewalReminders(costs, payMonth(11))).toEqual([2]);
   });
 });

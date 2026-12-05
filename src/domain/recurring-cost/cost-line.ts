@@ -75,6 +75,14 @@ const confirmed = (cost: RecurringCost, amount: NonNegativeYen): ConfirmedCostLi
   amount,
 });
 
+/** 行の出どころの発生パターン。臨時固定費は "adhoc" */
+export const sourceKind = (source: RecurringCostRef | "adhoc"): RecurringCostKind | "adhoc" =>
+  source === "adhoc" ? "adhoc" : source.kind;
+
+const isVariableRef = (
+  source: RecurringCostRef | "adhoc",
+): source is RecurringCostRef & { readonly kind: "variable" } => sourceKind(source) === "variable";
+
 /**
  * 毎月変動の項目で、確認ダイアログを出すもの（要件 §5.3-2）。
  * 前回実績があり、0 円または前回実績の 50% 未満が入力されたとき。前回実績が無ければ出さない。
@@ -85,13 +93,8 @@ export const lowVariableWarnings = (
   previous: PreviousActuals,
 ): readonly LowVariableWarning[] =>
   lines.flatMap((line): readonly LowVariableWarning[] => {
-    if (
-      // Stryker disable next-line ConditionalExpression,LogicalOperator,StringLiteral: 未確定の行には amount が無く、amount を使う下の判定は必ず偽になる。この条件を外しても結果は変わらない（等価な変異）
-      line.state === "unconfirmed" ||
-      // Stryker disable next-line ConditionalExpression,StringLiteral: 臨時固定費の source は文字列で、kind を読むと undefined になり、次の条件で必ず除かれる（等価な変異）
-      line.source === "adhoc" ||
-      line.source.kind !== "variable"
-    ) {
+    // 未確定の行は、金額の有無ではなく状態で除く（余分な amount を持つ値が来ても警告しない）
+    if (line.state === "unconfirmed" || !isVariableRef(line.source)) {
       return [];
     }
     const before = previous.get(line.source.id);
@@ -124,7 +127,6 @@ export const renewalReminders = (
   payMonth: PlainMonth,
 ): readonly RecurringCostId[] => costs.filter((c) => renewsIn(c, payMonth)).map((c) => c.id);
 
-const renewsIn = (cost: RecurringCost, payMonth: PlainMonth): boolean => {
-  // Stryker disable next-line ConditionalExpression: 年払い以外の定期支出には renewalMonth が無く、2 つ目の条件で必ず除かれる（等価な変異）
-  return cost.kind === "annual_reserve" && cost.renewalMonth === payMonth.month;
-};
+/** 年払いかどうかは kind で判定する（余分な renewalMonth を持つ値が来ても、年払い以外は返さない） */
+const renewsIn = (cost: RecurringCost, payMonth: PlainMonth): boolean =>
+  cost.kind === "annual_reserve" && cost.renewalMonth === payMonth.month;
