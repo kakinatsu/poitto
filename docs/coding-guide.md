@@ -241,6 +241,7 @@ Rust の Result の便利さを 4 つに分けて、候補を比べた。
 | `Yen` | 符号付きの円 | 安全な整数（`Number.isSafeInteger`）。総スイープ額・未記録分・来月補充額など | `domain/money/` |
 | `NonNegativeYen` | 0 以上の円 | 給料・実残高・変動費枠など［要件 §6 金額の制約］ | 同上 |
 | `PositiveYen` | 1 以上の円 | 日次支出・途中補充・年額など［要件 §6 金額の制約］ | 同上 |
+| `BoundedYen` | 合計の上限（1兆円）以下の、0 以上の円 | 入力の値と 1 サイクルの合計。精算・ダッシュボードの入力［要件 §6 合計の上限、domain-design §1.2］ | 同上 |
 | `RatioBp` | 比率（ベーシスポイント） | 0〜10000 の整数。10000 が 100%［schema §1.3］ | 同上 |
 | `PlainDate` | JST の暦日 | 実在する日付だけ（2 月 30 日は作れない） | `domain/calendar/` |
 | `Instant` | 時刻 | UNIX エポックからのミリ秒（整数） | 同上 |
@@ -275,6 +276,7 @@ const signed: Yen = salary;       // OK：0 以上の円は、符号付きの円
 
 - 円の演算は、`Yen` の関数だけで行う。`+`・`-`・`*`・`/` の結果は `number` になり、`Yen` に入れると型エラーになる。
 - 足し算・引き算・合計（`Yen.add`・`sub`・`sum` など）は、結果が安全な整数の範囲を超えると `Result` の失敗（`OutOfSafeRange`）を返す。入力 1 件ごとの上限（1億円）は、何件も足した結果が範囲に収まる保証にならないためである。
+- 失敗させたくない計算（精算・ダッシュボード）は、`BoundedYen` を最大 7 個足し引きする `Yen.linear` で書く。項の数は型（`BoundedTerms`）で 7 個までに限るので、結果は必ず安全な整数に収まり、`Result` を返さない（domain-design §1.2）。
 - Branded Type の値を作る関数の中だけは、`number` を `Yen` とみなす型アサーション（`as`）を使ってよい。例外は `domain/money/`・`domain/calendar/`・`domain/ids.ts`・`domain/non-empty-text.ts` に限り、lint で強制する（本書 §6）。`as` の前の検査が正しいかは型検査では分からないので、性質ベースのテストとミューテーションテストで確かめる。
 
 ### 4.2 不変のデータと、新しい値を返すメソッド

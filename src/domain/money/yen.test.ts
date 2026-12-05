@@ -2,7 +2,13 @@ import { Result } from "better-result";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { RatioBp } from "./ratio-bp";
-import { type NonNegativeYen, Yen } from "./yen";
+import {
+  type BoundedTerms,
+  type BoundedYen,
+  type NonNegativeYen,
+  type PositiveBoundedYen,
+  Yen,
+} from "./yen";
 
 const notSafeIntegers = fc.oneof(
   fc.double({ noInteger: true }),
@@ -185,6 +191,84 @@ describe("円の演算の上下限（結果が安全な整数でなければ失�
   });
 });
 
+describe("合計の上限（1兆円。要件 §6 合計の上限）", () => {
+  const L = Yen.totalLimit;
+  const bounded = (n: number): BoundedYen => Yen.bounded(n).unwrap();
+  const aboveTotal = (value: number) =>
+    Result.err({ type: "AboveTotalLimit", value, limit: 1_000_000_000_000 });
+
+  it("上限は 1兆円で、入力の上限（1億円）より大きい", () => {
+    expect(L).toBe(1_000_000_000_000);
+    expect(Yen.inputLimit).toBeLessThan(L);
+  });
+
+  it("Yen.bounded：0〜上限を受け入れ、上限を超える値・負の値・小数を拒む", () => {
+    expect(Yen.bounded(0)).toEqual(Result.ok(0));
+    expect(Yen.bounded(L)).toEqual(Result.ok(L));
+    expect(Yen.bounded(L + 1)).toEqual(aboveTotal(L + 1));
+    expect(Yen.bounded(-1)).toEqual(Result.err({ type: "Negative", value: -1 }));
+    expect(Yen.bounded(0.5)).toEqual(Result.err({ type: "NotSafeInteger", value: 0.5 }));
+  });
+
+  it("Yen.addBounded：和が上限ちょうどなら成功、1 円でも超えれば失敗", () => {
+    expect(Yen.addBounded(bounded(L - 1), bounded(1))).toEqual(Result.ok(L));
+    expect(Yen.addBounded(bounded(L), bounded(1))).toEqual(aboveTotal(L + 1));
+    expect(Yen.addBounded(bounded(L), bounded(L))).toEqual(aboveTotal(2 * L));
+  });
+
+  it("Yen.sumBounded：空なら 0。途中で上限を超えたら失敗する", () => {
+    expect(Yen.sumBounded([])).toEqual(Result.ok(0));
+    expect(Yen.sumBounded([bounded(1), bounded(2), bounded(30)])).toEqual(Result.ok(33));
+    expect(Yen.sumBounded([bounded(L - 1), bounded(1)])).toEqual(Result.ok(L));
+    expect(Yen.sumBounded([bounded(L), bounded(1), bounded(0)])).toEqual(aboveTotal(L + 1));
+  });
+
+  it("Yen.linear：plus の和 − minus の和。項が 7 個ずつ上限ちょうどでも、安全な整数で正しい", () => {
+    const max = bounded(L);
+    const seven = [max, max, max, max, max, max, max] as const;
+    expect(Yen.linear(seven, [])).toBe(7 * L);
+    expect(Yen.linear([], seven)).toBe(-7 * L);
+    expect(Yen.linear(seven, seven)).toBe(0);
+    expect(Yen.linear([bounded(30_000), bounded(2_000)], [bounded(5_000)])).toBe(27_000);
+    expect(Object.is(Yen.linear([], []), 0)).toBe(true);
+  });
+
+  it("Yen.linear：どんな上限以下の値でも、BigInt の厳密な値と一致する（項は 7 個、0 も含む）", () => {
+    const value = fc.integer({ min: 0, max: L });
+    const seven = fc.tuple(value, value, value, value, value, value, value);
+    const toTerms = ([a, b, c, d, e, f, g]: readonly [
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+      number,
+    ]): BoundedTerms => [
+      bounded(a),
+      bounded(b),
+      bounded(c),
+      bounded(d),
+      bounded(e),
+      bounded(f),
+      bounded(g),
+    ];
+    fc.assert(
+      fc.property(seven, seven, (plus, minus) => {
+        const exact =
+          plus.reduce((t, v) => t + BigInt(v), 0n) - minus.reduce((t, v) => t + BigInt(v), 0n);
+        expect(Yen.linear(toTerms(plus), toTerms(minus))).toBe(Number(exact));
+      }),
+    );
+  });
+
+  it("入力から作った値は、合計の上限以下の型になる", () => {
+    const fromInput: BoundedYen = Yen.input.nonNegative(Yen.inputLimit).unwrap();
+    const positive: PositiveBoundedYen = Yen.input.positive(1).unwrap();
+    expect([fromInput, positive]).toEqual([100_000_000, 1]);
+  });
+});
+
 describe("Yen.floorMulBp（比率配分の 1 円未満切り捨て。要件 §6 端数処理ルール）", () => {
   it("例2：floor(39,583 × 30%) = 11,874", () => {
     expect(Yen.floorMulBp(nonNegative(39_583), ratio(3_000))).toBe(11_874);
@@ -210,5 +294,30 @@ describe("Yen.floorMulBp（比率配分の 1 円未満切り捨て。要件 §6 
         },
       ),
     );
+  });
+});
+
+describe("符号の分類・分割・割り算", () => {
+  it("classify：正・0・負を分け、負は絶対値を持つ", () => {
+    expect(Yen.classify(yen(5))).toEqual({ kind: "positive", value: 5 });
+    expect(Yen.classify(yen(0))).toEqual({ kind: "zero" });
+    expect(Yen.classify(yen(-5))).toEqual({ kind: "negative", magnitude: 5 });
+  });
+
+  it("splitAt：part は total で頭打ちになり、part + rest = total", () => {
+    expect(Yen.splitAt(nonNegative(100), nonNegative(30))).toEqual({ part: 30, rest: 70 });
+    expect(Yen.splitAt(nonNegative(100), nonNegative(130))).toEqual({ part: 100, rest: 0 });
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 1e12 }), fc.integer({ min: 0, max: 1e12 }), (t, p) => {
+        const s = Yen.splitAt(nonNegative(t), nonNegative(p));
+        expect(s.part + s.rest).toBe(t);
+        expect(s.part).toBe(Math.min(t, p));
+      }),
+    );
+  });
+
+  it("ceilDivBy12：12 の倍数はそのまま、それ以外は切り上げ", () => {
+    expect(Yen.ceilDivBy12(Yen.input.positive(24).unwrap())).toBe(2);
+    expect(Yen.ceilDivBy12(Yen.input.positive(25).unwrap())).toBe(3);
   });
 });
