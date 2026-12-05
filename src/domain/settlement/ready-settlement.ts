@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import type { OpenCycle } from "../cycle/cycle";
-import { type NonNegativeYen, Yen } from "../money/yen";
+import { type BoundedYen, type NonNegativeYen, Yen } from "../money/yen";
 import type { NonEmptyText } from "../non-empty-text";
 import {
   type CostLine,
@@ -17,7 +17,7 @@ export type CompletionError =
   | { readonly type: "CycleMismatch" }
   | { readonly type: "SalaryMissing" }
   | { readonly type: "CostLineUnconfirmed"; readonly name: NonEmptyText }
-  | { readonly type: "CostTotalOutOfRange" } // 確定した行の合計が安全な整数を超える
+  | { readonly type: "CostTotalOutOfRange" } // 確定した行の合計が合計の上限（1兆円）を超える
   | { readonly type: "DebitBalanceMissing" }
   | { readonly type: "DebitBalanceStale" } // 変更回数が一致しない（schema §4.4）
   | { readonly type: "ExternalMissing" }
@@ -28,7 +28,7 @@ export type CompletionError =
     };
 
 export type NextCycleSettings = {
-  readonly variableBudget: NonNegativeYen;
+  readonly variableBudget: BoundedYen;
   readonly rule: SweepRule;
 };
 
@@ -37,16 +37,16 @@ export type NextCycleSettings = {
  * 作れるのは validateForCompletion だけ。#validated があるので、同じ形のオブジェクトリテラルも代入できない。
  */
 export class ReadySettlement {
-  readonly salary: NonNegativeYen;
-  readonly extraIncome: NonNegativeYen;
+  readonly salary: BoundedYen;
+  readonly extraIncome: BoundedYen;
   /** 確定した行の合計 */
-  readonly costTotal: NonNegativeYen;
-  readonly debitOpeningBalance: NonNegativeYen;
-  readonly topUpTotal: NonNegativeYen;
-  readonly debitRecordedTotal: NonNegativeYen;
-  readonly debitActualBalance: NonNegativeYen;
-  readonly externalActual: NonNegativeYen;
-  readonly nextVariableBudget: NonNegativeYen;
+  readonly costTotal: BoundedYen;
+  readonly debitOpeningBalance: BoundedYen;
+  readonly topUpTotal: BoundedYen;
+  readonly debitRecordedTotal: BoundedYen;
+  readonly debitActualBalance: BoundedYen;
+  readonly externalActual: BoundedYen;
+  readonly nextVariableBudget: BoundedYen;
   readonly rule: SweepRule;
   readonly #validated = true;
 
@@ -122,24 +122,24 @@ type Check<T> = Result<T, readonly CompletionError[]>;
 const errorsOf = <T>(check: Check<T>): readonly CompletionError[] =>
   check.isErr() ? check.error : [];
 
-const checkSalary = (draft: SettlementDraft): Check<NonNegativeYen> =>
+const checkSalary = (draft: SettlementDraft): Check<BoundedYen> =>
   draft.salary === null ? Result.err([{ type: "SalaryMissing" }]) : Result.ok(draft.salary);
 
 /** すべての行が確定していれば、その合計（要件 §6 今月の定期支出・臨時固定費の実績合計） */
-const checkCostLines = (lines: readonly CostLine[]): Check<NonNegativeYen> => {
+const checkCostLines = (lines: readonly CostLine[]): Check<BoundedYen> => {
   const confirmed = lines.flatMap((line) => (line.state === "confirmed" ? [line] : []));
   const unconfirmed = lines.flatMap((line): readonly CompletionError[] =>
     line.state === "unconfirmed" ? [{ type: "CostLineUnconfirmed", name: line.name }] : [],
   );
   return confirmed.length === lines.length
-    ? Yen.sumNonNegative(confirmed.map((line) => line.amount)).mapError(
+    ? Yen.sumBounded(confirmed.map((line) => line.amount)).mapError(
         (): readonly CompletionError[] => [{ type: "CostTotalOutOfRange" }],
       )
     : Result.err(unconfirmed);
 };
 
 /** 実残高が入力済みで、入力後にデビット支出・途中補充が変わっていない（schema §4.4） */
-const checkDebitBalance = (draft: SettlementDraft, cycle: OpenCycle): Check<NonNegativeYen> => {
+const checkDebitBalance = (draft: SettlementDraft, cycle: OpenCycle): Check<BoundedYen> => {
   if (draft.debitBalance === null) {
     return Result.err([{ type: "DebitBalanceMissing" }]);
   }
@@ -149,10 +149,7 @@ const checkDebitBalance = (draft: SettlementDraft, cycle: OpenCycle): Check<NonN
 };
 
 /** 外部払いの実績が確認済みで、確認後に外部払いの合計が変わっていない（schema §5.1） */
-const checkExternal = (
-  draft: SettlementDraft,
-  current: CurrentCycleTotals,
-): Check<NonNegativeYen> => {
+const checkExternal = (draft: SettlementDraft, current: CurrentCycleTotals): Check<BoundedYen> => {
   if (draft.external === null) {
     return Result.err([{ type: "ExternalMissing" }]);
   }

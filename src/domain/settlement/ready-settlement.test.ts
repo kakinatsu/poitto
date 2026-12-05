@@ -3,14 +3,14 @@ import { describe, expect, it } from "vitest";
 import { Instant } from "../calendar/instant";
 import type { OpenCycle } from "../cycle/cycle";
 import { type CycleId, Id, type RecurringCostId } from "../ids";
-import { type NonNegativeYen, Yen } from "../money/yen";
+import { type BoundedYen, Yen } from "../money/yen";
 import { NonEmptyText } from "../non-empty-text";
 import type { CostLine, PreviousActuals } from "../recurring-cost/cost-line";
 import { type CompletionError, ReadySettlement } from "./ready-settlement";
 import type { CurrentCycleTotals, SettlementDraft } from "./settlement-draft";
 import type { SweepRule } from "./sweep-rule";
 
-const yen = (n: number): NonNegativeYen => Yen.nonNegative(n).unwrap();
+const yen = (n: number): BoundedYen => Yen.bounded(n).unwrap();
 const text = (s: string): NonEmptyText => NonEmptyText.of(s).unwrap();
 const cycleId: CycleId = Id.of<"Cycle">(1).unwrap();
 const electricityId: RecurringCostId = Id.of<"RecurringCost">(10).unwrap();
@@ -134,12 +134,12 @@ describe("ReadySettlement.validateForCompletion（要件 §5.3-6）", () => {
     ]);
   });
 
-  it("確定した行の合計が安全な整数を超えるなら CostTotalOutOfRange、ちょうど上限なら通る", () => {
-    const max = Number.MAX_SAFE_INTEGER;
-    expect(errorsOf({ ...complete, costLines: [electricity(max), electricity(1)] })).toEqual([
+  it("確定した行の合計が合計の上限（1兆円）を超えるなら CostTotalOutOfRange、ちょうど上限なら通る", () => {
+    const limit = Yen.totalLimit;
+    expect(errorsOf({ ...complete, costLines: [electricity(limit), electricity(1)] })).toEqual([
       { type: "CostTotalOutOfRange" },
     ]);
-    expect(errorsOf({ ...complete, costLines: [electricity(max - 1), electricity(1)] })).toEqual(
+    expect(errorsOf({ ...complete, costLines: [electricity(limit - 1), electricity(1)] })).toEqual(
       [],
     );
   });

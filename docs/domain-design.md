@@ -16,15 +16,15 @@
 ### 1.1 不正な状態は、型で作れなくする
 「精算が完了しているのに総スイープ額が無い」「比率モードなのに比率が無い」といった状態は、DB では `CHECK` 制約で防ぐ［schema §3.1・§5.1］。コードでも同じ状態を、型で表せなくする。たとえば配分ルールは、`kind` によって持つフィールドが変わる判別共用体にする（§3.4）。比率モードの値には、必ず比率がある。
 
-### 1.2 入力の失敗は検証に集め、計算は範囲の超過だけで失敗する
-精算は次の 2 段に分ける。
+### 1.2 計算は失敗しない関数にし、失敗は入力と検証に集める
+総スイープ額の計算そのものは、入力が揃っていれば失敗しない。そこで、精算は次の 2 段に分ける。
 
 1. **検証**：下書き（未入力を含む）を受け取り、入力が揃っているか、古くなっていないかを調べる。失敗しうるので `Result` を返す。
-2. **計算**：揃った入力（`ReadySettlement`）だけを受け取り、結果を返す。入力の欠けや古さでは失敗しない。
+2. **計算**：揃った入力（`ReadySettlement`）だけを受け取り、結果を返す。失敗しないので `Result` を返さない。
 
-ただし、円の足し算・引き算は、結果が安全な整数の範囲を超えると失敗する（coding-guide §4.1）。入力 1 件ごとの上限（1億円）は、何件も足した合計が範囲に収まる保証にならないためである。そこで、計算も `Result<_, YenError>` を返し、失敗は `OutOfSafeRange` の 1 種類だけとする。実際の家計の金額では起きないが、起きたときに誤った額を出さないための失敗である。
+こうすると、計算の関数は「すべての入力に対して答えを返す」ことになり、性質ベースのテストで網羅的に確かめやすい。失敗の扱いは検証の 1 か所に集まる。
 
-こうすると、入力の失敗の扱いは検証の 1 か所に集まる。計算の関数は「範囲に収まる入力には必ず答えを返す」ので、性質ベースのテストで網羅的に確かめられる。
+「失敗しない」は、円の値の範囲でも成り立たせる。円の足し算は、一般には結果が安全な整数を超えうる（`Yen.add` は `Result` を返す。coding-guide §4.1）。そこで、計算に渡す値はすべて、合計の上限（1兆円）以下の `BoundedYen` にする［要件 §6 合計の上限］。入力の値（1億円以下）と 1 サイクルの合計がこれに当たり、合計が上限を超える入力は、入力の時点で拒む。計算は `BoundedYen` を最大 7 個足し引きする `Yen.linear` だけで書くので、結果は ±7兆円に収まり、失敗しない。ダッシュボード（§3.6）も同じである。
 
 ### 1.3 0 円の振替は、型で作れなくする
 要件は、0 円の振替をチェックリストから省くと定めている［要件 §5.3-5］。振替の金額を `PositiveYen`（1 以上の円）にすると、0 円の振替を作るコードは型エラーになる。省き忘れが起きない。
@@ -37,6 +37,7 @@
 値の型（`Yen`・`NonNegativeYen`・`PositiveYen`・`RatioBp`・`PlainDate`・`Instant`・各 ID）は、[コード構成・コーディング規約](coding-guide.md) §4.1 のとおりとする。本書では次を追加で決める。
 
 - **入力の上限**：`NonNegativeYen` と `PositiveYen` を外部の入力から作る関数（`Yen.input`）は、1億円を超える値を拒む［要件 §6 金額の制約］。計算の途中で作る `Yen`（符号付き）には上限を課さない。
+- **合計の上限**：`BoundedYen` は、合計の上限（1兆円）以下の 0 以上の円である［要件 §6 合計の上限］。`Yen.input` の結果と、1 サイクルの合計（`Yen.addBounded`・`sumBounded` で作る。上限を超えると `AboveTotalLimit`）がこれに当たる。精算・ダッシュボードの入力は、すべてこの型にする（§1.2）。
 - **日付・時刻の範囲**：`PlainDate` は 1900-01-01（月曜日）〜9999-12-31、`PlainMonth` は 1900 年 1 月〜9999 年 12 月、`Instant` は JST でその範囲に入る時刻だけを表す。作る関数（`of`・`addDays`・前後の月など）は、範囲の外なら `OutOfRange` で失敗する。年月日の取り出しや ISO 形式の文字列が、どの値でも正しく動くようにするためである。下限を月曜日にしたので、週の始まりは範囲の外に出ない。`addDays` は整数の日数だけを受け取る。
 - **`PlainMonth`**：年と月の組（例：2026 年 12 月）。給料月と年払いの更新月の判定に使う。
 - **`Month`**：1〜12 の整数。年払いの更新月に使う。
@@ -53,8 +54,8 @@ type OpenCycle = {
   readonly status: "open";
   readonly id: CycleId;
   readonly startedAt: Instant;
-  readonly debitOpeningBalance: NonNegativeYen;
-  readonly variableBudget: NonNegativeYen;
+  readonly debitOpeningBalance: BoundedYen;
+  readonly variableBudget: BoundedYen;
   readonly debitChangeCount: number;   // schema §4.4
 };
 
@@ -115,8 +116,8 @@ type ShortcutError =
 
 ```ts
 type RecurringCost =
-  | { readonly kind: "fixed";          readonly id: RecurringCostId; readonly name: NonEmptyText; readonly costGroup: CostGroup; readonly amount: NonNegativeYen }
-  | { readonly kind: "annual_reserve"; readonly id: RecurringCostId; readonly name: NonEmptyText; readonly costGroup: CostGroup; readonly annualAmount: PositiveYen; readonly renewalMonth: Month }
+  | { readonly kind: "fixed";          readonly id: RecurringCostId; readonly name: NonEmptyText; readonly costGroup: CostGroup; readonly amount: BoundedYen }
+  | { readonly kind: "annual_reserve"; readonly id: RecurringCostId; readonly name: NonEmptyText; readonly costGroup: CostGroup; readonly annualAmount: PositiveBoundedYen; readonly renewalMonth: Month }
   | { readonly kind: "variable";       readonly id: RecurringCostId; readonly name: NonEmptyText; readonly costGroup: CostGroup }
   | { readonly kind: "occasional";     readonly id: RecurringCostId; readonly name: NonEmptyText; readonly costGroup: CostGroup };
 
@@ -127,7 +128,7 @@ type CostGroup = "living" | "subscription" | "debt_minimum" | "other";
 
 ```ts
 type CostLine =
-  | { readonly state: "confirmed";   readonly source: RecurringCostRef | "adhoc"; readonly name: NonEmptyText; readonly amount: NonNegativeYen }
+  | { readonly state: "confirmed";   readonly source: RecurringCostRef | "adhoc"; readonly name: NonEmptyText; readonly amount: BoundedYen }
   | { readonly state: "unconfirmed"; readonly source: RecurringCostRef & { readonly kind: "variable" }; readonly name: NonEmptyText };
 ```
 
@@ -177,7 +178,7 @@ schema §3.1 の表全体の `CHECK`（`sweep_rule` に応じた列の組み合�
 ```mermaid
 flowchart LR
   draft["SettlementDraft<br/>（未入力を含む）"] -- "ReadySettlement.validateForCompletion<br/>Result を返す" --> ready["ReadySettlement<br/>（入力がすべて揃った）"]
-  ready -- "computeSettlement<br/>範囲の超過だけで失敗" --> result["SettlementResult"]
+  ready -- "computeSettlement<br/>失敗しない" --> result["SettlementResult"]
   result -- "usecase が保存" --> completed["CompletedSettlement"]
   completed -- "planUndo<br/>Result を返す" --> draft
 ```
@@ -188,18 +189,18 @@ flowchart LR
 type SettlementDraft = {
   readonly cycleId: CycleId;
   readonly currentStep: WizardStep;                 // 1〜6
-  readonly salary: NonNegativeYen | null;            // ステップ 1
-  readonly extraIncome: NonNegativeYen;
+  readonly salary: BoundedYen | null;            // ステップ 1
+  readonly extraIncome: BoundedYen;
   readonly costLines: readonly CostLine[];           // ステップ 2
   readonly debitBalance: DebitBalanceEntry | null;   // ステップ 3
   readonly external: ExternalEntry | null;           // ステップ 4
 };
 
 // ステップ 3 で入れた実残高と、その時点の変更回数［schema §4.4］
-type DebitBalanceEntry = { readonly balance: NonNegativeYen; readonly atChangeCount: number };
+type DebitBalanceEntry = { readonly balance: BoundedYen; readonly atChangeCount: number };
 
 // ステップ 4 で確認した外部払いの合計と、確定した実績［schema §5.1］
-type ExternalEntry = { readonly recordedTotal: NonNegativeYen; readonly actual: NonNegativeYen };
+type ExternalEntry = { readonly recordedTotal: BoundedYen; readonly actual: BoundedYen };
 ```
 
 `DebitBalanceEntry` と `ExternalEntry` は、2 つの値の組で 1 つの型にする。schema §5.1 の「両方 NULL か両方非 NULL」の制約を、型で表すためである。
@@ -212,7 +213,7 @@ function validateForCompletion(
   draft: SettlementDraft,
   cycle: OpenCycle,
   current: CurrentCycleTotals,          // 今のサイクルの ID と、デビット入力合計・途中補充合計・外部払い入力合計
-  next: { readonly variableBudget: NonNegativeYen; readonly rule: SweepRule },
+  next: { readonly variableBudget: BoundedYen; readonly rule: SweepRule },
   previous: PreviousActuals,            // 前回の精算の実績。低い変動費の確認（§3.3）の判定に使う
   acknowledged: { readonly lowVariable: boolean },
 ): Result<ReadySettlement, readonly CompletionError[]>;
@@ -221,7 +222,7 @@ type CompletionError =
   | { readonly type: "CycleMismatch" }                                    // 下書き・合計が cycle のものでない。これだけを返す
   | { readonly type: "SalaryMissing" }
   | { readonly type: "CostLineUnconfirmed"; readonly name: NonEmptyText }
-  | { readonly type: "CostTotalOutOfRange" }                              // 確定した行の合計が安全な整数を超える
+  | { readonly type: "CostTotalOutOfRange" }                              // 確定した行の合計が合計の上限（1兆円）を超える
   | { readonly type: "DebitBalanceMissing" }
   | { readonly type: "DebitBalanceStale" }                                // 変更回数が一致しない［schema §4.4］
   | { readonly type: "ExternalMissing" }
@@ -236,15 +237,15 @@ type CompletionError =
 
 ```ts
 class ReadySettlement {
-  readonly salary: NonNegativeYen;
-  readonly extraIncome: NonNegativeYen;
-  readonly costTotal: NonNegativeYen;            // 確定した行の合計
-  readonly debitOpeningBalance: NonNegativeYen;
-  readonly topUpTotal: NonNegativeYen;
-  readonly debitRecordedTotal: NonNegativeYen;
-  readonly debitActualBalance: NonNegativeYen;
-  readonly externalActual: NonNegativeYen;
-  readonly nextVariableBudget: NonNegativeYen;
+  readonly salary: BoundedYen;
+  readonly extraIncome: BoundedYen;
+  readonly costTotal: BoundedYen;            // 確定した行の合計
+  readonly debitOpeningBalance: BoundedYen;
+  readonly topUpTotal: BoundedYen;
+  readonly debitRecordedTotal: BoundedYen;
+  readonly debitActualBalance: BoundedYen;
+  readonly externalActual: BoundedYen;
+  readonly nextVariableBudget: BoundedYen;
   readonly rule: SweepRule;
   readonly #validated = true;   // 後述。構造が同じオブジェクトを代入できなくする
 
@@ -253,7 +254,7 @@ class ReadySettlement {
   static validateForCompletion(/* 上の検証の引数 */): Result<ReadySettlement, readonly CompletionError[]> { /* ... */ }
 }
 
-function computeSettlement(input: ReadySettlement): Result<SettlementResult, YenError>;   // 要件 §6 月次精算。§1.2
+function computeSettlement(input: ReadySettlement): SettlementResult;   // 要件 §6 月次精算。失敗しない（§1.2）
 
 type SettlementResult = {
   readonly debitSpent: Yen;
@@ -340,15 +341,15 @@ type UndoError =
 ダッシュボードの値［要件 §5.1・§6 平時ダッシュボード］は、1 つの入力から 1 つの出力を作る関数にまとめる。
 
 ```ts
-function buildDashboard(input: DashboardInput): Result<DashboardView, YenError>;   // §1.2
+function buildDashboard(input: DashboardInput): DashboardView;   // 失敗しない（§1.2）
 
 type DashboardInput = {
   readonly today: PlainDate;
   readonly cycle: OpenCycle;
   readonly settlementTargetDate: PlainDate;
-  readonly debitRecordedTotal: NonNegativeYen;
-  readonly externalRecordedTotal: NonNegativeYen;
-  readonly topUpTotal: NonNegativeYen;
+  readonly debitRecordedTotal: BoundedYen;
+  readonly externalRecordedTotal: BoundedYen;
+  readonly topUpTotal: BoundedYen;
   readonly categories: readonly CategoryUsage[];        // カテゴリごとの今のサイクルの合計と個別枠
   readonly dailyCap: DailyCapUsage | null;               // 今日と今週の対象カテゴリの合計
 };
@@ -388,7 +389,7 @@ type Pace =
 
 | 関数 | 要件 | 性質 |
 | :--- | :--- | :--- |
-| `computeSettlement(input): Result<SettlementResult, YenError>` | 要件 §6 月次精算・例1〜例4 | 例1〜例4 と一致する。`totalSweep = mainSurplus + variableSurplus`。`unrecordedAmount = debitTheoreticalBalance − debitActualBalance`。途中の値が範囲を超えたときだけ `OutOfSafeRange` |
+| `computeSettlement(input): SettlementResult` | 要件 §6 月次精算・例1〜例4 | 例1〜例4 と一致する。`totalSweep = mainSurplus + variableSurplus`。`unrecordedAmount = debitTheoreticalBalance − debitActualBalance`。入力がすべて合計の上限ちょうどでも正しい値を返す |
 | `allocate(total: Yen, rule: SweepRule): Allocation` | 要件 §6 総スイープ額の配分・端数処理 | `surplus` なら `extraRepayment + savings = total`、`0 ≦ extraRepayment ≦ total`。`deficit` なら `shortfall = −total` |
 | `buildTransfers(result, rule): readonly Transfer[]` | 要件 §5.3-5 | 0 円の振替が無い。赤字なら `savings_withdrawal` があり、`savings` と `extra_repayment` が無い |
 | `ReadySettlement.validateForCompletion(...)` | 要件 §5.3、schema §4.4・§5.1 | 入力がすべて揃い、古くなければ必ず成功する。どれか 1 つでも欠ければ必ず失敗する |
@@ -398,7 +399,7 @@ type Pace =
 
 | 関数 | 要件 | 性質 |
 | :--- | :--- | :--- |
-| `annualReserveInstallment(annual: PositiveYen): PositiveYen` | 要件 §6 端数処理（`ceil(年額 ÷ 12)`） | `annual ≦ m × 12 < annual + 12` |
+| `annualReserveInstallment(annual: PositiveBoundedYen): PositiveBoundedYen` | 要件 §6 端数処理（`ceil(年額 ÷ 12)`） | `annual ≦ m × 12 < annual + 12` |
 | `initialCostLine(cost): CostLine` | 要件 §5.3-2、schema §5.2 | `variable` だけが `unconfirmed` になる |
 | `lowVariableWarnings(...)` | 要件 §5.3-2 | 前回実績が無ければ空。`amount × 2 < previous` または `amount = 0` のときだけ警告がある |
 | `occasionalHints(...)`・`renewalReminders(...)` | 要件 §5.3-2 | ― （例のテストで確かめる） |
@@ -407,7 +408,7 @@ type Pace =
 
 | 関数 | 要件 | 性質 |
 | :--- | :--- | :--- |
-| `buildDashboard(input): Result<DashboardView, YenError>` | 要件 §5.1・§6 平時ダッシュボード | 外部払いが個別枠を超えても、`spendableRemaining` から二重に引かれない（例2）。途中の値が範囲を超えたときだけ `OutOfSafeRange` |
+| `buildDashboard(input): DashboardView` | 要件 §5.1・§6 平時ダッシュボード | 外部払いが個別枠を超えても、`spendableRemaining` から二重に引かれない（例2） |
 | `pace(spendable: Yen, today, target): Pace` | 要件 §5.1・§6（`floor`、目安日の当日と超過時は 1 日） | `perDay × daysLeft ≦ spendable`（`spendable ≧ 0` のとき） |
 
 ### 4.5 明細（`domain/statement/`）
@@ -506,7 +507,7 @@ interface SettlementRepository {
 | `DefaultCategoryNotSet` | 422 | 初期設定で既定カテゴリを選ぶよう促す |
 | `CategoryArchived` | 422 | アーカイブ済みのカテゴリは指定できないことを示す |
 | `SalaryMissing`・`CostLineUnconfirmed`・`DebitBalanceMissing`・`ExternalMissing` | 422 | 該当するステップへ戻す |
-| `CostTotalOutOfRange`・`OutOfSafeRange`（金額の計算が安全な整数の範囲を超えた） | 422 | 金額が大きすぎて計算できないことを示す |
+| `AboveTotalLimit`（日次支出・途中補充の記録で、サイクルの合計が 1兆円を超える）・`CostTotalOutOfRange` | 422 | 合計の上限を超えるので受け付けられないことを示す［要件 §6 合計の上限］ |
 | `LowVariableNotAcknowledged` | 409 | 確認ダイアログを出し、確認後に再送する |
 | `DebitBalanceStale` | 409 | ステップ 3 へ戻し、実残高を入れ直させる |
 | `ExternalTotalChanged` | 409 | ステップ 4 へ戻し、最新の合計を示す |

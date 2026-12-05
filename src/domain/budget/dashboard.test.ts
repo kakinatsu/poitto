@@ -1,15 +1,14 @@
-import { Result } from "better-result";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { Instant } from "../calendar/instant";
 import { PlainDate } from "../calendar/plain-date";
 import type { OpenCycle } from "../cycle/cycle";
 import { type CategoryId, Id } from "../ids";
-import { type NonNegativeYen, Yen } from "../money/yen";
-import { buildDashboard, type DashboardInput, type DashboardView } from "./dashboard";
+import { type BoundedYen, Yen } from "../money/yen";
+import { buildDashboard, type DashboardInput } from "./dashboard";
 import { pace } from "./pace";
 
-const yen = (n: number): NonNegativeYen => Yen.nonNegative(n).unwrap();
+const yen = (n: number): BoundedYen => Yen.bounded(n).unwrap();
 const date = (y: number, m: number, d: number): PlainDate => PlainDate.of(y, m, d).unwrap();
 const lunch: CategoryId = Id.of<"Category">(2).unwrap();
 
@@ -21,9 +20,6 @@ const cycle = (opening: number, budget: number): OpenCycle => ({
   variableBudget: yen(budget),
   debitChangeCount: 0,
 });
-
-/** 失敗しない入力の値。失敗の例は「安全な整数の範囲」の describe で確かめる */
-const dashboard = (i: DashboardInput): DashboardView => buildDashboard(i).unwrap();
 
 const input = (overrides: Partial<DashboardInput> = {}): DashboardInput => ({
   today: date(2026, 12, 7),
@@ -39,7 +35,7 @@ const input = (overrides: Partial<DashboardInput> = {}): DashboardInput => ({
 
 describe("buildDashboard（要件 §5.1・§6 平時ダッシュボード）", () => {
   it("例1：理論残高 20,000、昼ごはん枠の残り 2,000、実質あと使える額 12,000", () => {
-    const v = dashboard(input());
+    const v = buildDashboard(input());
     expect(v.debitTheoreticalBalance).toBe(20_000);
     expect(v.categoryRemaining).toEqual([{ categoryId: 2, remaining: 2_000, over: false }]);
     expect(v.spendableRemaining).toBe(12_000);
@@ -50,7 +46,7 @@ describe("buildDashboard（要件 §5.1・§6 平時ダッシュボード）", (
   });
 
   it("例2：途中補充と Suica 枠超過。外部払いの超過分を二重に引かない", () => {
-    const v = dashboard(
+    const v = buildDashboard(
       input({
         debitRecordedTotal: yen(48_000),
         externalRecordedTotal: yen(12_000),
@@ -64,14 +60,14 @@ describe("buildDashboard（要件 §5.1・§6 平時ダッシュボード）", (
   });
 
   it("個別枠をちょうど使い切ったら、残り 0 で超過ではない", () => {
-    const v = dashboard(
+    const v = buildDashboard(
       input({ categories: [{ categoryId: lunch, budget: yen(10_000), spent: yen(10_000) }] }),
     );
     expect(v.categoryRemaining).toEqual([{ categoryId: 2, remaining: 0, over: false }]);
   });
 
   it("1 日キャップ：今日の残り ＝ 上限 − 今日の合計、今週の残り ＝ 上限 × 7 − 今週の合計", () => {
-    const v = dashboard(
+    const v = buildDashboard(
       input({ dailyCap: { cap: yen(1_000), todaySpent: yen(1_200), weekSpent: yen(4_500) } }),
     );
     expect(v.dailyCap).toEqual({ todayRemaining: -200, weekRemaining: 2_500 });
@@ -85,7 +81,7 @@ describe("buildDashboard（要件 §5.1・§6 平時ダッシュボード）", (
         fc.integer({ min: 0, max: 100_000_000 }),
         fc.integer({ min: 0, max: 100_000_000 }),
         (budget, debit, external, lunchBudget) => {
-          const v = dashboard(
+          const v = buildDashboard(
             input({
               cycle: cycle(50_000, budget),
               debitRecordedTotal: yen(debit),
@@ -100,37 +96,23 @@ describe("buildDashboard（要件 §5.1・§6 平時ダッシュボード）", (
   });
 });
 
-describe("buildDashboard の安全な整数の範囲（途中の値が範囲を超えたら失敗する）", () => {
-  const MAX = Number.MAX_SAFE_INTEGER;
-  const outOfSafeRange = (operation: "add" | "sub") =>
-    Result.err({ type: "OutOfSafeRange", operation });
-
-  it("デビット払い ＋ 外部払いの入力合計が上限を超える", () => {
-    expect(
-      buildDashboard(input({ debitRecordedTotal: yen(MAX), externalRecordedTotal: yen(1) })),
-    ).toEqual(outOfSafeRange("add"));
-  });
-
-  it("実質あと使える額は、下限ちょうど（−上限）なら成功する", () => {
-    expect(
-      buildDashboard(
-        input({ cycle: cycle(0, 0), debitRecordedTotal: yen(MAX), externalRecordedTotal: yen(0) }),
-      ),
-    ).toEqual(Result.ok(expect.objectContaining({ spendableRemaining: -MAX })));
-  });
-
-  it("デビット開始残高 ＋ 途中補充額合計が上限を超える", () => {
-    expect(buildDashboard(input({ cycle: cycle(MAX, 0), topUpTotal: yen(1) }))).toEqual(
-      outOfSafeRange("add"),
+describe("buildDashboard：合計の上限（要件 §6）ちょうどの入力", () => {
+  it("上限ちょうどの入力でも、計算は正しい値を返す", () => {
+    const L = Yen.totalLimit;
+    const v = buildDashboard(
+      input({
+        cycle: cycle(L, 0),
+        debitRecordedTotal: yen(L),
+        externalRecordedTotal: yen(L),
+        topUpTotal: yen(L),
+        categories: [{ categoryId: lunch, budget: yen(0), spent: yen(L) }],
+        dailyCap: { cap: yen(L), todaySpent: yen(0), weekSpent: yen(0) },
+      }),
     );
-  });
-
-  it("1 日上限 × 7 が上限を超える。ちょうど上限なら成功する", () => {
-    const cap = Math.floor(MAX / 7);
-    const at = (c: number) =>
-      buildDashboard(input({ dailyCap: { cap: yen(c), todaySpent: yen(0), weekSpent: yen(0) } }));
-    expect(at(cap + 1)).toEqual(outOfSafeRange("add"));
-    expect(at(cap).map((v) => v.dailyCap?.weekRemaining)).toEqual(Result.ok(cap * 7));
+    expect(v.spendableRemaining).toBe(-2 * L);
+    expect(v.debitTheoreticalBalance).toBe(L);
+    expect(v.categoryRemaining).toEqual([{ categoryId: 2, remaining: -L, over: true }]);
+    expect(v.dailyCap).toEqual({ todayRemaining: L, weekRemaining: 7 * L });
   });
 });
 

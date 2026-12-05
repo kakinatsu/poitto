@@ -1,6 +1,6 @@
 import type { PlainMonth } from "../calendar/month";
 import type { RecurringCostId } from "../ids";
-import { type NonNegativeYen, Yen } from "../money/yen";
+import { type BoundedYen, type NonNegativeYen, Yen } from "../money/yen";
 import type { NonEmptyText } from "../non-empty-text";
 import {
   annualReserveInstallment,
@@ -21,7 +21,7 @@ export type ConfirmedCostLine = {
   readonly state: "confirmed";
   readonly source: RecurringCostRef | "adhoc";
   readonly name: NonEmptyText;
-  readonly amount: NonNegativeYen;
+  readonly amount: BoundedYen;
 };
 
 /** 未確定の行。未確定にできるのは毎月変動（variable）だけ（schema §5.2） */
@@ -68,7 +68,7 @@ export const initialCostLine = (cost: RecurringCost): CostLine => {
   }
 };
 
-const confirmed = (cost: RecurringCost, amount: NonNegativeYen): ConfirmedCostLine => ({
+const confirmed = (cost: RecurringCost, amount: BoundedYen): ConfirmedCostLine => ({
   state: "confirmed",
   source: { id: cost.id, kind: cost.kind, costGroup: cost.costGroup },
   name: cost.name,

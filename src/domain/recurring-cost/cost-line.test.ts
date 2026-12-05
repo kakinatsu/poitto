@@ -2,7 +2,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { Month, PlainMonth } from "../calendar/month";
 import { Id, type RecurringCostId } from "../ids";
-import { type NonNegativeYen, Yen } from "../money/yen";
+import { type BoundedYen, Yen } from "../money/yen";
 import { NonEmptyText } from "../non-empty-text";
 import {
   type CostLine,
@@ -15,7 +15,7 @@ import {
 } from "./cost-line";
 import { annualReserveInstallment, type RecurringCost } from "./recurring-cost";
 
-const yen = (n: number): NonNegativeYen => Yen.nonNegative(n).unwrap();
+const yen = (n: number): BoundedYen => Yen.bounded(n).unwrap();
 const text = (s: string): NonEmptyText => NonEmptyText.of(s).unwrap();
 const id = (n: number): RecurringCostId => Id.of<"RecurringCost">(n).unwrap();
 const month = (m: number): Month => Month.of(m).unwrap();
@@ -32,7 +32,7 @@ const serviceA: RecurringCost = {
   id: id(2),
   name: text("サービスA"),
   costGroup: "subscription",
-  annualAmount: Yen.positive(5_000).unwrap(),
+  annualAmount: Yen.input.positive(5_000).unwrap(),
   renewalMonth: month(11),
 };
 const electricity: RecurringCost = {
@@ -57,15 +57,15 @@ const variableLine = (amount: number, costId = electricity.id): CostLine => ({
 
 describe("annualReserveInstallment（ceil(年額 ÷ 12)。要件 §6 端数処理ルール）", () => {
   it("例：年額 5,000 円の月割りは 417 円、12 で割り切れるならそのまま", () => {
-    expect(annualReserveInstallment(Yen.positive(5_000).unwrap())).toBe(417);
-    expect(annualReserveInstallment(Yen.positive(12_000).unwrap())).toBe(1_000);
-    expect(annualReserveInstallment(Yen.positive(1).unwrap())).toBe(1);
+    expect(annualReserveInstallment(Yen.input.positive(5_000).unwrap())).toBe(417);
+    expect(annualReserveInstallment(Yen.input.positive(12_000).unwrap())).toBe(1_000);
+    expect(annualReserveInstallment(Yen.input.positive(1).unwrap())).toBe(1);
   });
 
   it("年額 ≦ m × 12 < 年額 ＋ 12（更新月に積立が足りなくならず、余りは年 11 円まで）", () => {
     fc.assert(
       fc.property(fc.integer({ min: 1, max: 100_000_000 }), (annual) => {
-        const m = annualReserveInstallment(Yen.positive(annual).unwrap());
+        const m = annualReserveInstallment(Yen.input.positive(annual).unwrap());
         expect(annual).toBeLessThanOrEqual(m * 12);
         expect(m * 12).toBeLessThan(annual + 12);
       }),
