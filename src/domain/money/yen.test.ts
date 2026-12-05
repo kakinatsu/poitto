@@ -145,3 +145,28 @@ describe("Yen.floorMulBp（比率配分の 1 円未満切り捨て。要件 §6 
     );
   });
 });
+
+describe("符号の分類・分割・割り算", () => {
+  it("classify：正・0・負を分け、負は絶対値を持つ", () => {
+    expect(Yen.classify(yen(5))).toEqual({ kind: "positive", value: 5 });
+    expect(Yen.classify(yen(0))).toEqual({ kind: "zero" });
+    expect(Yen.classify(yen(-5))).toEqual({ kind: "negative", magnitude: 5 });
+  });
+
+  it("splitAt：part は total で頭打ちになり、part + rest = total", () => {
+    expect(Yen.splitAt(nonNegative(100), nonNegative(30))).toEqual({ part: 30, rest: 70 });
+    expect(Yen.splitAt(nonNegative(100), nonNegative(130))).toEqual({ part: 100, rest: 0 });
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 1e12 }), fc.integer({ min: 0, max: 1e12 }), (t, p) => {
+        const s = Yen.splitAt(nonNegative(t), nonNegative(p));
+        expect(s.part + s.rest).toBe(t);
+        expect(s.part).toBe(Math.min(t, p));
+      }),
+    );
+  });
+
+  it("ceilDivBy12：12 の倍数はそのまま、それ以外は切り上げ", () => {
+    expect(Yen.ceilDivBy12(Yen.positive(24).unwrap())).toBe(2);
+    expect(Yen.ceilDivBy12(Yen.positive(25).unwrap())).toBe(3);
+  });
+});

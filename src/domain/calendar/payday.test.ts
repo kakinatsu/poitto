@@ -1,0 +1,132 @@
+import { Result } from "better-result";
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { Month, PlainMonth } from "./month";
+import {
+  DayOfMonth,
+  nextPaydayAfter,
+  OffsetDays,
+  paydayIn,
+  payMonth,
+  settlementTargetDate,
+} from "./payday";
+import { PlainDate } from "./plain-date";
+
+const date = (y: number, m: number, d: number): PlainDate => PlainDate.of(y, m, d).unwrap();
+const iso = PlainDate.toIsoString;
+const payday = (n: number): DayOfMonth => DayOfMonth.of(n).unwrap();
+const offset = (n: number): OffsetDays => OffsetDays.of(n).unwrap();
+const month = (y: number, m: number): PlainMonth => ({ year: y, month: Month.of(m).unwrap() });
+
+const MIN = date(2000, 1, 1);
+const arbDate = fc.integer({ min: 0, max: 36_500 }).map((n) => PlainDate.addDays(MIN, n));
+const arbPayday = fc.integer({ min: 1, max: 31 }).map(payday);
+const arbOffset = fc.integer({ min: 0, max: 27 }).map(offset);
+
+describe("値の型", () => {
+  it("DayOfMonth は 1〜31 の整数", () => {
+    expect(DayOfMonth.of(1)).toEqual(Result.ok(1));
+    expect(DayOfMonth.of(31)).toEqual(Result.ok(31));
+    for (const n of [0, 32, 1.5]) {
+      expect(DayOfMonth.of(n)).toEqual(Result.err({ type: "InvalidDayOfMonth", value: n }));
+    }
+  });
+
+  it("OffsetDays は 0〜27 の整数", () => {
+    expect(OffsetDays.of(0)).toEqual(Result.ok(0));
+    expect(OffsetDays.of(27)).toEqual(Result.ok(27));
+    for (const n of [-1, 28, 1.5]) {
+      expect(OffsetDays.of(n)).toEqual(Result.err({ type: "InvalidOffsetDays", value: n }));
+    }
+    const r = OffsetDays.of(-0);
+    expect(r.isOk() && Object.is(r.value, 0)).toBe(true);
+  });
+
+  it("Month は 1〜12 の整数", () => {
+    expect(Month.of(1)).toEqual(Result.ok(1));
+    expect(Month.of(12)).toEqual(Result.ok(12));
+    for (const n of [0, 13, 1.5]) {
+      expect(Month.of(n)).toEqual(Result.err({ type: "InvalidMonth", value: n }));
+    }
+  });
+
+  it("前の月・次の月は年をまたぐ", () => {
+    expect(PlainMonth.previous(month(2026, 1))).toEqual(month(2025, 12));
+    expect(PlainMonth.previous(month(2026, 7))).toEqual(month(2026, 6));
+    expect(PlainMonth.next(month(2026, 12))).toEqual(month(2027, 1));
+    expect(PlainMonth.next(month(2026, 7))).toEqual(month(2026, 8));
+    expect(PlainMonth.of(date(2026, 12, 5))).toEqual(month(2026, 12));
+  });
+});
+
+describe("paydayIn（その月にない日は月末日。要件 §5.4）", () => {
+  it("例", () => {
+    expect(iso(paydayIn(month(2026, 12), payday(25)))).toBe("2026-12-25");
+    expect(iso(paydayIn(month(2026, 2), payday(31)))).toBe("2026-02-28");
+    expect(iso(paydayIn(month(2028, 2), payday(30)))).toBe("2028-02-29");
+    expect(iso(paydayIn(month(2026, 4), payday(31)))).toBe("2026-04-30");
+    expect(iso(paydayIn(month(2026, 1), payday(1)))).toBe("2026-01-01");
+  });
+
+  it("結果は必ずその月の中にあり、給料日の日を超えない", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 2000, max: 2099 }),
+        fc.integer({ min: 1, max: 12 }),
+        arbPayday,
+        (y, m, p) => {
+          const d = paydayIn(month(y, m), p);
+          expect(PlainDate.year(d)).toBe(y);
+          expect(PlainDate.month(d)).toBe(m);
+          expect(PlainDate.day(d)).toBeLessThanOrEqual(p);
+        },
+      ),
+    );
+  });
+});
+
+describe("payMonth（給料月。要件 §4 用語）", () => {
+  it("例：給料日 25 日で 1 月 2 日に精算するなら 12 月", () => {
+    expect(payMonth(date(2027, 1, 2), payday(25))).toEqual(month(2026, 12));
+  });
+
+  it("給料日の当日は、その月", () => {
+    expect(payMonth(date(2026, 12, 25), payday(25))).toEqual(month(2026, 12));
+    expect(payMonth(date(2026, 12, 24), payday(25))).toEqual(month(2026, 11));
+  });
+
+  it("結果の月の給料日は date 以前で、その次の給料日は date より後", () => {
+    fc.assert(
+      fc.property(arbDate, arbPayday, (d, p) => {
+        const m = payMonth(d, p);
+        expect(paydayIn(m, p)).toBeLessThanOrEqual(d);
+        expect(paydayIn(PlainMonth.next(m), p)).toBeGreaterThan(d);
+      }),
+    );
+  });
+});
+
+describe("settlementTargetDate（精算目安日。要件 §5.4、schema §3.1.1）", () => {
+  it("例：給料日 25 日・N=3 で 12 月 27 日に精算を終えたら、次の目安日は 1 月 28 日", () => {
+    expect(iso(settlementTargetDate(date(2026, 12, 27), payday(25), offset(3)))).toBe("2027-01-28");
+  });
+
+  it("給料日の当日に始まったサイクルの目安日は、翌月の給料日から数える", () => {
+    expect(iso(settlementTargetDate(date(2026, 12, 25), payday(25), offset(0)))).toBe("2027-01-25");
+    expect(iso(nextPaydayAfter(date(2026, 12, 24), payday(25)))).toBe("2026-12-25");
+  });
+
+  it("どの日に精算しても、目安日は前回精算日より後で、次の給料日を追い越さない（N は 0〜27）", () => {
+    fc.assert(
+      fc.property(arbDate, arbPayday, arbOffset, (start, p, n) => {
+        const target = settlementTargetDate(start, p, n);
+        const firstPayday = nextPaydayAfter(start, p);
+        const following = nextPaydayAfter(firstPayday, p);
+        expect(target).toBeGreaterThan(start);
+        expect(target).toBeGreaterThanOrEqual(firstPayday);
+        expect(target).toBeLessThan(following);
+        expect(PlainDate.daysBetween(firstPayday, target)).toBe(n);
+      }),
+    );
+  });
+});

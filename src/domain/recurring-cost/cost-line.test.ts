@@ -1,0 +1,181 @@
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { Month, type PlainMonth } from "../calendar/month";
+import { Id, type RecurringCostId } from "../ids";
+import { type NonNegativeYen, Yen } from "../money/yen";
+import { NonEmptyText } from "../non-empty-text";
+import {
+  type CostLine,
+  initialCostLine,
+  lowVariableWarnings,
+  occasionalHints,
+  type PreviousActuals,
+  renewalReminders,
+} from "./cost-line";
+import { annualReserveInstallment, type RecurringCost } from "./recurring-cost";
+
+const yen = (n: number): NonNegativeYen => Yen.nonNegative(n).unwrap();
+const text = (s: string): NonEmptyText => NonEmptyText.of(s).unwrap();
+const id = (n: number): RecurringCostId => Id.of<"RecurringCost">(n).unwrap();
+const month = (m: number): Month => Month.of(m).unwrap();
+
+const rent: RecurringCost = {
+  kind: "fixed",
+  id: id(1),
+  name: text("家賃"),
+  costGroup: "living",
+  amount: yen(80_000),
+};
+const serviceA: RecurringCost = {
+  kind: "annual_reserve",
+  id: id(2),
+  name: text("サービスA"),
+  costGroup: "subscription",
+  annualAmount: Yen.positive(5_000).unwrap(),
+  renewalMonth: month(11),
+};
+const electricity: RecurringCost = {
+  kind: "variable",
+  id: id(3),
+  name: text("電気代"),
+  costGroup: "living",
+};
+const water: RecurringCost = {
+  kind: "occasional",
+  id: id(4),
+  name: text("水道代"),
+  costGroup: "living",
+};
+
+const variableLine = (amount: number, costId = electricity.id): CostLine => ({
+  state: "confirmed",
+  source: { id: costId, kind: "variable", costGroup: "living" },
+  name: text("電気代"),
+  amount: yen(amount),
+});
+
+describe("annualReserveInstallment（ceil(年額 ÷ 12)。要件 §6 端数処理ルール）", () => {
+  it("例：年額 5,000 円の月割りは 417 円、12 で割り切れるならそのまま", () => {
+    expect(annualReserveInstallment(Yen.positive(5_000).unwrap())).toBe(417);
+    expect(annualReserveInstallment(Yen.positive(12_000).unwrap())).toBe(1_000);
+    expect(annualReserveInstallment(Yen.positive(1).unwrap())).toBe(1);
+  });
+
+  it("年額 ≦ m × 12 < 年額 ＋ 12（更新月に積立が足りなくならず、余りは年 11 円まで）", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 100_000_000 }), (annual) => {
+        const m = annualReserveInstallment(Yen.positive(annual).unwrap());
+        expect(annual).toBeLessThanOrEqual(m * 12);
+        expect(m * 12).toBeLessThan(annual + 12);
+      }),
+    );
+  });
+});
+
+describe("initialCostLine（下書きの行の初期状態。要件 §5.3-2、schema §5.2）", () => {
+  it("毎月定額は既定額、年払い積立は月割り、不定期は 0 円で確定。毎月変動だけが未確定", () => {
+    expect(initialCostLine(rent)).toEqual({
+      state: "confirmed",
+      source: { id: 1, kind: "fixed", costGroup: "living" },
+      name: "家賃",
+      amount: 80_000,
+    });
+    expect(initialCostLine(serviceA)).toEqual({
+      state: "confirmed",
+      source: { id: 2, kind: "annual_reserve", costGroup: "subscription" },
+      name: "サービスA",
+      amount: 417,
+    });
+    expect(initialCostLine(electricity)).toEqual({
+      state: "unconfirmed",
+      source: { id: 3, kind: "variable", costGroup: "living" },
+      name: "電気代",
+    });
+    expect(initialCostLine(water)).toEqual({
+      state: "confirmed",
+      source: { id: 4, kind: "occasional", costGroup: "living" },
+      name: "水道代",
+      amount: 0,
+    });
+  });
+});
+
+describe("lowVariableWarnings（低い変動費の確認。要件 §5.3-2）", () => {
+  const previous: PreviousActuals = new Map([[electricity.id, yen(10_000)]]);
+
+  it("0 円、または前回実績の 50% 未満なら警告する。ちょうど 50% は警告しない", () => {
+    expect(lowVariableWarnings([variableLine(0)], previous)).toEqual([
+      { recurringCostId: 3, name: "電気代", amount: 0, previous: 10_000 },
+    ]);
+    expect(lowVariableWarnings([variableLine(4_999)], previous)).toHaveLength(1);
+    expect(lowVariableWarnings([variableLine(5_000)], previous)).toEqual([]);
+  });
+
+  it("前回実績が 0 円でも、0 円の入力は警告する", () => {
+    expect(
+      lowVariableWarnings([variableLine(0)], new Map([[electricity.id, yen(0)]])),
+    ).toHaveLength(1);
+  });
+
+  it("前回実績が無ければ（初回の精算など）警告しない", () => {
+    expect(lowVariableWarnings([variableLine(0)], new Map())).toEqual([]);
+    expect(lowVariableWarnings([variableLine(0, id(99))], previous)).toEqual([]);
+  });
+
+  it("毎月変動の確定した行だけを見る（未確定・臨時固定費・ほかの発生パターンは見ない）", () => {
+    const lines: readonly CostLine[] = [
+      {
+        state: "unconfirmed",
+        source: { id: electricity.id, kind: "variable", costGroup: "living" },
+        name: text("電気代"),
+      },
+      { state: "confirmed", source: "adhoc", name: text("臨時"), amount: yen(0) },
+      {
+        state: "confirmed",
+        source: { id: electricity.id, kind: "occasional", costGroup: "living" },
+        name: text("水道代"),
+        amount: yen(0),
+      },
+    ];
+    expect(lowVariableWarnings(lines, previous)).toEqual([]);
+  });
+
+  it("前回実績が無ければ空。amount × 2 < previous または amount = 0 のときだけ警告がある", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 100_000_000 }),
+        fc.option(fc.integer({ min: 0, max: 100_000_000 })),
+        (amount, before) => {
+          const prev: PreviousActuals =
+            before === null ? new Map() : new Map([[electricity.id, yen(before)]]);
+          const warned = lowVariableWarnings([variableLine(amount)], prev).length > 0;
+          expect(warned).toBe(before !== null && (amount === 0 || amount * 2 < before));
+        },
+      ),
+    );
+  });
+});
+
+describe("occasionalHints（今月請求の可能性あり。要件 §5.3-2）", () => {
+  it("前回 0 円だった不定期の項目だけを返す。初回や前回発生した項目は返さない", () => {
+    const costs = [rent, electricity, water, { ...water, id: id(5) }, { ...water, id: id(6) }];
+    const previous: PreviousActuals = new Map([
+      [water.id, yen(0)],
+      [id(5), yen(3_000)],
+      [rent.id, yen(0)],
+      [electricity.id, yen(0)],
+    ]);
+    expect(occasionalHints(costs, previous)).toEqual([4]);
+  });
+});
+
+describe("renewalReminders（更新月のリマインド。要件 §5.3-2）", () => {
+  const payMonth = (m: number): PlainMonth => ({ year: 2026, month: month(m) });
+
+  it("給料月が更新月と一致する年払いの項目だけを返す", () => {
+    const costs = [rent, serviceA, { ...serviceA, id: id(7), renewalMonth: month(12) }];
+    expect(renewalReminders(costs, payMonth(11))).toEqual([2]);
+    expect(renewalReminders(costs, payMonth(12))).toEqual([7]);
+    expect(renewalReminders(costs, payMonth(1))).toEqual([]);
+  });
+});
