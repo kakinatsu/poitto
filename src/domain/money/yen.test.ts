@@ -1,0 +1,147 @@
+import { Result } from "better-result";
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { RatioBp } from "./ratio-bp";
+import { type NonNegativeYen, Yen } from "./yen";
+
+const notSafeIntegers = fc.oneof(
+  fc.double({ noInteger: true }),
+  fc.constantFrom(
+    Number.NaN,
+    Number.POSITIVE_INFINITY,
+    Number.NEGATIVE_INFINITY,
+    Number.MAX_SAFE_INTEGER + 1,
+    Number.MIN_SAFE_INTEGER - 1,
+  ),
+);
+
+const yen = (n: number): Yen => Yen.of(n).unwrap();
+const nonNegative = (n: number): NonNegativeYen => Yen.nonNegative(n).unwrap();
+const ratio = (n: number): RatioBp => RatioBp.of(n).unwrap();
+
+describe("Yen.of（符号付きの円）", () => {
+  it("安全な整数を必ず受け入れる", () => {
+    fc.assert(
+      fc.property(fc.maxSafeInteger(), (n) => {
+        expect(Yen.of(n)).toEqual(Result.ok(n));
+      }),
+    );
+  });
+
+  it("安全な整数でない値（小数・NaN・無限大・範囲外）を必ず拒む", () => {
+    fc.assert(
+      fc.property(notSafeIntegers, (n) => {
+        expect(Yen.of(n)).toEqual(Result.err({ type: "NotSafeInteger", value: n }));
+      }),
+    );
+  });
+
+  it("-0 は 0 にそろえる", () => {
+    const r = Yen.of(-0);
+    expect(r.isOk() && Object.is(r.value, 0)).toBe(true);
+  });
+});
+
+describe("Yen.nonNegative・Yen.positive", () => {
+  it("0 以上の円は 0 を受け入れ、-1 を拒む", () => {
+    expect(Yen.nonNegative(0)).toEqual(Result.ok(0));
+    expect(Yen.nonNegative(-1)).toEqual(Result.err({ type: "Negative", value: -1 }));
+  });
+
+  it("1 以上の円は 1 を受け入れ、0 を拒む", () => {
+    expect(Yen.positive(1)).toEqual(Result.ok(1));
+    expect(Yen.positive(0)).toEqual(Result.err({ type: "NotPositive", value: 0 }));
+  });
+
+  it("計算の途中の値には上限を課さない", () => {
+    expect(Yen.nonNegative(Number.MAX_SAFE_INTEGER)).toEqual(Result.ok(Number.MAX_SAFE_INTEGER));
+    expect(Yen.positive(Number.MAX_SAFE_INTEGER)).toEqual(Result.ok(Number.MAX_SAFE_INTEGER));
+  });
+
+  it("小数は符号の検査より先に拒む", () => {
+    expect(Yen.nonNegative(-0.5)).toEqual(Result.err({ type: "NotSafeInteger", value: -0.5 }));
+    expect(Yen.positive(0.5)).toEqual(Result.err({ type: "NotSafeInteger", value: 0.5 }));
+  });
+});
+
+describe("Yen.input（利用者の入力。要件 §6 金額の制約）", () => {
+  it("0 以上の入力は、0〜1億円を必ず受け入れる", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 100_000_000 }), (n) => {
+        expect(Yen.input.nonNegative(n)).toEqual(Result.ok(n));
+      }),
+    );
+  });
+
+  it("1 以上の入力は、1〜1億円を必ず受け入れる", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 100_000_000 }), (n) => {
+        expect(Yen.input.positive(n)).toEqual(Result.ok(n));
+      }),
+    );
+  });
+
+  it("境界：ちょうど 1億円は受け入れる", () => {
+    expect(Yen.input.nonNegative(100_000_000)).toEqual(Result.ok(100_000_000));
+    expect(Yen.input.positive(100_000_000)).toEqual(Result.ok(100_000_000));
+  });
+
+  it("1億円を超える入力を拒む", () => {
+    const above = { type: "AboveInputLimit", value: 100_000_001, limit: 100_000_000 };
+    expect(Yen.input.nonNegative(100_000_001)).toEqual(Result.err(above));
+    expect(Yen.input.positive(100_000_001)).toEqual(Result.err(above));
+    expect(Yen.inputLimit).toBe(100_000_000);
+  });
+
+  it("下限を下回る入力と、小数の入力を拒む", () => {
+    expect(Yen.input.nonNegative(-1)).toEqual(Result.err({ type: "Negative", value: -1 }));
+    expect(Yen.input.positive(0)).toEqual(Result.err({ type: "NotPositive", value: 0 }));
+    expect(Yen.input.nonNegative(1.5)).toEqual(Result.err({ type: "NotSafeInteger", value: 1.5 }));
+    expect(Yen.input.positive(1.5)).toEqual(Result.err({ type: "NotSafeInteger", value: 1.5 }));
+  });
+});
+
+describe("円の演算", () => {
+  it("足し算・引き算・符号の反転", () => {
+    expect(Yen.add(yen(30_000), yen(-2_000))).toBe(28_000);
+    expect(Yen.sub(yen(30_000), yen(32_000))).toBe(-2_000);
+    expect(Yen.negate(yen(15_000))).toBe(-15_000);
+    expect(Object.is(Yen.negate(yen(0)), 0)).toBe(true);
+  });
+
+  it("合計は、空なら 0、そうでなければ各値の和", () => {
+    expect(Yen.sum([])).toBe(0);
+    expect(Yen.sum([yen(1), yen(-2), yen(30)])).toBe(29);
+    expect(Yen.sumNonNegative([])).toBe(0);
+    expect(Yen.sumNonNegative([nonNegative(150_000), nonNegative(417)])).toBe(150_417);
+    expect(Yen.zero).toBe(0);
+  });
+});
+
+describe("Yen.floorMulBp（比率配分の 1 円未満切り捨て。要件 §6 端数処理ルール）", () => {
+  it("例2：floor(39,583 × 30%) = 11,874", () => {
+    expect(Yen.floorMulBp(nonNegative(39_583), ratio(3_000))).toBe(11_874);
+  });
+
+  it("10000 で割り切れる額と、比率の端", () => {
+    expect(Yen.floorMulBp(nonNegative(60_000), ratio(3_000))).toBe(18_000);
+    expect(Yen.floorMulBp(nonNegative(9_999), ratio(10_000))).toBe(9_999);
+    expect(Yen.floorMulBp(nonNegative(9_999), ratio(0))).toBe(0);
+    expect(Yen.floorMulBp(nonNegative(9_999), ratio(1))).toBe(0);
+  });
+
+  it("どんな額と比率でも、整数の厳密な計算 floor(a × r ÷ 10000) と一致し、0 以上 a 以下になる", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: Number.MAX_SAFE_INTEGER }),
+        fc.integer({ min: 0, max: 10_000 }),
+        (a, r) => {
+          const actual = Yen.floorMulBp(nonNegative(a), ratio(r));
+          expect(actual).toBe(Number((BigInt(a) * BigInt(r)) / 10_000n));
+          expect(actual).toBeGreaterThanOrEqual(0);
+          expect(actual).toBeLessThanOrEqual(a);
+        },
+      ),
+    );
+  });
+});

@@ -1,0 +1,501 @@
+{
+  "$schema": "./node_modules/@biomejs/biome/configuration_schema.json",
+  "vcs": {
+    "enabled": true,
+    "clientKind": "git",
+    "useIgnoreFile": true
+  },
+  "files": {
+    "includes": ["**", "!**/package-lock.json", "!**/*.md"]
+  },
+  "formatter": {
+    "enabled": true,
+    "indentStyle": "space",
+    "indentWidth": 2,
+    "lineWidth": 100
+  },
+  "assist": {
+    "actions": {
+      "source": {
+        "organizeImports": "on"
+      }
+    }
+  },
+  "plugins": ["./biome-plugins/no-inheritance.grit"],
+  "linter": {
+    "enabled": true,
+    "domains": {
+      "types": "all"
+    },
+    "rules": {
+      "preset": "recommended",
+      "nursery": {
+        "useExhaustiveSwitchCases": {
+          "level": "error",
+          "options": {
+            "requireExplicitCase": true
+          }
+        },
+        "noFloatingPromises": "error",
+        "noUnsafeTypeAssertion": "error"
+      },
+      "style": {
+        "noNonNullAssertion": "error",
+        "noDefaultExport": "error",
+        "noEnum": "error",
+        "noNamespace": "error",
+        "useFilenamingConvention": {
+          "level": "error",
+          "options": {
+            "filenameCases": ["kebab-case"],
+            "requireAscii": true
+          }
+        },
+        "useReadonlyClassProperties": {
+          "level": "error",
+          "options": {
+            "checkAllProperties": true
+          }
+        }
+      },
+      "suspicious": {
+        "noExplicitAny": "error"
+      },
+      "performance": {
+        "noBarrelFile": "error",
+        "noReExportAll": "error"
+      }
+    }
+  },
+  "overrides": [
+    {
+      "includes": ["src/**"],
+      "plugins": ["./biome-plugins/no-default-clause.grit"]
+    },
+    {
+      "includes": ["src/domain/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**", "!better-result", "!./**", "!../**"],
+                    "message": "domain が import してよい外部ライブラリは決まっている（coding-guide §2.3）"
+                  },
+                  {
+                    "group": [
+                      "**/usecase/**",
+                      "**/contract/**",
+                      "**/db/**",
+                      "**/runtime/**",
+                      "**/api/**",
+                      "**/web/**",
+                      "**/worker"
+                    ],
+                    "message": "domain から import してよい層は決まっている（coding-guide §2.3）"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/domain/**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**", "!better-result", "!vitest", "!fast-check", "!./**", "!../**"],
+                    "message": "domain のテスト が import してよい外部ライブラリは決まっている（coding-guide §2.3）"
+                  },
+                  {
+                    "group": [
+                      "**/usecase/**",
+                      "**/contract/**",
+                      "**/db/**",
+                      "**/runtime/**",
+                      "**/api/**",
+                      "**/web/**",
+                      "**/worker"
+                    ],
+                    "message": "domain のテスト から import してよい層は決まっている（coding-guide §2.3）"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/usecase/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**", "!better-result", "!./**", "!../**"],
+                    "message": "usecase が import してよい外部ライブラリは決まっている（coding-guide §2.3）"
+                  },
+                  {
+                    "group": [
+                      "**/contract/**",
+                      "**/db/**",
+                      "**/runtime/**",
+                      "**/api/**",
+                      "**/web/**",
+                      "**/worker"
+                    ],
+                    "message": "usecase から import してよい層は決まっている（coding-guide §2.3）"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/contract/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**", "!zod", "!./**", "!../**"],
+                    "message": "contract が import してよい外部ライブラリは決まっている（coding-guide §2.3）"
+                  },
+                  {
+                    "group": [
+                      "**/domain/**",
+                      "**/usecase/**",
+                      "**/db/**",
+                      "**/runtime/**",
+                      "**/api/**",
+                      "**/web/**",
+                      "**/worker"
+                    ],
+                    "message": "contract から import してよい層は決まっている（coding-guide §2.3）"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/contract/**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**", "!zod", "!vitest", "!fast-check", "!./**", "!../**"],
+                    "message": "contract のテスト が import してよい外部ライブラリは決まっている（coding-guide §2.3）"
+                  },
+                  {
+                    "group": [
+                      "**/domain/**",
+                      "**/usecase/**",
+                      "**/db/**",
+                      "**/runtime/**",
+                      "**/api/**",
+                      "**/web/**",
+                      "**/worker"
+                    ],
+                    "message": "contract のテスト から import してよい層は決まっている（coding-guide §2.3）"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/db/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**",
+                      "!drizzle-orm",
+                      "!drizzle-orm/**",
+                      "!zod",
+                      "!better-result",
+                      "!./**",
+                      "!../**"
+                    ],
+                    "message": "db が import してよい外部ライブラリは決まっている（coding-guide §2.3）"
+                  },
+                  {
+                    "group": [
+                      "**/usecase/**",
+                      "**/contract/**",
+                      "**/runtime/**",
+                      "**/api/**",
+                      "**/web/**",
+                      "!**/usecase/ports",
+                      "**/worker"
+                    ],
+                    "message": "db から import してよい層は決まっている（coding-guide §2.3）"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/runtime/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**", "!better-result", "!./**", "!../**"],
+                    "message": "runtime が import してよい外部ライブラリは決まっている（coding-guide §2.3）"
+                  },
+                  {
+                    "group": [
+                      "**/usecase/**",
+                      "**/contract/**",
+                      "**/db/**",
+                      "**/api/**",
+                      "**/web/**",
+                      "!**/usecase/ports",
+                      "**/worker"
+                    ],
+                    "message": "runtime から import してよい層は決まっている（coding-guide §2.3）"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/api/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**",
+                      "!hono",
+                      "!hono/**",
+                      "!@hono/zod-validator",
+                      "!zod",
+                      "!better-result",
+                      "!./**",
+                      "!../**"
+                    ],
+                    "message": "api が import してよい外部ライブラリは決まっている（coding-guide §2.3）"
+                  },
+                  {
+                    "group": ["**/db/**", "**/runtime/**", "**/web/**", "**/worker"],
+                    "message": "api から import してよい層は決まっている（coding-guide §2.3）"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/web/**", "!**/*.test.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**", "!hono/client", "!./**", "!../**"],
+                    "message": "web が import してよい外部ライブラリは決まっている（coding-guide §2.3）"
+                  },
+                  {
+                    "group": [
+                      "**/domain/**",
+                      "**/usecase/**",
+                      "**/db/**",
+                      "**/runtime/**",
+                      "**/api/**",
+                      "!**/api/app-type",
+                      "**/worker"
+                    ],
+                    "message": "web から import してよい層は決まっている（coding-guide §2.3）"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/worker.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**", "!./**", "!../**"],
+                    "message": "worker.ts が import してよい外部ライブラリは決まっている（coding-guide §2.3）"
+                  },
+                  {
+                    "group": ["**/contract/**", "**/web/**"],
+                    "message": "worker.ts は contract と web を import しない（coding-guide §2.3）"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["test/**"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**",
+                      "!@cloudflare/vitest-plugin",
+                      "!@hono/zod-validator",
+                      "!better-result",
+                      "!cloudflare:test",
+                      "!cloudflare:workers",
+                      "!drizzle-orm",
+                      "!drizzle-orm/**",
+                      "!fast-check",
+                      "!hono",
+                      "!hono/**",
+                      "!hono/client",
+                      "!vitest",
+                      "!zod",
+                      "!./**",
+                      "!../**"
+                    ],
+                    "message": "test/ が import してよい外部ライブラリは決まっている（coding-guide §2.3）"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/domain/**", "src/usecase/**", "!**/*.test.ts"],
+      "plugins": ["./biome-plugins/pure-core.grit"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "Date": "PlainDate と Instant を使う（coding-guide §4.5）",
+                  "crypto": "乱数・UUID は引数で受け取る（coding-guide §4.5）",
+                  "globalThis": "グローバルに触らない（coding-guide §4.5）"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/domain/calendar/plain-date.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "crypto": "乱数・UUID は引数で受け取る（coding-guide §4.5）",
+                  "globalThis": "グローバルに触らない（coding-guide §4.5）"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/**", "test/**", "!src/runtime/**"],
+      "plugins": ["./biome-plugins/no-ambient-time.grit"]
+    },
+    {
+      "includes": [
+        "src/domain/money/**",
+        "src/domain/calendar/**",
+        "src/domain/ids.ts",
+        "src/domain/non-empty-text.ts",
+        "!**/*.test.ts"
+      ],
+      "linter": {
+        "rules": {
+          "nursery": {
+            "noUnsafeTypeAssertion": "off"
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/worker.ts", "*.config.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noDefaultExport": "off"
+          }
+        }
+      }
+    }
+  ]
+}

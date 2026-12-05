@@ -1,0 +1,49 @@
+// domain と usecase（テストのファイルを除く）に適用する（coding-guide §4.2・§4.3・§6.1）
+language js
+
+or {
+  `throw $e` as $x where {
+    register_diagnostic(span=$x, message="throw せず Result を返す（coding-guide §4.3）")
+  },
+  `$o.unwrap($...)` as $x where {
+    register_diagnostic(span=$x, message="unwrap せず yield* か match を使う（coding-guide §4.3）")
+  },
+  `$o.push($...)` as $x where {
+    register_diagnostic(span=$x, message="配列を書き換えない。スプレッド構文か concat を使う（coding-guide §4.2）")
+  },
+  `$o.pop($...)` as $x where {
+    register_diagnostic(span=$x, message="配列を書き換えない。at(-1) と slice を使う（coding-guide §4.2）")
+  },
+  `$o.shift($...)` as $x where {
+    register_diagnostic(span=$x, message="配列を書き換えない。at(0) と slice を使う（coding-guide §4.2）")
+  },
+  `$o.unshift($...)` as $x where {
+    register_diagnostic(span=$x, message="配列を書き換えない。スプレッド構文を使う（coding-guide §4.2）")
+  },
+  `$o.splice($...)` as $x where {
+    register_diagnostic(span=$x, message="配列を書き換えない。toSpliced を使う（coding-guide §4.2）")
+  },
+  `$o.sort($...)` as $x where {
+    register_diagnostic(span=$x, message="配列を書き換えない。toSorted を使う（coding-guide §4.2）")
+  },
+  `$o.reverse($...)` as $x where {
+    register_diagnostic(span=$x, message="配列を書き換えない。toReversed を使う（coding-guide §4.2）")
+  },
+  `$o.fill($...)` as $x where {
+    register_diagnostic(span=$x, message="配列を書き換えない（coding-guide §4.2）")
+  },
+  `$o.copyWithin($...)` as $x where {
+    register_diagnostic(span=$x, message="配列を書き換えない（coding-guide §4.2）")
+  },
+  `delete $p` as $x where {
+    register_diagnostic(span=$x, message="delete しない。新しいオブジェクトを作る（coding-guide §4.2）")
+  },
+  JsVariableDeclaration() as $x where {
+    $x <: r"let[\s\S]*",
+    register_diagnostic(span=$x, message="let を使わない（coding-guide §4.2）")
+  },
+  JsForVariableDeclaration() as $x where {
+    $x <: r"let[\s\S]*",
+    register_diagnostic(span=$x, message="let を使わない（coding-guide §4.2）")
+  }
+}

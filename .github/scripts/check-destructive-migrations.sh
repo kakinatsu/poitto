@@ -10,7 +10,10 @@
 #   2. 新しいマイグレーションに含まれる次のキーワード（大文字・小文字を区別しない）
 #      DROP   … テーブル・列・インデックス・トリガー・ビューの削除
 #      RENAME … テーブル・列の改名
-#      DELETE … データの削除。外部キーの「ON DELETE」は除く
+#      DELETE … データの削除。次の 2 つは、データを消す文ではないので除く
+#                 - 外部キーの「ON DELETE」
+#                 - トリガーの宣言の「BEFORE DELETE」「AFTER DELETE」「INSTEAD OF DELETE」（Issue #13）
+#                 トリガーの本体の中の「DELETE FROM」は、引き続き検知する
 #
 # 検知の限界
 #   - キーワードで見るだけで、SQL を解釈しない。文字列リテラル内の単語でも検知する（誤検知）。
@@ -87,10 +90,14 @@ for (( i = 0; i < ${#entries[@]}; i += 2 )); do
     if [[ "$line" =~ ([^[:alnum:]_]|^)([Dd][Rr][Oo][Pp]|[Rr][Ee][Nn][Aa][Mm][Ee])([^[:alnum:]_]|$) ]]; then
       hit=1
     else
-      # 「ON DELETE」を取り除いても DELETE が残る行だけを検知する。
+      # 「ON DELETE」とトリガーの宣言の「BEFORE / AFTER / INSTEAD OF DELETE」を取り除いても、
+      # DELETE が残る行だけを検知する。
       # DELETE と FROM が別の行に分かれていても、DELETE の行で検知できる。
-      without_fk="$(printf '%s' "$line" | sed -E 's/(^|[^[:alnum:]_])[Oo][Nn][[:space:]]+[Dd][Ee][Ll][Ee][Tt][Ee]([^[:alnum:]_]|$)/\1\2/g')"
-      if [[ "$without_fk" =~ ([^[:alnum:]_]|^)[Dd][Ee][Ll][Ee][Tt][Ee]([^[:alnum:]_]|$) ]]; then
+      # トリガーの宣言の ON が次の行にあっても除けるよう、宣言は ON の有無を問わない。
+      without_excluded="$(printf '%s' "$line" | sed -E \
+        -e 's/(^|[^[:alnum:]_])[Oo][Nn][[:space:]]+[Dd][Ee][Ll][Ee][Tt][Ee]([^[:alnum:]_]|$)/\1\2/g' \
+        -e 's/(^|[^[:alnum:]_])([Bb][Ee][Ff][Oo][Rr][Ee]|[Aa][Ff][Tt][Ee][Rr]|[Ii][Nn][Ss][Tt][Ee][Aa][Dd][[:space:]]+[Oo][Ff])[[:space:]]+[Dd][Ee][Ll][Ee][Tt][Ee]([^[:alnum:]_]|$)/\1\3/g')"
+      if [[ "$without_excluded" =~ ([^[:alnum:]_]|^)[Dd][Ee][Ll][Ee][Tt][Ee]([^[:alnum:]_]|$) ]]; then
         hit=1
       fi
     fi

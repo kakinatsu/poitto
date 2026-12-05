@@ -4,14 +4,14 @@
 # - ローカル開発：このファイルを wrangler.toml にコピーし、__D1_DATABASE_ID__ を自分の値に置き換える。
 # - 本番デプロイ：GitHub Actions が Secrets の D1_DATABASE_ID で置き換えて生成する（.github/workflows/deploy.yml）。
 #
-# 「仮」と書いた値は、アプリの初期構築（Hono / Vite の雛形作成）で確定させる。
+# 「仮」と書いた値は、まだ実際に動かして確かめていない（docs/deployment.md §6）。
 
 name = "poitto"
-main = "src/api/index.ts" # 仮：Worker の入口ファイル
-compatibility_date = "2026-12-04" # 仮：初期構築の日付に合わせる
+main = "src/worker.ts" # Worker の入口ファイル（docs/coding-guide.md §2.1）
+compatibility_date = "2026-12-05" # 初期構築の日付
 
 [assets]
-directory = "./dist" # 仮：Vite のビルド出力先
+directory = "./dist" # npm run build（vite build）の出力先
 
 [[d1_databases]]
 binding = "DB"

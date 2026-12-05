@@ -14,7 +14,7 @@
 
 main に push されると（PR をマージすると）、GitHub Actions が次の順に実行する。前の段が失敗したら、後の段は実行しない。
 
-1. **検査**：`biome check .`、`tsc --noEmit`、`vitest run` を実行する［architecture §5.2］。
+1. **検査**：PR と同じ検査（`.github/workflows/ci.yml`）を実行する。中身は `biome ci --error-on-warnings .`、`tsc --noEmit`、`vitest run --coverage`、`stryker run` などである［architecture §5.2、coding-guide §6］。
 2. **wrangler.toml の生成**：`wrangler.toml.example` の `__D1_DATABASE_ID__` を、Secrets の値で置き換える［architecture §4.2］。
 3. **D1 マイグレーションの適用**：`wrangler d1 migrations apply poitto --remote` を実行する。
 4. **Worker のデプロイ**：`wrangler deploy` を実行する。
@@ -132,7 +132,7 @@ Secret の名前は、アプリの初期構築で決める。
 この約束を忘れたまま PR を出すミスは、PR のチェック「Migration guard」が見つける（`.github/workflows/migration-guard.yml`）。チェックは、PR で変わった `migrations/` 内の `.sql` を調べ、次のどちらかがあれば失敗する。
 
 - 既存のマイグレーションファイルの変更・削除・改名
-- 新しいマイグレーションに含まれる `DROP`・`RENAME`・`DELETE`（外部キーの `ON DELETE` は除く）
+- 新しいマイグレーションに含まれる `DROP`・`RENAME`・`DELETE`（外部キーの `ON DELETE` と、トリガーの宣言の `BEFORE DELETE`・`AFTER DELETE`・`INSTEAD OF DELETE` は除く）
 
 失敗すると、該当する行が PR の「Files changed」に注釈として表示される。
 
@@ -148,7 +148,8 @@ Secret の名前は、アプリの初期構築で決める。
 
 このチェックはキーワードを探すだけで、SQL の意味は解釈しない。そのため、次の限界がある。
 
-- **誤検知**：文字列リテラルや `/* */` 形式のコメントの中の `drop` などにも反応する。`--` 形式のコメント、外部キーの `ON DELETE`、`dropdown_order` のような識別子の一部には反応しない。
+- **誤検知**：文字列リテラルや `/* */` 形式のコメントの中の `drop` などにも反応する。`--` 形式のコメント、外部キーの `ON DELETE`、トリガーの宣言（`AFTER DELETE ON expenses` など。Issue #13）、`dropdown_order` のような識別子の一部には反応しない。トリガーの本体の中の `DELETE FROM` には反応する。
+- **検査スクリプトのテスト**：検知する例と除外する例は、`.github/scripts/check-destructive-migrations.test.sh` に並べてあり、CI で毎回確かめる。
 - **見逃し**：`UPDATE` によるデータの書き換えや、`NOT NULL` 制約の追加は検知しない。
 - **Drizzle の列変更**：Drizzle は SQLite の列変更を「新しいテーブルを作る → データを移す → `DROP TABLE` → `RENAME`」の順で書く。これも検知する。列が消えている可能性があるので、生成された SQL を読んで判断する。
 
@@ -207,10 +208,10 @@ npx wrangler d1 time-travel restore poitto --timestamp=<Summary に出ている�
 
 | 項目 | いまの扱い | 確定させる時期 |
 | :--- | :--- | :--- |
-| ビルドのコマンドと出力先 | `npm run build`、出力先 `./dist` と仮置き | アプリの初期構築 |
-| Worker の入口ファイル | `src/api/index.ts` と仮置き | アプリの初期構築 |
+| ビルドのコマンドと出力先 | 確定：`npm run build`（`vite build`）で `./dist` に出力する。初期構築の時点では、ルートの `index.html`（準備中の表示）だけを出力する。`wrangler deploy --dry-run` で、`./dist` を静的アセットとして読めることを確かめた | ― |
+| Worker の入口ファイル | 確定：`src/worker.ts`（coding-guide §2.1） | ― |
 | マイグレーションのフォルダ構成 | `migrations` と仮置き。Drizzle がサブフォルダ形式（`migrations/<名前>/migration.sql`）で出力する場合は、`migrations_pattern` の指定が要る（[D1 Migrations](https://developers.cloudflare.com/d1/reference/migrations/)） | アプリの初期構築 |
-| Node.js のバージョン | `24` と仮置き | アプリの初期構築で `.node-version` を置いたとき |
+| Node.js のバージョン | 確定：`.node-version` の `24`。`deploy.yml` と `ci.yml` は、このファイルを読む | ― |
 | API トークンの最小権限 | テンプレート＋D1 Edit で案内している。どこまで削れるかは未確認 | 初回デプロイのあと |
 | `wrangler deploy` のログに出る情報 | Worker の URL が出ると想定している。ほかに伏せたい値が出ないかは未確認 | 初回デプロイのとき、ログを読んで確かめる |
 
