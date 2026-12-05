@@ -38,7 +38,7 @@
 
 - **入力の上限**：`NonNegativeYen` と `PositiveYen` を外部の入力から作る関数（`Yen.input`）は、1億円を超える値を拒む［要件 §6 金額の制約］。計算の途中で作る `Yen`（符号付き）には上限を課さない。
 - **合計の上限**：`BoundedYen` は、合計の上限（1兆円）以下の 0 以上の円である［要件 §6 合計の上限］。`Yen.input` の結果と、1 サイクルの合計（`Yen.addBounded`・`sumBounded` で作る。上限を超えると `AboveTotalLimit`）がこれに当たる。精算・ダッシュボードの入力は、すべてこの型にする（§1.2）。
-- **日付・時刻の範囲**：`PlainDate` は 1900-01-01（月曜日）〜9999-12-31、`PlainMonth` は 1900 年 1 月〜9999 年 12 月、`Instant` は JST でその範囲に入る時刻だけを表す。作る関数（`of`・`addDays`・前後の月など）は、範囲の外なら `OutOfRange` で失敗する。年月日の取り出しや ISO 形式の文字列が、どの値でも正しく動くようにするためである。下限を月曜日にしたので、週の始まりは範囲の外に出ない。`addDays` は整数の日数だけを受け取る。
+- **日付・時刻の範囲**：`PlainDate` は 1900-01-01（月曜日）〜9999-12-31、`PlainMonth` は 1900 年 1 月〜9999 年 12 月、`Instant` は JST でその範囲に入る時刻だけを表す。作る関数（`of`・`addDays`・前後の月など）は、範囲の外なら `OutOfRange` で失敗する。年月日の取り出しや ISO 形式の文字列が、どの値でも正しく動くようにするためである。下限を月曜日にしたので、週の始まりは範囲の外に出ない。`addDays` は整数の日数だけを受け取る。`PlainMonth` の年は検証済みの `Year`（1900〜9999 の整数）なので、スプレッドで年だけを書き換えて範囲の外の月を作ることはできない。
 - **`PlainMonth`**：年と月の組（例：2026 年 12 月）。給料月と年払いの更新月の判定に使う。
 - **`Month`**：1〜12 の整数。年払いの更新月に使う。
 - **`DayOfMonth`**：1〜31 の整数。給料日に使う。
@@ -347,12 +347,16 @@ type DashboardInput = {
   readonly today: PlainDate;
   readonly cycle: OpenCycle;
   readonly settlementTargetDate: PlainDate;
-  readonly debitRecordedTotal: BoundedYen;
-  readonly externalRecordedTotal: BoundedYen;
-  readonly topUpTotal: BoundedYen;
+  readonly debitRecordedTotal: CycleTotal;
+  readonly externalRecordedTotal: CycleTotal;
+  readonly topUpTotal: CycleTotal;
   readonly categories: readonly CategoryUsage[];        // カテゴリごとの今のサイクルの合計と個別枠
-  readonly dailyCap: DailyCapUsage | null;               // 今日と今週の対象カテゴリの合計
+  readonly dailyCap: DailyCapUsage | null;               // 今日と今週の対象カテゴリの合計（CalendarTotal）
 };
+
+// どちらも BoundedYen（1兆円以下）。集計の契約が違うので、名前を分ける
+type CycleTotal = BoundedYen;     // 今のサイクルで集計する。サイクルの合計の上限で抑える
+type CalendarTotal = BoundedYen;  // 発生日で集計する。今週はサイクルの境目をまたぐ［schema §4.2］。暦週の合計の上限で抑える
 
 type DashboardView = {
   readonly spendableRemaining: Yen;

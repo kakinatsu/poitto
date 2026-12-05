@@ -4,27 +4,40 @@ import type { CategoryId } from "../ids";
 import { type BoundedYen, type NonNegativeYen, Yen } from "../money/yen";
 import { type Pace, pace } from "./pace";
 
+/**
+ * 今のサイクルで集計した合計。サイクルの境目で 0 から数え直す。
+ * 1兆円以下であることは、サイクルの合計の上限で保証する（要件 §6 合計の上限）。
+ */
+export type CycleTotal = BoundedYen;
+
+/**
+ * 発生日（暦日）で集計した合計。今週（月〜日）はサイクルの境目をまたぎ、前のサイクルの支出も含む
+ * （schema §4.2）。サイクルの合計とは別の、暦週の合計の上限で 1兆円以下を保証する（要件 §6 合計の上限）。
+ * 上限の値が同じなので型は BoundedYen を共有し、名前で集計の契約を分ける。
+ */
+export type CalendarTotal = BoundedYen;
+
 /** 月枠を設定したカテゴリの、今のサイクルの合計 */
 export type CategoryUsage = {
   readonly categoryId: CategoryId;
   readonly budget: BoundedYen;
-  readonly spent: BoundedYen;
+  readonly spent: CycleTotal;
 };
 
-/** 1 日キャップの上限額と、対象カテゴリの今日・今週（月〜日）の合計 */
+/** 1 日キャップの上限額と、対象カテゴリの今日・今週（月〜日）の合計。どちらも暦日で集計する */
 export type DailyCapUsage = {
   readonly cap: BoundedYen;
-  readonly todaySpent: BoundedYen;
-  readonly weekSpent: BoundedYen;
+  readonly todaySpent: CalendarTotal;
+  readonly weekSpent: CalendarTotal;
 };
 
 export type DashboardInput = {
   readonly today: PlainDate;
   readonly cycle: OpenCycle;
   readonly settlementTargetDate: PlainDate;
-  readonly debitRecordedTotal: BoundedYen;
-  readonly externalRecordedTotal: BoundedYen;
-  readonly topUpTotal: BoundedYen;
+  readonly debitRecordedTotal: CycleTotal;
+  readonly externalRecordedTotal: CycleTotal;
+  readonly topUpTotal: CycleTotal;
   readonly categories: readonly CategoryUsage[];
   readonly dailyCap: DailyCapUsage | null;
 };

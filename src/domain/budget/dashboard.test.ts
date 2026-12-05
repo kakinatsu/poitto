@@ -96,6 +96,26 @@ describe("buildDashboard（要件 §5.1・§6 平時ダッシュボード）", (
   });
 });
 
+describe("buildDashboard：サイクルの境目をまたぐ週（schema §4.2）", () => {
+  it("今週の合計は前のサイクルの支出も含み、サイクルの合計とは独立に計算する", () => {
+    const L = Yen.totalLimit;
+    // 前のサイクルで同じ週に上限ちょうど（1兆円）を使い、新しいサイクルでは 1 円だけ使った
+    const v = buildDashboard(
+      input({
+        debitRecordedTotal: yen(1),
+        externalRecordedTotal: yen(0),
+        categories: [{ categoryId: lunch, budget: yen(10_000), spent: yen(1) }],
+        dailyCap: { cap: yen(1_000), todaySpent: yen(1), weekSpent: yen(L) },
+      }),
+    );
+    // サイクルの値は新しいサイクルの 1 円だけで決まる
+    expect(v.spendableRemaining).toBe(49_999);
+    expect(v.categoryRemaining).toEqual([{ categoryId: 2, remaining: 9_999, over: false }]);
+    // 今日・今週の残りは暦日の合計で決まる
+    expect(v.dailyCap).toEqual({ todayRemaining: 999, weekRemaining: 7_000 - L });
+  });
+});
+
 describe("buildDashboard：合計の上限（要件 §6）ちょうどの入力", () => {
   it("上限ちょうどの入力でも、計算は正しい値を返す", () => {
     const L = Yen.totalLimit;
