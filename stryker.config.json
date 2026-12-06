@@ -5,7 +5,7 @@
     "configFile": "vitest.config.ts",
     "related": false
   },
-  "mutate": ["src/domain/**/*.ts", "!src/domain/**/*.test.ts"],
+  "mutate": ["src/domain/**/*.ts", "src/contract/**/*.ts", "!src/**/*.test.ts"],
   "coverageAnalysis": "perTest",
   "thresholds": {
     "high": 100,

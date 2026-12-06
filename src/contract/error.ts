@@ -1,0 +1,119 @@
+import { z } from "zod";
+import { boundedAmount, nonNegativeInputAmount } from "./amount";
+import { plainDate } from "./calendar";
+import { entityId } from "./id";
+import { name } from "./text";
+
+/** 低い変動費の確認が要る行（要件 §5.3-2、domain-design §3.3） */
+export const LowVariableWarning = z.strictObject({
+  recurringCostId: entityId,
+  name,
+  amount: nonNegativeInputAmount,
+  previous: nonNegativeInputAmount,
+});
+export type LowVariableWarning = z.infer<typeof LowVariableWarning>;
+
+/** 精算を確定できない理由（domain-design §3.5 の CompletionError と、同一給料期間の確認） */
+export const CompletionError = z.discriminatedUnion("type", [
+  z.strictObject({ type: z.literal("CycleMismatch") }),
+  z.strictObject({ type: z.literal("SalaryMissing") }),
+  z.strictObject({ type: z.literal("CostLineUnconfirmed"), name }),
+  z.strictObject({ type: z.literal("CostTotalOutOfRange") }),
+  z.strictObject({ type: z.literal("DebitBalanceMissing") }),
+  z.strictObject({ type: z.literal("DebitBalanceStale") }),
+  z.strictObject({ type: z.literal("ExternalMissing") }),
+  z.strictObject({ type: z.literal("ExternalTotalChanged"), latest: boundedAmount }),
+  z.strictObject({
+    type: z.literal("LowVariableNotAcknowledged"),
+    warnings: z.array(LowVariableWarning).min(1),
+  }),
+  z.strictObject({ type: z.literal("SamePayPeriodNotAcknowledged") }),
+]);
+export type CompletionError = z.infer<typeof CompletionError>;
+
+/** 合計の上限（1兆円）を超えた合計の種類（要件 §6 合計の上限、domain-design §8） */
+export const TotalLimitScope = z.enum([
+  /** 1 サイクルの日次支出の合計 */
+  "cycle_expenses",
+  /** 1 暦週（月〜日、発生日で数える）の日次支出の合計 */
+  "week_expenses",
+  /** 1 サイクルの途中補充の合計 */
+  "cycle_top_ups",
+  /** 予算マスタの、下書きで確定済みになる額の合計 */
+  "master",
+  /** 精算ステップ 2 の行の合計 */
+  "step2",
+]);
+export type TotalLimitScope = z.infer<typeof TotalLimitScope>;
+
+/** 見つからなかった対象 */
+export const NotFoundResource = z.enum([
+  "expense",
+  "top_up",
+  "category",
+  "recurring_cost",
+  "settlement_draft",
+  "settlement",
+  "transfer",
+  "push_subscription",
+]);
+export type NotFoundResource = z.infer<typeof NotFoundResource>;
+
+/**
+ * 失敗の応答の中身（domain-design §8）。状態コードとの対応は api で決める。
+ * マスタの編集に固有の失敗（名前の重複など）は、そのユースケースを作るときに足す
+ */
+export const ApiError = z.discriminatedUnion("type", [
+  /** 400：入力の形が不正（Zod の検証に失敗） */
+  z.strictObject({
+    type: z.literal("InvalidRequest"),
+    issues: z.array(
+      z.strictObject({
+        path: z.array(z.union([z.string(), z.number()])),
+        message: z.string(),
+      }),
+    ),
+  }),
+  /** 401：ショートカットのトークン、または Access の JWT が無い・誤り */
+  z.strictObject({ type: z.literal("Unauthorized") }),
+  /** 404 */
+  z.strictObject({ type: z.literal("NotFound"), resource: NotFoundResource }),
+  /** 422：発生日が今のサイクルの開始日〜今日の外（要件 §5.2） */
+  z.strictObject({
+    type: z.literal("OccurredOnOutOfRange"),
+    earliest: plainDate,
+    latest: plainDate,
+  }),
+  /** 409：初回セットアップがまだ（要件 §5.9） */
+  z.strictObject({ type: z.literal("NotSetUp") }),
+  /** 409 */
+  z.strictObject({ type: z.literal("AlreadySetUp") }),
+  /** 422：ショートカットでカテゴリを省略したが、既定カテゴリが無い（schema §8 Q3） */
+  z.strictObject({ type: z.literal("DefaultCategoryNotSet") }),
+  /** 422 */
+  z.strictObject({ type: z.literal("CategoryArchived") }),
+  /** 422：合計の上限を超える入力。その入力を受け付けない（要件 §6 合計の上限） */
+  z.strictObject({ type: z.literal("AboveTotalLimit"), scope: TotalLimitScope }),
+  /** 409：精算ステップ 4 で確認した合計と、今の外部払いの合計が違う（schema §5.1） */
+  z.strictObject({ type: z.literal("ExternalTotalChanged"), latest: boundedAmount }),
+  /** 精算を確定できない。理由はすべて返す（domain-design §9）。状態コードは理由の種類で決める */
+  z.strictObject({
+    type: z.literal("SettlementNotReady"),
+    errors: z.array(CompletionError).min(1),
+  }),
+  /** 409：取り消せるのは直近の精算だけ（要件 §5.3-6） */
+  z.strictObject({ type: z.literal("NotLatest") }),
+  /** 409：次のサイクルに支出か途中補充がある（要件 §5.3-6） */
+  z.strictObject({ type: z.literal("NextCycleNotEmpty") }),
+  /** 409：確定のバッチの途中で、別の書き込みが割り込んだ（domain-design §6.1） */
+  z.strictObject({ type: z.literal("CompleteConflict") }),
+  /** 409：取り消しのバッチの途中で、別の書き込みが割り込んだ */
+  z.strictObject({ type: z.literal("UndoConflict") }),
+  /** 500 */
+  z.strictObject({ type: z.literal("InternalError") }),
+]);
+export type ApiError = z.infer<typeof ApiError>;
+
+/** 失敗したときの応答の本文 */
+export const ErrorResponse = z.strictObject({ error: ApiError });
+export type ErrorResponse = z.infer<typeof ErrorResponse>;
