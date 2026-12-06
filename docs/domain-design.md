@@ -105,7 +105,7 @@ function checkOccurredOn(date: PlainDate, cycleStart: PlainDate, today: PlainDat
 type OccurredOnError = { readonly type: "OccurredOnOutOfRange"; readonly earliest: PlainDate; readonly latest: PlainDate };
 ```
 
-ショートカットからの登録で、カテゴリと支払方法を省略したときの補完は、ドメインの関数で行う。発生日は常に登録した日にする。
+ショートカットからの登録で、カテゴリと支払方法を省略したときの補完は、ドメインの関数で行う。発生日は常に登録した日にする。カテゴリは、ID ではなくカテゴリ名で指定する［要件 §5.2］。ショートカットの設定で読みやすく、ID を調べずに済むためである。名前は前後の空白を除いて、完全に一致するものだけを探す（`categories.name` は UNIQUE［schema §3.2］）。
 
 ```ts
 // 要件 §5.2、schema §8 Q3
@@ -117,7 +117,7 @@ function resolveShortcutExpense(
 
 type ShortcutError =
   | { readonly type: "DefaultCategoryNotSet" }      // 既定カテゴリが未設定で、カテゴリも省略された
-  | { readonly type: "CategoryNotFound" }
+  | { readonly type: "CategoryNotFound" }           // その名前のカテゴリが無い
   | { readonly type: "CategoryArchived" };
 ```
 
@@ -135,13 +135,17 @@ type RecurringCost =
 type CostGroup = "living" | "subscription" | "debt_minimum" | "other";
 ```
 
-精算の下書きの行は、「確定」と「未確定」を別の型にする。未確定にできるのは `variable` だけである［schema §5.2］。
+精算の下書きの行は、「確定」と「未確定」を別の型にする。未確定にできるのは、`variable` と、初回の精算にだけ出る「使い始める前の利用分」（`pre_start`）である［要件 §5.9、schema §5.2］。
 
 ```ts
 type CostLine =
-  | { readonly state: "confirmed";   readonly source: RecurringCostRef | "adhoc"; readonly name: NonEmptyText; readonly amount: BoundedYen }
-  | { readonly state: "unconfirmed"; readonly source: RecurringCostRef & { readonly kind: "variable" }; readonly name: NonEmptyText };
+  | { readonly state: "confirmed";   readonly source: RecurringCostRef | "adhoc" | "pre_start"; readonly name: NonEmptyText; readonly amount: BoundedYen; readonly edited: boolean }
+  | { readonly state: "unconfirmed"; readonly source: (RecurringCostRef & { readonly kind: "variable" }) | "pre_start"; readonly name: NonEmptyText };
 ```
+
+- `edited` は、利用者が手で金額を上書き・入力したかを表す。下書きの再開時に、マスタの変更を反映するかの判定に使う（後述の `refreshCostLines`）。
+- `pre_start` の行は、初回の精算の下書きにだけ、未確定で 1 行作る。答えるまで `CostLineUnconfirmed` で確定できないので、聞き忘れが起きない。計算では臨時固定費と同じく、定期支出の合計に入る。
+- PR #24 の実装には、`edited` と `pre_start` がまだ無い。精算の下書きを作る段階 4 で足す。
 
 完了した精算の行は、すべて確定している。履歴では `Extract<CostLine, { state: "confirmed" }>` を `ConfirmedCostLine` と名付けて使う。
 
@@ -154,6 +158,15 @@ function initialCostLine(cost: RecurringCost): CostLine;
 // annual_reserve → confirmed（ceil(年額 ÷ 12)）
 // variable → unconfirmed
 // occasional → confirmed（0 円）
+
+// 要件 §5.9：初回の精算（完了した精算がまだ無い）なら、末尾に pre_start の未確定の行を足す
+function initialCostLines(costs: readonly RecurringCost[], isFirstSettlement: boolean): readonly CostLine[];
+
+// 要件 §5.3：下書きの再開時に、マスタの定期支出の変更を反映する
+// - edited でない、マスタ由来の行：マスタの今の値で作り直す（アーカイブした定期支出の行は除く）
+// - マスタにあって下書きに無い定期支出：initialCostLine で足す
+// - edited の行・adhoc・pre_start：そのまま残す
+function refreshCostLines(lines: readonly CostLine[], costs: readonly RecurringCost[]): readonly CostLine[];
 ```
 
 確認ダイアログとヒントも、ドメインの関数で判定する。画面と API は、この結果を表示し、確認を受け取るだけにする。
@@ -423,6 +436,8 @@ type Pace =
 | :--- | :--- | :--- |
 | `annualReserveInstallment(annual: PositiveBoundedYen): PositiveBoundedYen` | 要件 §6 端数処理（`ceil(年額 ÷ 12)`） | `annual ≦ m × 12 < annual + 12` |
 | `initialCostLine(cost): CostLine` | 要件 §5.3-2、schema §5.2 | `variable` だけが `unconfirmed` になる |
+| `initialCostLines(costs, isFirst)` | 要件 §5.9 | `pre_start` の行は、初回のときだけ、ちょうど 1 行ある |
+| `refreshCostLines(lines, costs)` | 要件 §5.3 | `edited` の行・`adhoc`・`pre_start` は変わらない。結果をもう一度同じマスタで反映しても変わらない |
 | `lowVariableWarnings(...)` | 要件 §5.3-2 | 前回実績が無ければ空。`amount × 2 < previous` または `amount = 0` のときだけ警告がある |
 | `occasionalHints(...)`・`renewalReminders(...)` | 要件 §5.3-2 | ― （例のテストで確かめる） |
 
@@ -566,7 +581,10 @@ D1 は、Workers から BEGIN〜COMMIT で読みながら書くトランザク�
 
 | 項目 | 決定 | 理由 |
 | :--- | :--- | :--- |
-| 初回セットアップ | まっさらな状態から始める。`POST /api/setup` で設定の行と最初のサイクルを作り、済むまでほかの API は `NotSetUp` を返す。始める前の利用分は、初回の精算の臨時固定費で吸収する | 設定の行と開いたサイクルが無いと、どの機能も動かないため |
+| 初回セットアップ | まっさらな状態から始める。`POST /api/setup` で設定の行と最初のサイクルを作り、済むまでほかの API は `NotSetUp` を返す。聞くのは給料日・給料の目安・変動費の月枠・デビット口座の今の残高の 4 つ。最初のサイクルの変動費枠は、今の残高にする | 設定の行と開いたサイクルが無いと、どの機能も動かないため。月の途中から始めても、「実質あと使える額」が口座の実額と合うようにするため |
+| 使い始める前の利用分 | 初回の精算のステップ 2 に、未確定の `pre_start` の行を 1 行置く。答える（0 円を含む）まで確定できない | 案内だけだと入れ忘れうる。忘れると、引き落としの分まで貯金へ回してしまうため |
+| 下書き中のマスタの変更 | 再開時に反映する。手で変えた行は残す（`refreshCostLines`） | マスタを直したのに下書きが古いまま、という食い違いを利用者が気にしなくて済むようにするため |
+| ショートカットのカテゴリ | カテゴリ名で指定する | ショートカットの設定で ID を調べずに済むため |
 | 発生日の範囲 | 今のサイクルの開始日〜今日。ショートカットは常に登録した日 | 閉じたサイクルの期間や未来の日付に記録すると、明細と 1日キャップの集計がずれるため |
 | 同じ給料期間での 2 回目の精算 | 拒まず、確認を求める（`SamePayPeriodNotAcknowledged`） | 二重の差し引きを防ぎつつ、土日祝で給料が前倒しで入った月に、給料日より前に精算できなくなるのを避けるため |
 | 「確かめてから書く」照合 | ユースケースで確かめたうえで、DB のトリガーでも確かめる。合計の上限だけは割り込みを許容する | D1 は読みながら書くトランザクションを使えないため |

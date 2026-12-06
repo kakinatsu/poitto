@@ -1,7 +1,7 @@
 # ぽいっとすいーぷ（poitto） DBスキーマ・ドメインモデル定義
 
 作成：2026-12-04（草案。決定事項は本書 §8 を参照）
-改訂：2026-12-06（外部払い実績の上限を 1兆円に、合計の上限の扱い、初回セットアップ、閉じたサイクルと精算の完了をトリガーで守ることを反映）
+改訂：2026-12-06（外部払い実績の上限を 1兆円に、合計の上限の扱い、初回セットアップと初回の精算、下書きの再開時のマスタの反映、閉じたサイクルと精算の完了をトリガーで守ることを反映）
 
 本ドキュメントは、Cloudflare D1（SQLite）上のテーブル定義と、それぞれが要件のどこに対応するかを定める。業務要件と計算式の正本は [要件定義書](requirements.md)、技術構成と型規約の正本は [アーキテクチャ・開発ガイドライン](architecture.md) であり、ここでは転記せず節番号で参照する。前提とする要件は、2026-12-06 時点の要件定義書である。
 
@@ -109,7 +109,7 @@ erDiagram
 - `fixed`：名称が非 NULL かつ空文字でない（`length(trim(sweep_repay_label)) > 0`）、固定額が非 NULL、比率は NULL
 - `ratio`：名称が非 NULL かつ空文字でない、比率が非 NULL、固定額は NULL
 
-この表の行は、初回セットアップ［要件 §5.9］で、最初のサイクルと同じバッチで 1 回だけ作る。マイグレーションでは行を作らない。行が無い間は、セットアップ前とみなす。
+この表の行は、初回セットアップ［要件 §5.9］で、最初のサイクルと同じバッチで 1 回だけ作る。マイグレーションでは行を作らない。行が無い間は、セットアップ前とみなす。セットアップで聞かない列は、要件 §5.9 の既定値（`reminder_offset_days = 3`、`external_payment_label = 'Suica'`、`sweep_rule = 'savings_only'`、`push_enabled = 0`）で作る。
 
 変動費枠を変えても、今のサイクルには影響しない。今のサイクルの枠は `cycles.variable_budget` に写してあるためである（本書 §4.1）。
 
@@ -178,7 +178,7 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 
 - 開いているサイクル（`closed_at IS NULL`）は常に 1 件だけとする。SQLite の部分ユニークインデックスで強制する予定だが、Drizzle での書き方は実装時に確認する。
 - 精算が完了すると、そのサイクルを閉じ、次のサイクルを作る。次のサイクルの `debit_opening_balance` と `variable_budget` は、どちらも精算時の「次のサイクルの変動費枠」（要件の「来月の変動費枠」）になる。補充（または回収）で、デビット残高をちょうど枠に合わせるためである［要件 §6 デビット口座への来月補充額］。
-- 初回のサイクルだけは、初回セットアップで、利用者が入力した開始残高で作る。未指定なら変動費枠と同額とする［要件 §5.4・§5.9］。
+- 初回のサイクルだけは、初回セットアップで、利用者が入力した開始残高で作り、`variable_budget` もその額にする。月の途中から始めても、「実質あと使える額」が口座の実額と合うようにするためである。開始残高の初期値は変動費枠と同額とする［要件 §5.4・§5.9］。
 
 ### 4.2 `expenses`（支出）
 
@@ -294,21 +294,22 @@ D1 は、Workers から BEGIN〜COMMIT で読みながら書くトランザク�
 | :--- | :--- | :--- | :--- |
 | `id` | INTEGER | PK | |
 | `settlement_id` | INTEGER | FK, NOT NULL | |
-| `source` | TEXT | `IN ('recurring_cost','adhoc')` | 行の出どころ。`adhoc` は臨時固定費［要件 §4 用語］ |
-| `recurring_cost_id` | INTEGER | NULL 可, FK | `recurring_cost` のとき必須、`adhoc` のとき NULL |
+| `source` | TEXT | `IN ('recurring_cost','adhoc','pre_start')` | 行の出どころ。`adhoc` は臨時固定費［要件 §4 用語］、`pre_start` は初回の精算にだけ出る「使い始める前の利用分」［要件 §5.9］ |
+| `recurring_cost_id` | INTEGER | NULL 可, FK | `recurring_cost` のとき必須、`adhoc`・`pre_start` のとき NULL |
 | `rule_kind` | TEXT | NULL 可, `IN ('fixed','annual_reserve','variable','occasional')` | 発生パターンの写し |
 | `cost_group` | TEXT | NULL 可, `IN ('living','subscription','debt_minimum','other')` | 区分の写し |
 | `name` | TEXT | NOT NULL | 名称の写し |
 | `amount` | INTEGER | NULL 可, `>= 0` | このサイクルの実績額。未確定の `variable` は NULL |
 | `confirmed` | INTEGER | `IN (0,1)` | 確定済みか［要件 §5.3-2］ |
+| `edited` | INTEGER | `IN (0,1)`, 既定 0 | 利用者が手で金額を上書き・入力したか。再開時にマスタの変更を反映するかの判定に使う［要件 §5.3］ |
 | `sort_order` | INTEGER | NOT NULL | |
 
 表全体の `CHECK` で、次の 2 点を強制する。
 
-- `source = 'recurring_cost'` なら `recurring_cost_id`・`rule_kind`・`cost_group` が非 NULL、`adhoc` ならすべて NULL
+- `source = 'recurring_cost'` なら `recurring_cost_id`・`rule_kind`・`cost_group` が非 NULL、`adhoc`・`pre_start` ならすべて NULL
 - `confirmed = 1` なら `amount` が非 NULL
 
-あわせて `UNIQUE (settlement_id, recurring_cost_id)` を張り、同じ精算に同じ定期支出の行が 2 つできるのを防ぐ。SQLite の `UNIQUE` は NULL どうしを重複とみなさないので、`recurring_cost_id` が NULL の臨時固定費は何行でも作れる。
+あわせて `UNIQUE (settlement_id, recurring_cost_id)` を張り、同じ精算に同じ定期支出の行が 2 つできるのを防ぐ。SQLite の `UNIQUE` は NULL どうしを重複とみなさないので、`recurring_cost_id` が NULL の臨時固定費は何行でも作れる。`pre_start` の行は、部分ユニークインデックス（`settlement_id` に対し `WHERE source = 'pre_start'`）で、1 つの精算に 1 行までにする。
 
 下書きを作るときの各行の初期状態は、次のとおりとする［要件 §5.3-2］。
 
@@ -317,6 +318,9 @@ D1 は、Workers から BEGIN〜COMMIT で読みながら書くトランザク�
 - `variable`：`amount = NULL`、`confirmed = 0`。入力して確定すると `confirmed = 1` になる
 - `occasional`：`amount = 0` で `confirmed = 1`（既定は「今月なし」）［仮定 A5］
 - `adhoc`：追加時に金額を必須とし、`confirmed = 1` で作る
+- `pre_start`：初回の精算（完了した精算がまだ無い）の下書きにだけ、`amount = NULL`、`confirmed = 0` で 1 行作る。答える（0円を含む）と `confirmed = 1` になる［要件 §5.9］
+
+下書きを再開したときは、予算マスタの定期支出の変更を行に反映する［要件 §5.3］。`edited = 0` の `recurring_cost` の行はマスタの今の値で作り直し、アーカイブした定期支出の行は消し、下書きに無い定期支出の行を足す。`edited = 1` の行、`adhoc`、`pre_start` はそのまま残す。
 
 次の 2 つは、直前の完了済み精算の行を `recurring_cost_id` で引いて求める。専用の列は持たない［要件 §5.3-2］。
 
