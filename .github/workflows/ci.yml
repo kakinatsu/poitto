@@ -1,0 +1,62 @@
+# PR の検査（docs/architecture.md §5.2、docs/coding-guide.md §6）
+#
+# 次をすべて実行し、1 つでも失敗したらチェックを失敗させる。
+#   1. biome ci --error-on-warnings .
+#   2. tsc --noEmit
+#   3. vitest run --coverage（カバレッジの下限は vitest.config.ts で強制する）
+#   4. stryker run（src/domain/ の変異スコア 100%）
+# 加えて、検査のしくみそのものが効いているかを確かめる。
+#   - Biome の設定が、coding-guide §6.1 の禁止を本当に検出するか
+#   - domain・usecase に抑制コメントがないか
+#   - Migration guard の検査スクリプトが、期待どおりに検知・除外するか
+#
+# 必須チェックにする前提で、次のように組んでいる（Migration guard と同じ理由。docs/deployment.md §3.1）。
+# - on.pull_request.paths では絞らない。
+# - 1 つのジョブにまとめる。
+#
+# deploy.yml の verify ジョブも、このワークフローを呼び出して同じ検査を行う（workflow_call）。
+
+name: CI
+
+on:
+  pull_request:
+  workflow_call:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    name: 検査（biome / tsc / vitest / stryker）
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version-file: .node-version
+          cache: npm
+
+      - run: npm ci
+
+      - name: フォーマット・静的解析
+        run: npx biome ci --error-on-warnings .
+
+      - name: 型チェック
+        run: npx tsc --noEmit
+
+      - name: テストとカバレッジ
+        run: npx vitest run --coverage
+
+      - name: ミューテーションテスト
+        run: npx stryker run
+
+      - name: lint の規則が効いているか
+        run: node .github/scripts/check-lint-rules.mjs
+
+      - name: 抑制コメントの検査
+        run: bash .github/scripts/check-suppressions.sh
+
+      - name: Migration guard の検査スクリプトのテスト
+        run: bash .github/scripts/check-destructive-migrations.test.sh

@@ -1,0 +1,14 @@
+// src/runtime/ の外に適用する（coding-guide §4.5）。現在時刻と乱数は引数か Clock で受け取る
+language js
+
+or {
+  `Date.now($...)` as $x where {
+    register_diagnostic(span=$x, message="現在時刻は runtime の Clock から受け取る（coding-guide §4.5）")
+  },
+  `new Date()` as $x where {
+    register_diagnostic(span=$x, message="現在時刻は runtime の Clock から受け取る（coding-guide §4.5）")
+  },
+  `Math.random($...)` as $x where {
+    register_diagnostic(span=$x, message="乱数は引数で受け取る（coding-guide §4.5）")
+  }
+}

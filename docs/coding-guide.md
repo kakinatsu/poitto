@@ -217,6 +217,7 @@ Rust の Result の便利さを 4 つに分けて、候補を比べた。
 - `.unwrap()` は失敗時に例外を投げるので、`domain` と `usecase` では禁止する（本書 §6）。テストでは使ってよい。
 - better-result の `TaggedError` は `class ... extends` で書くので使わない。失敗の種類は判別共用体で書く（本書 §4.4）。
 - `#[must_use]` に相当する検査はない。Result を受け取って捨てるミスは、レビューで見る（本書 §6.3）。
+- テストでは、`expect(r).toEqual(Result.ok(x))` のように Result をそのまま比べてよい。better-result の `Ok`・`Err` は `yield*` のために反復可能で、Vitest の `toEqual` は反復可能な値を中身の列として比べてしまう。そこで `vitest.setup.ts` で、成功か失敗かと中身だけで比べるよう Vitest に教えている（初期構築で確認）。
 
 #### Drizzle：安定版 0.45
 - 事実：1.0 は 2026-11-20 の RC 6 が最新で、その RC 6 でもマイグレーションに破壊的な変更が入っている。
@@ -227,6 +228,7 @@ Rust の Result の便利さを 4 つに分けて、候補を比べた。
 - 事実：7.0.2 が npm の `latest` であり、2026-07-08 に公開された。
 - 手元で、本書 §4.8 の設定（`erasableSyntaxOnly` を含む）で、Hono・Zod・better-result を使うコードを型検査できることを確認した。
 - TS の内部 API に依存するツールが、7.0 に対応していない可能性があります。初期構築で問題が出たら 6.0 系に戻し、その理由を本書に記録する。
+- 初期構築（2026-12-05）で、Stryker 10.1.1 が TS の API（`ts.parseConfigFileTextToJson`）を呼んで失敗した。Stryker が作業用のコピーで `tsconfig.json` の相対パスを書き換えるための処理で、TS 7 にはこの API がない。このリポジトリの `tsconfig.json` には書き換える相対パス（`extends`・`references`）がないので、`stryker.config.json` の `ignorePatterns` で `tsconfig.json` をコピーから外して回避した。Vitest（Vite）は `tsconfig.json` がなくても TS を変換できる。
 
 ## 4. コーディング規約
 
@@ -272,6 +274,7 @@ const signed: Yen = salary;       // OK：0 以上の円は、符号付きの円
 ```
 
 - 円の演算は、`Yen` の関数だけで行う。`+`・`-`・`*`・`/` の結果は `number` になり、`Yen` に入れると型エラーになる。
+- 足し算・引き算・合計（`Yen.add`・`sub`・`sum` など）は、結果が安全な整数の範囲を超えると `Result` の失敗（`OutOfSafeRange`）を返す。入力 1 件ごとの上限（1億円）は、何件も足した結果が範囲に収まる保証にならないためである。
 - Branded Type の値を作る関数の中だけは、`number` を `Yen` とみなす型アサーション（`as`）を使ってよい。例外は `domain/money/`・`domain/calendar/`・`domain/ids.ts`・`domain/non-empty-text.ts` に限り、lint で強制する（本書 §6）。`as` の前の検査が正しいかは型検査では分からないので、性質ベースのテストとミューテーションテストで確かめる。
 
 ### 4.2 不変のデータと、新しい値を返すメソッド
@@ -581,9 +584,11 @@ architecture §5.2 の 3 つに 4 を足し、1 と 3 を厳しくしたもの�
 | 円どうしを `+` で足さない、`readonly` 配列を変更しない | TS の型検査 | 手元で確認済み |
 | パラメータープロパティ・`enum`・`namespace` を使わない | `tsconfig.json` の `erasableSyntaxOnly` | 手元で確認済み |
 | テストが計算の誤りを見逃さない | Stryker の `thresholds.break: 100` | 手元で確認済み（生き残りがあると終了コード 1） |
-| 抑制コメントを `domain`・`usecase` で使わない。Stryker の除外には理由を書く | CI のスクリプトで `git grep` し、等価な変異の除外以外があれば失敗させる。除外の行が `: <理由>` で終わっていなければ失敗させる | 未作成（段階 1 で作る） |
+| 抑制コメントを `domain`・`usecase` で使わない。Stryker の除外には理由を書く | CI のスクリプト（`.github/scripts/check-suppressions.sh`）で `git grep` し、等価な変異の除外以外があれば失敗させる。除外の行が `: <理由>` で終わっていなければ失敗させる | 作成済み（2026-12-05） |
 
 nursery は、Biome の試験段階のルールである。Biome を更新すると、挙動や名前が変わる可能性があります。そのため Biome の版を固定し、更新するときは本書 §6.1 の確認をやり直す。
+
+この確認は、`.github/scripts/check-lint-rules.mjs` で自動化し、CI で毎回動かす。上の表の規約ごとに、違反するコードと違反しないコードを一時フォルダの決まったパス（例：`src/domain/` の下）に置いて `biome lint` を当て、期待どおりの診断が出るかを確かめる。規約を足したり Biome を更新したりしたときは、このスクリプトの例も足す。
 
 ### 6.2 設定のイメージ
 

@@ -1,7 +1,7 @@
 # 本番デプロイ（Cloudflare Workers + D1）
 #
 # main への push（= PR のマージ）で、次の順に実行する。
-#   1. verify : 静的解析・型チェック・単体テスト（architecture.md §5.2 と同じ検査）
+#   1. verify : PR と同じ検査（.github/workflows/ci.yml。architecture.md §5.2）
 #   2. deploy : D1 マイグレーションの適用 → Worker のデプロイ
 #
 # 手作業の準備と、失敗時の戻し方は docs/deployment.md を参照する。
@@ -40,31 +40,12 @@ env:
 
 jobs:
   verify:
-    name: 検査（biome / tsc / vitest）
+    name: 検査
     # 手動実行では UI から main 以外のブランチも選べる。
     # Environment 側のブランチ制限に加えて、ここでも main に限る（設定漏れへの保険）。
     if: vars.DEPLOY_ENABLED == 'true' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
-    timeout-minutes: 15
-    steps:
-      - uses: actions/checkout@v7
-
-      - uses: actions/setup-node@v7
-        with:
-          # 仮の値。アプリの初期構築で .node-version を置いたら node-version-file に切り替える。
-          node-version: 24
-          cache: npm
-
-      - run: npm ci
-
-      - name: フォーマット・静的解析
-        run: npx biome check .
-
-      - name: 型チェック
-        run: npx tsc --noEmit
-
-      - name: 単体テスト
-        run: npx vitest run
+    # PR と同じ検査を、同じ定義で行う（.github/workflows/ci.yml）。
+    uses: ./.github/workflows/ci.yml
 
   deploy:
     name: マイグレーション適用とデプロイ
@@ -79,7 +60,7 @@ jobs:
 
       - uses: actions/setup-node@v7
         with:
-          node-version: 24
+          node-version-file: .node-version
           cache: npm
 
       # Cloudflare の資格情報は、このステップには渡さない。

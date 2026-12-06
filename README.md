@@ -22,4 +22,14 @@
 
 ## 現在の開発状況
 
-要件定義・データモデリングの整備フェーズです（アプリケーションコードおよび CI 基盤の構築はこれから着手します）。
+[コード構成・コーディング規約](docs/coding-guide.md) §7 の段階 1（初期構築とドメイン計算）に着手しています。
+
+検査は次のコマンドで手元でも実行できます（Node.js 24）。
+
+```sh
+npm ci
+npm run lint       # biome ci --error-on-warnings .
+npm run typecheck  # tsc --noEmit
+npm test           # vitest run --coverage
+npm run mutation   # stryker run
+```

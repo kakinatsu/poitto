@@ -1,0 +1,6 @@
+// src/ 全体に適用する（coding-guide §4.4）
+language js
+
+JsDefaultClause() as $x where {
+  register_diagnostic(span=$x, message="switch に default を書かず、すべての case を書く（coding-guide §4.4）")
+}
