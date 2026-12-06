@@ -154,7 +154,7 @@ flowchart LR
 | :--- | :--- |
 | `domain`・`usecase` | `better-result` だけ |
 | `contract` | `zod` だけ |
-| `domain`・`contract` のテスト（`*.test.ts`） | その層の分に加えて、`vitest` と `fast-check` |
+| `domain`・`contract`・`web/format` のテスト（`*.test.ts`） | その層の分に加えて、`vitest` と `fast-check` |
 | `db` | `drizzle-orm`・`zod`・`better-result` |
 | `runtime` | `better-result`（Web Push の実装に着手するときに見直す） |
 | `api` | `hono`・`@hono/zod-validator`・`zod`・`better-result` |
@@ -181,7 +181,7 @@ flowchart LR
 ```text
 src/web/
 ├── main.tsx         # 入口。theme.css を読み込み、app を描画するだけ
-├── app.tsx          # 画面の切り替え（ルーター）。screens を並べるだけ
+├── app.tsx          # 画面の切り替え（ルーター）と、データ取得のライブラリの Provider。screens を並べるだけ
 ├── theme.css        # 【デザインの値】色・余白・角丸・文字の大きさ。生の値を書いてよい唯一の場所
 ├── state/           # 【データと状態】API の呼び出し、ウィザードの進み具合、入力中の値。JSX を書かない
 │   ├── api-client.ts  # hono/client のクライアントを作る唯一のファイル
@@ -211,16 +211,30 @@ src/web/
 | `format` | ✕ | ○ | ✕ | ✕ | ✕ | ✕ | なし |
 | `ui` | ✕ | ○ | ○ | ✕ | ✕ | ✕ | `react` |
 | `screens` | ○ | ✕ | ○ | ○ | ✕ | ✕ | `react` |
-| `main.tsx`・`app.tsx` | ✕ | ✕ | ✕ | ○ | ✕ | ✕ | `react`・`react-dom`・ルーターのライブラリ |
+| `app.tsx` | `state/` の中の、Provider に渡すクライアントを作るファイルだけ | ✕ | ✕ | ○ | ✕ | ✕ | `react`・ルーターのライブラリ・データ取得のライブラリ（Provider だけ） |
+| `main.tsx` | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | `react`・`react-dom/client`。ほかに `./app` と `./theme.css` だけを import する |
 
 - `ui` が `contract` の型を import しないのは、部品を API の形から切り離すためである。API の応答の形が変わっても、直すのは `screens` の詰め替えだけで済む。反対に、部品の見た目を作り直しても、API の呼び出しには触らない。
 - `ui` は props だけで描けるので、偽のデータを渡して見た目を確かめる道具（Storybook など）を後から足せると思います。足すかどうかは段階 5 で決める。
-- ルーターとデータ取得のライブラリは、段階 5 で決める（本書 §3.1）。決めたライブラリは、上の表の行に入れる。データ取得のライブラリを使うのは `state` だけ、ルーターを使うのは `app.tsx` だけとする。
+- ルーターとデータ取得のライブラリは、段階 5 で決める（本書 §3.1）。決めたライブラリは、上の表の行に入れる。
+- ルーターを使うのは `app.tsx` だけとする。データ取得のライブラリを使うのは `state` だけとする。ただし、ライブラリが画面の根元に Provider を置く必要がある場合（例：TanStack Query の `QueryClientProvider`）、その Provider だけは `app.tsx` に置く。Provider に渡すクライアントは `state/` の 1 ファイルで作り、`app.tsx` はそれを import して渡すだけにする。`state` には JSX を書かないので、Provider を `state` に置くことはできない。
+- `Date` を使ってよいのは、`web` の中では `format/date.ts` だけとする（本書 §4.5）。
+- フォルダごとの lint の設定は、`src/web/**` 全体の設定を置き換える（本書 §6.1）。そのため、段階 5 でフォルダごとの設定を書くときは、本書 §2.3 の層の禁止（`domain`・`usecase`・`db`・`runtime`・`api`（`app-type.ts` を除く）・`worker`）を、各フォルダの設定に漏れなく書き直す。`format` のテスト（`*.test.ts`）にも、テスト用の設定を別に置く。
 
 #### デザインの値
 
 - 色・余白・角丸・文字の大きさは、`theme.css` の `@theme` に、意味の名前で書く（例：`--color-primary`・`--color-danger`・`--color-surface`）。部品は `bg-primary` のように、その名前のクラスだけを使う。
-- `theme.css` の先頭で `--color-*: initial;` と書き、Tailwind の既定の色（`bg-red-500`・`text-white` など）を消す。手元の Tailwind 4.3.5 で、こう書くと既定の色のクラスが CSS に出力されないことを確認した。
+- `theme.css` では、`@import "tailwindcss";` の後に置く `@theme { ... }` の中の先頭に `--color-*: initial;` を書き、Tailwind の既定の色（`bg-red-500`・`text-white` など）を消す。`@theme` の外に書いても効かない。手元の Tailwind 4.3.5 で、次のように書くと既定の色のクラスが CSS に出力されないことを確認した。
+
+  ```css
+  @import "tailwindcss";
+
+  @theme {
+    --color-*: initial;
+    --color-primary: oklch(0.55 0.15 250);
+    --color-danger: oklch(0.55 0.2 25);
+  }
+  ```
 - 部品に、生の値を書かない。生の値とは、色の値（`#ff0000`・`rgb(...)`・`oklch(...)`）、Tailwind の任意の値（`text-[13px]`・`bg-[#123]`・`[mask-type:luminance]`）、既定の色の名前（`bg-red-500`・`text-white`）である。
 - `style` 属性を書かない。見た目はクラスだけで指定する。
 - CSS のファイルは `theme.css` の 1 つだけにする。
@@ -231,8 +245,8 @@ src/web/
 
 金額と日付を文字列にする処理は、`format/` に 1 か所だけ置く。
 
-- `format/yen.ts`：円の整数を表示の文字列にする。形式は `12,345円`、負の数は `-12,345円` とする（`Intl.NumberFormat("ja-JP")` の出力に「円」を付ける）。実質あと使える額や総スイープ額は負になりうるので［要件 §5.1・§5.3］、負の数の形式も決めておく。
-- `format/date.ts`：暦日を表示の文字列にする（例：`12月25日(金)`）。
+- `format/yen.ts`：円の整数を表示の文字列にする。形式は `12,345円`、負の数は `-12,345円` とする（`Intl.NumberFormat("ja-JP")` の出力に「円」を付ける）。実質あと使える額や総スイープ額は負になりうるので［要件 §5.1・§5.3］、負の数の形式も決めておく。`-0` は `0円` と表示する（`Intl.NumberFormat` は `-0` を `-0` と出力するため、関数の中で `0` に直し、テストでも確かめる）。
+- `format/date.ts`：暦日を表示の文字列にする（例：`12月25日(金)`）。曜日は、`Date.UTC` で作った値の `getUTCDay()` で求める。現在時刻は読まない（本書 §4.5）。
 - 入力の文字列を円の整数に読む関数も、`format/yen.ts` に置く（例：`"12,345"` → `12345`）。読めない文字列は数にせず、読めなかったことを返す。
 
 この置き場所にした理由は、次の 2 つである。
@@ -476,7 +490,7 @@ function daysUntilTarget(today: PlainDate, target: PlainDate): number { /* ... *
 - JST（`Asia/Tokyo`）は UTC+9 で夏時間がない。そのため、`Instant` に 9 時間を足せば JST の日付になる。
 - 中身の計算には、JavaScript の `Date.UTC`、エポックミリ秒を渡す `new Date(ms)`、`getUTC*` を使ってよい。これらは現在時刻を読まない、ただの計算だからである。
 - 引数なしの `new Date()` と `Date.now()` は現在時刻を読むので、`src/runtime/` の外では禁止する。
-- `Date` を使ってよいのは、`plain-date.ts`、`domain` のテスト（`Date.UTC` との突き合わせに使う）、および `src/runtime/` だけとする。`plain-date.ts` で許すのは `Date` だけで、`crypto`・`globalThis` は禁止のままにする（本書 §6 で強制する）。
+- `Date` を使ってよいのは、`plain-date.ts`、`domain` のテスト（`Date.UTC` との突き合わせに使う）、`src/runtime/`、および画面の曜日の表示に使う `src/web/format/date.ts`（本書 §2.5）だけとする。`plain-date.ts` で許すのは `Date` だけで、`crypto`・`globalThis` は禁止のままにする（本書 §6 で強制する）。
 
 ### 4.6 入口で検証し、ドメインの型に変換する
 
@@ -667,9 +681,10 @@ architecture §5.2 の 3 つに 4 を足し、1 と 3 を厳しくしたもの�
 | テストが計算の誤りを見逃さない | Stryker の `thresholds.break: 100` | 手元で確認済み（生き残りがあると終了コード 1） |
 | `web` の中の依存の向き（本書 §2.5） | Biome `noRestrictedImports` を、`src/web/state/`・`src/web/ui/` などのフォルダごとに `overrides` で設定 | 手元で確認済み（2026-12-07）。`ui` から `state`・`contract`・`api-client`・`hono/client` を、`state` から `ui`・`screens`・`domain`・`db` を検出する。フォルダごとの設定が、`src/web/**` 全体の設定を置き換えることも確かめた |
 | `state` に JSX を書かない | GritQL プラグイン（`src/web/state/` に適用） | 手元で確認済み（2026-12-07。`<div>`・`<br />`・`<>` を検出） |
-| `screens` に HTML の要素・`className`・`style` を書かない | GritQL プラグイン（`src/web/screens/`・`main.tsx`・`app.tsx` に適用） | 手元で確認済み（2026-12-07。`<div>`・`<br />` と `className`・`style` を検出し、`<Card>`・`<Card.Body />` は通す） |
-| `web` に生の値と `style` 属性を書かない | GritQL プラグイン（`src/web/` に適用）。文字列・JSX の属性値・テンプレート文字列を正規表現で検査する | 手元で確認済み（2026-12-07。`bg-[#ff0000]`・テンプレート文字列の中の `text-[13px]`・`#fff`・`bg-red-500`・`text-white`・`fill-black/50`・`[mask-type:luminance]` を検出し、`bg-primary`・`whitespace-nowrap`・`#top`・日本語の文は通す） |
+| `screens` に HTML の要素・`className`・`style` を書かない | GritQL プラグイン（`src/web/screens/`・`main.tsx`・`app.tsx` に適用） | 手元で確認済み（2026-12-07。`<div>`・`<br />` と `className`・`style` を検出し、`<Card>`・`<Card.Body />`・`app.tsx` の `<QueryClientProvider>` は通す） |
+| `web` に生の値と `style` 属性を書かない | GritQL プラグイン（`src/web/` に適用）。文字列・JSX の属性値・テンプレート文字列を正規表現で検査する | 手元で確認済み（2026-12-07。`bg-[#ff0000]`・テンプレート文字列の中の `text-[13px]`・`#fff`・`bg-red-500`・`text-white`・`fill-black/50`・`[mask-type:luminance]`・`rgba(...)`・`hsla(...)` を検出し、`bg-primary`・`whitespace-nowrap`・`data-open:bg-primary`・`#top`・日本語の文は通す） |
 | `ui` で `fetch`・`window`・`localStorage` を使わない | Biome `noRestrictedGlobals`（`src/web/ui/` に適用） | 手元で確認済み（2026-12-07。`fetch`・`window`） |
+| `web` で `Date` を `format/date.ts` の外で使わない | Biome `noRestrictedGlobals`（`state`・`ui`・`screens`・`main.tsx`・`app.tsx` に適用） | ルールそのものは `domain` で確認済み。`web` の範囲での設定は未確認。段階 5 で確かめる |
 | Tailwind の既定の色を使えなくする | `theme.css` の `--color-*: initial;` | 手元で確認済み（2026-12-07、Tailwind 4.3.5。`bg-red-500`・`text-white` が CSS に出力されない） |
 | CSS のファイルは `src/web/theme.css` だけ | CI のスクリプトで `git ls-files 'src/web/**/*.css'` を確かめる | 未作成。段階 5 で画面に着手するときに作る |
 | 抑制コメントを `domain`・`usecase` で使わない。Stryker の除外には理由を書く | CI のスクリプト（`.github/scripts/check-suppressions.sh`）で `git grep` し、等価な変異の除外以外があれば失敗させる。除外の行が `: <理由>` で終わっていなければ失敗させる | 作成済み（2026-12-05） |
@@ -798,7 +813,7 @@ JsDefaultClause() as $x where { register_diagnostic(span=$x, message="default �
 `web` の GritQL プラグインは、次の形で書く（手元で確認済み、2026-12-07）。
 
 ```grit
-// biome-plugins/web-screen.grit（src/web/screens/ に適用）
+// biome-plugins/web-screen.grit（src/web/screens/・src/web/main.tsx・src/web/app.tsx に適用）
 language js
 
 or {
@@ -827,7 +842,7 @@ or {
     register_diagnostic(span=$x, message="style を書かず、theme.css の値のクラスを使う（coding-guide §2.5）")
   },
   JsStringLiteralExpression() as $x where {
-    $x <: r"[\s\S]*(?:#[0-9a-fA-F]{3,8}\b|-\[|\[[a-z-]+:|rgb\(|hsl\(|oklch\(|-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b|-(?:black|white)\b)[\s\S]*",
+    $x <: r"[\s\S]*(?:#[0-9a-fA-F]{3,8}\b|-\[|\[[a-z-]+:|rgba?\(|hsla?\(|oklch\(|-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b|-(?:black|white)\b)[\s\S]*",
     register_diagnostic(span=$x, message="生の値を書かず、theme.css の値のクラスを使う（coding-guide §2.5）")
   }
 }
@@ -878,4 +893,4 @@ or {
 | Temporal が Workers で使えるか | 調べていない。使えるなら、自作の `PlainDate` を置き換えられる可能性がある | 必要になったとき |
 | Hono RPC で、ルートが増えたときの型検査の速さ | 試していない | 段階 4 |
 | 綴りを間違えた Tailwind のクラスを、機械で検出する方法 | 調べていない。見つからなければ、レビューで見る（本書 §6.3） | 段階 5 |
-| 本書 §2.5 の GritQL プラグインを、実際の画面のコードに当てたときの誤検出 | 小さな例でしか試していない。たとえば、`#add` のように 16 進数の文字だけでできた文字列は、色の値として検出してしまう | 段階 5 |
+| 本書 §2.5 の GritQL プラグインを、実際の画面のコードに当てたときの誤検出 | 小さな例でしか試していない。たとえば、`#add` のように 16 進数の文字だけでできた文字列は、色の値として検出してしまう。Tailwind の任意の値を使うバリアント（`data-[state=open]:`・`aria-[...]:`）も `-[` に一致して検出される。`data-open:`・`aria-expanded:` のような任意の値を使わない書き方は通る | 段階 5 |
