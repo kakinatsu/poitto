@@ -1,6 +1,7 @@
 # ぽいっとすいーぷ（poitto） アーキテクチャ・開発ガイドライン
 
 作成：2026-12-04
+改訂：2026-12-06（カスタムドメインでの公開と、Worker での Access の JWT 検証を追加）
 
 本ドキュメントは、家計管理アプリ「ぽいっとすいーぷ」（リポジトリ名：`poitto`）の技術構成、設計原則、コーディング規約（型安全・静的解析）、および公開リポジトリとしてのセキュリティ・運用ルールを定義する。
 
@@ -78,7 +79,9 @@ Rust 等における「コンパイラと型でバグを未然に防ぐ」設計
 
 ### 4.1 認証方式
 - **Web 画面（個人利用）**：**Cloudflare Access (Zero Trust)** を前段に配置する。アプリ本体にログイン機能やパスワード管理を実装せず、許可された本人のアカウントのみを通過させる。
-- **iPhone ショートカット連携 API**：対象エンドポイント（例：`POST /api/shortcut/expenses`）のみ Cloudflare Access をバイパスし、`Authorization: Bearer <TOKEN>` ヘッダーで Workers Secrets の API トークンを検証する。
+  - **公開する URL**：アプリはカスタムドメインで公開する。`workers.dev` とプレビューの URL は無効にし、Access を通らない入口を残さない。
+  - **Worker での JWT 検証**：Worker も、Access が要求に付ける JWT（`Cf-Access-Jwt-Assertion` ヘッダー）を検証し、検証できない要求は拒む。Access の設定漏れや、Access を通らない経路があっても、データに届かないようにするためである（[Validate JWTs](https://developers.cloudflare.com/cloudflare-one/access-controls/applications/http-apps/authorization-cookie/validating-json/)）。検証に使う値（チームのドメインと、Access のアプリケーションの AUD タグ）の持たせ方と、検証の実装（Web Crypto で書くか、ライブラリを使うか）は、段階 3 で決める。
+- **iPhone ショートカット連携 API**：対象エンドポイント（例：`POST /api/shortcut/expenses`）のみ Cloudflare Access をバイパスし、JWT の代わりに `Authorization: Bearer <TOKEN>` ヘッダーで Workers Secrets の API トークンを検証する。
 - **リマインダー通知**：Cloudflare Workers の Cron Triggers を使用し、設定した精算目安日・翌日（例：毎月25日・26日や月初）に **Web Push（PWA ＋ Service Worker ＋ Push API）** で通知を配信する。Workers 上で Web Crypto API による VAPID 署名およびペイロード暗号化を行い、Push 購読情報は D1 に保存する。
   - **既知の制約・確認事項**：iOS（16.4 以降）で Web Push を受信するには Safari の「ホーム画面に追加」（PWA 化）が必須となる。また、Cloudflare Access 前段でのセッション切れ時にも通知配信・受信が破綻しないよう通知ペイロードは自己完結させ、実機デプロイ後に配信・タップ時の復帰挙動を検証する。
 

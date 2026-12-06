@@ -100,9 +100,14 @@ GitHub Actions が Cloudflare を操作するためのトークンを作る。
 
 有効にしたあと、Actions の画面から Deploy を手動実行し、初回デプロイが通ることを確かめる。
 
-### 手順 6：Cloudflare Access を設定する（実データの登録より前）
+### 手順 6：カスタムドメインと Cloudflare Access を設定する（実データの登録より前）
 
-Web 画面の前段に Cloudflare Access を置き、本人のアカウントだけを通す［architecture §4.1］。iPhone ショートカット用のエンドポイントだけは Access をバイパスする。
+アプリはカスタムドメインで公開する［architecture §4.1］。ドメインは、段階 3 の本番デプロイ（coding-guide §7）の前に割り当てる。
+
+1. Cloudflare で管理しているドメインを、Worker のカスタムドメインとして割り当てる。
+2. `workers.dev` とプレビューの URL を無効にする（`wrangler.toml` の `workers_dev = false` と `preview_urls = false`）。`wrangler.toml.example` への反映と、設定名が今の wrangler で正しいかの確認は、段階 3 で行う。
+3. カスタムドメインに Access のアプリケーションを作り、本人のアカウントだけを通す。iPhone ショートカット用のエンドポイントだけは、Access をバイパスする。
+4. Access のアプリケーションの AUD タグと、チームのドメインを控える。Worker が JWT を検証するのに使う。Worker への渡し方は段階 3 で決める。
 
 公開リポジトリでは、デプロイのログに Worker の URL が出る可能性がある。そのため、Access を設定するまでは、実際の家計の数値を登録しない。
 
@@ -212,6 +217,8 @@ npx wrangler d1 time-travel restore poitto --timestamp=<Summary に出ている�
 | Worker の入口ファイル | 確定：`src/worker.ts`（coding-guide §2.1） | ― |
 | マイグレーションのフォルダ構成 | 確定：`migrations`。drizzle-kit 0.31.11 は平らな形（`migrations/0000_<名前>.sql`）で出力し、wrangler がそのまま読めることを確かめた（Issue #18）。`migrations_pattern` は要らない | ― |
 | Node.js のバージョン | 確定：`.node-version` の `24`。`deploy.yml` と `ci.yml` は、このファイルを読む | ― |
+| カスタムドメイン | 使う前提。割り当ては段階 3 の本番デプロイの前（本書 手順 6） | 段階 3 |
+| Access の JWT 検証に使う値の渡し方 | 未定（チームのドメインと AUD タグ） | 段階 3 |
 | API トークンの最小権限 | テンプレート＋D1 Edit で案内している。どこまで削れるかは未確認 | 初回デプロイのあと |
 | `wrangler deploy` のログに出る情報 | Worker の URL が出ると想定している。ほかに伏せたい値が出ないかは未確認 | 初回デプロイのとき、ログを読んで確かめる |
 

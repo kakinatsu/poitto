@@ -1,6 +1,7 @@
 # ぽいっとすいーぷ（poitto） ドメイン設計
 
 作成：2026-12-04（提案）
+改訂：2026-12-06（初回セットアップ、発生日の範囲、同じ給料期間での 2 回目の精算の確認、D1 での照合の方法、PR #24 で実装に合わせた点を反映）
 
 本書は、[コード構成・コーディング規約](coding-guide.md) の層ごとに、型・計算関数・ユースケース・API の形を決める。業務要件と計算式の正本は [要件定義書](requirements.md)、テーブル定義の正本は [DBスキーマ](schema.md) である。計算式は転記せず、節番号で参照する。
 
@@ -69,6 +70,7 @@ type Cycle = OpenCycle | ClosedCycle;
 
 - 支出・途中補充の追加・修正・削除を行う関数は、`OpenCycle` だけを受け取る［要件 §5.2］。閉じたサイクルの行を編集する経路は、型の上で存在しない。
 - DB の `cycles.closed_at` が NULL かどうかで、`db` がどちらの型を作るかを決める。
+- 置き場所は `src/domain/cycle/cycle.ts` とする。`settlement` と `budget` の両方が使うためである。
 
 ### 3.2 支出と途中補充
 
@@ -94,7 +96,16 @@ type DebitTopUp = {
 };
 ```
 
-ショートカットからの登録で、カテゴリと支払方法を省略したときの補完は、ドメインの関数で行う。
+発生日は、今のサイクルの開始日（JST）から今日までに限る［要件 §5.2］。支出と途中補充の追加・修正で、ドメインの関数で確かめる。
+
+```ts
+// 要件 §5.2
+function checkOccurredOn(date: PlainDate, cycleStart: PlainDate, today: PlainDate): Result<PlainDate, OccurredOnError>;
+
+type OccurredOnError = { readonly type: "OccurredOnOutOfRange"; readonly earliest: PlainDate; readonly latest: PlainDate };
+```
+
+ショートカットからの登録で、カテゴリと支払方法を省略したときの補完は、ドメインの関数で行う。発生日は常に登録した日にする。
 
 ```ts
 // 要件 §5.2、schema §8 Q3
@@ -158,6 +169,8 @@ function occasionalHints(costs: readonly RecurringCost[], previous: PreviousActu
 function renewalReminders(costs: readonly RecurringCost[], payMonth: PlainMonth): readonly RecurringCostId[];
 ```
 
+`PreviousActuals` は `ReadonlyMap<RecurringCostId, NonNegativeYen>` とする。直前の完了した精算の、定期支出ごとの実績である。初回の精算は空の Map で表す。
+
 「50% 未満」は、`amount × 2 < previous` と整数で比べる。`amount < previous × 0.5` と書くと、小数の比較になるためである。
 
 ### 3.4 配分ルール
@@ -215,7 +228,8 @@ function validateForCompletion(
   current: CurrentCycleTotals,          // 今のサイクルの ID と、デビット入力合計・途中補充合計・外部払い入力合計
   next: { readonly variableBudget: BoundedYen; readonly rule: SweepRule },
   previous: PreviousActuals,            // 前回の精算の実績。低い変動費の確認（§3.3）の判定に使う
-  acknowledged: { readonly lowVariable: boolean },
+  paydayCheck: { readonly today: PlainDate; readonly payday: DayOfMonth },  // 同じ給料期間での 2 回目の精算の確認に使う
+  acknowledged: { readonly lowVariable: boolean; readonly samePayPeriod: boolean },
 ): Result<ReadySettlement, readonly CompletionError[]>;
 
 type CompletionError =
@@ -227,9 +241,11 @@ type CompletionError =
   | { readonly type: "DebitBalanceStale" }                                // 変更回数が一致しない［schema §4.4］
   | { readonly type: "ExternalMissing" }
   | { readonly type: "ExternalTotalChanged"; readonly latest: NonNegativeYen } // 合計が一致しない［schema §5.1］
-  | { readonly type: "LowVariableNotAcknowledged"; readonly warnings: readonly LowVariableWarning[] };
+  | { readonly type: "LowVariableNotAcknowledged"; readonly warnings: readonly LowVariableWarning[] }
+  | { readonly type: "SamePayPeriodNotAcknowledged" };                    // 開始日より後、今日までに給料日が無く、確認も無い
 ```
 
+- 「給料日が無い」は、`nextPaydayAfter(サイクルの開始日, payday)` が `today` より後であることで判定する［要件 §5.3］。PR #24 の実装には、この引数と失敗の種類がまだ無い。精算の完了を作る段階 4 で足す。
 - 失敗は最初の 1 つで止めず、すべてを配列で返す。画面が「足りない入力」をまとめて示せるようにするためである。
 - 失敗の種類ごとに、ウィザードのどのステップへ戻すかが決まる（§8）。
 
@@ -318,8 +334,10 @@ type CompletedInput = {
 };
 
 // 要件 §5.3-6
+type UndoTarget = { readonly id: SettlementId; readonly cycleId: CycleId };   // 判定に使うのは ID だけ
+
 function planUndo(
-  target: CompletedSettlement,
+  target: UndoTarget,
   latest: SettlementId,
   nextCycle: { readonly expenseCount: number; readonly topUpCount: number },
 ): Result<UndoPlan, UndoError>;
@@ -430,7 +448,8 @@ type Pace =
 | 金額は整数で、入力は 0〜1億円（`PositiveYen` の項目は 1〜1億円）。例外として、外部払い実績（精算ステップ 4）は初期値でも手入力でも 0〜1兆円［要件 §6 金額の制約］ | ○ | ○ | ○ | 性質 |
 | 比率は 0〜10000 | ○ | ○ | ○ | 性質 |
 | 配分ルールごとの必須項目 | ○（§3.4） | ― | ○ | 例 |
-| 閉じたサイクルの支出を編集しない | ○（§3.1） | ― | ― | 結合 |
+| 閉じたサイクルの支出を編集しない | ○（§3.1） | ― | トリガー［schema §4.5］ | 結合 |
+| 発生日は今のサイクルの開始日〜今日 | ― | ○（`checkOccurredOn`） | ― | 性質 |
 | 0 円の振替を作らない | ○（§1.3） | ― | ○（`amount >= 1`） | 性質 |
 | 完了した精算には入力と結果がすべてある | ○（`CompletedSettlement`・`CompletedInput`） | ― | ○ | 結合（行からの組み立て） |
 | 計算は検証を通った入力でしか行わない | ○（`ReadySettlement` の `private` コンストラクター） | ○ | ― | ― |
@@ -458,12 +477,17 @@ interface SettlementRepository {
 
 テーブル単位で切ると、「精算を閉じ、振替を書き、次のサイクルを作る」という一連の書き込みを、ユースケースが複数回の呼び出しで組み立てることになる。途中で失敗すると、半端な状態が DB に残る。操作の単位で切れば、`db` が 1 回の D1 バッチ（トランザクション）にまとめられる［schema §5.4］。
 
-`complete` と `undo` が `Result` を返すのは、検証からバッチ実行までの間に、ショートカットから支出が割り込む場合があるためである。この場合、バッチ内の照合やトリガー、外部キーで失敗する［schema §5.4］。`db` は、その失敗を `CompleteConflict`・`UndoConflict` として返す。
+`complete` と `undo` が `Result` を返すのは、検証からバッチ実行までの間に、ショートカットから支出が割り込む場合があるためである。この場合、バッチ内のトリガーか外部キーで失敗し、バッチ全体が取り消される［schema §4.5・§5.4］。`db` は、その失敗を `CompleteConflict`・`UndoConflict` として返す。
+
+D1 は、Workers から BEGIN〜COMMIT で読みながら書くトランザクションを使えない。バッチは全体が成功するか全体が取り消されるかのどちらかで、途中で読んだ値によって処理を分けられない。そこで、「確かめてから書く」照合は、ユースケースが書く前に行ったうえで、割り込みに備えて DB のトリガーでも行う（schema §4.5）。
+
+合計の上限（1兆円）の判定は、トリガーにしない。判定から書き込みまでの間に別の書き込みが割り込むと、上限をわずかに超える可能性がある。1兆円は家計では届かない値なので、これは許容する（2026-12-06 決定）。
 
 ### 6.2 ユースケースの一覧
 
 | ユースケース | 主な口 | 要件 |
 | :--- | :--- | :--- |
+| `setUp` | `MasterRepository`・`Clock` | 要件 §5.9 |
 | `recordExpense`・`editExpense`・`deleteExpense` | `ExpenseRepository` | 要件 §5.2 |
 | `recordShortcutExpense` | `ExpenseRepository`・`SettingsRepository` | 要件 §5.2 |
 | `recordTopUp`・`editTopUp`・`deleteTopUp` | `DebitTopUpRepository` | 要件 §5.2 |
@@ -479,10 +503,13 @@ interface SettlementRepository {
 
 ## 7. API
 
-`contract` のスキーマ名は、`<操作>Request`・`<操作>Response` とする。ショートカット用の 1 本を除き、すべて Cloudflare Access の内側に置く［architecture §4.1］。
+`contract` のスキーマ名は、`<操作>Request`・`<操作>Response` とする。ショートカット用の 1 本を除き、すべて Cloudflare Access の内側に置き、Worker でも Access の JWT を検証する［architecture §4.1］。
+
+セットアップ（要件 §5.9）が済むまでは、`POST /api/setup` 以外は `NotSetUp` を返す。
 
 | メソッドとパス | ユースケース |
 | :--- | :--- |
+| `POST /api/setup` | `setUp`（設定の行と最初のサイクルを 1 回のバッチで作る。すでにあれば `AlreadySetUp`） |
 | `GET /api/dashboard` | `getDashboard` |
 | `GET /api/expenses` ／ `POST /api/expenses` | 今のサイクルの支出の一覧 ／ `recordExpense` |
 | `PATCH /api/expenses/:id` ／ `DELETE /api/expenses/:id` | `editExpense` ／ `deleteExpense` |
@@ -508,11 +535,14 @@ interface SettlementRepository {
 | 入力の形が不正（Zod の検証に失敗） | 400 | 入力欄にエラーを出す |
 | ショートカットのトークンが無い・誤り | 401 | ― |
 | 対象が無い（`CategoryNotFound` など） | 404 | ― |
+| `OccurredOnOutOfRange` | 422 | 指定できる日付の範囲を示す |
+| `NotSetUp` | 409 | セットアップの画面へ移す |
+| `AlreadySetUp` | 409 | ― |
 | `DefaultCategoryNotSet` | 422 | 初期設定で既定カテゴリを選ぶよう促す |
 | `CategoryArchived` | 422 | アーカイブ済みのカテゴリは指定できないことを示す |
 | `SalaryMissing`・`CostLineUnconfirmed`・`DebitBalanceMissing`・`ExternalMissing` | 422 | 該当するステップへ戻す |
 | `AboveTotalLimit`（入力の追加・修正で、次のどれかの合計が 1兆円を超える：サイクルの日次支出、サイクルをまたぐ暦週［月〜日、発生日で数える］の日次支出、サイクルの途中補充、予算マスタの確定額、精算ステップ 2 の行。外部払い実績の手入力が 1兆円を超える場合も含む）・`CostTotalOutOfRange` | 422 | どの上限を超えたか（サイクル・暦週・マスタ・ステップ 2・外部払い実績）を示し、その入力を受け付けない。すでに受け付けた入力は変えない［要件 §6 合計の上限］ |
-| `LowVariableNotAcknowledged` | 409 | 確認ダイアログを出し、確認後に再送する |
+| `LowVariableNotAcknowledged`・`SamePayPeriodNotAcknowledged` | 409 | 確認ダイアログを出し、確認後に再送する |
 | `DebitBalanceStale` | 409 | ステップ 3 へ戻し、実残高を入れ直させる |
 | `ExternalTotalChanged` | 409 | ステップ 4 へ戻し、最新の合計を示す |
 | `CycleMismatch` | 409 | 最新の状態を読み直して、もう一度試すよう促す |
@@ -531,3 +561,14 @@ interface SettlementRepository {
 | 完了時の失敗をいくつ返すか | すべてを配列で返す | 画面で、足りない入力をまとめて示すため |
 
 3 点とも利用者が了承した（2026-12-05）。要件定義書への反映は [PR #20](https://github.com/kakinatsu/poitto/pull/20) で行う。
+
+2026-12-06 に、次の点を利用者と決めた。要件定義書の §5.2・§5.3・§5.9 にも反映した。
+
+| 項目 | 決定 | 理由 |
+| :--- | :--- | :--- |
+| 初回セットアップ | まっさらな状態から始める。`POST /api/setup` で設定の行と最初のサイクルを作り、済むまでほかの API は `NotSetUp` を返す。始める前の利用分は、初回の精算の臨時固定費で吸収する | 設定の行と開いたサイクルが無いと、どの機能も動かないため |
+| 発生日の範囲 | 今のサイクルの開始日〜今日。ショートカットは常に登録した日 | 閉じたサイクルの期間や未来の日付に記録すると、明細と 1日キャップの集計がずれるため |
+| 同じ給料期間での 2 回目の精算 | 拒まず、確認を求める（`SamePayPeriodNotAcknowledged`） | 二重の差し引きを防ぎつつ、土日祝で給料が前倒しで入った月に、給料日より前に精算できなくなるのを避けるため |
+| 「確かめてから書く」照合 | ユースケースで確かめたうえで、DB のトリガーでも確かめる。合計の上限だけは割り込みを許容する | D1 は読みながら書くトランザクションを使えないため |
+
+PR #24 で実装に合わせた点も反映した（`cycle/` フォルダ、`UndoTarget`、`PreviousActuals`）。円の演算（`classify`・`splitAt`・`ceilDivBy12`・`floorDivByDays`）と `PlainDate.daysUntil` は、`src/domain/money/yen.ts`・`calendar/plain-date.ts` のコードを正とする。
