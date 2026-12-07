@@ -73,17 +73,25 @@ jobs:
         run: npm run build
 
       # wrangler.toml はリポジトリに置かない（architecture.md §4.2）。
-      # テンプレートの database_id だけを Secrets の値で置き換えて生成する。
+      # テンプレートの database_id と、カスタムドメインだけを Secrets の値で置き換えて生成する。
+      # ドメインを Secrets に置くのは、公開リポジトリとデプロイのログに出さないためである。
       - name: wrangler.toml を生成
         env:
           D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
+          CUSTOM_DOMAIN: ${{ secrets.CUSTOM_DOMAIN }}
         run: |
           if [[ ! "$D1_DATABASE_ID" =~ ^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$ ]]; then
             echo "::error::Secrets の D1_DATABASE_ID が未登録か、UUID の形式ではありません。"
             exit 1
           fi
-          sed "s/__D1_DATABASE_ID__/${D1_DATABASE_ID}/" wrangler.toml.example > wrangler.toml
-          if grep -q "__D1_DATABASE_ID__" wrangler.toml; then
+          # ホスト名だけを受け付ける（https:// やパス、ワイルドカードは不可。例：poitto.example.com）
+          if [[ ! "$CUSTOM_DOMAIN" =~ ^([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)+[a-z]{2,}$ ]]; then
+            echo "::error::Secrets の CUSTOM_DOMAIN が未登録か、ホスト名の形式（例：poitto.example.com）ではありません。"
+            exit 1
+          fi
+          sed -e "s/__D1_DATABASE_ID__/${D1_DATABASE_ID}/" -e "s/__CUSTOM_DOMAIN__/${CUSTOM_DOMAIN}/" \
+            wrangler.toml.example > wrangler.toml
+          if grep -q "__D1_DATABASE_ID__\|__CUSTOM_DOMAIN__" wrangler.toml; then
             echo "::error::wrangler.toml にプレースホルダーが残っています。"
             exit 1
           fi

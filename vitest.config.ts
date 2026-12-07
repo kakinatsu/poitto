@@ -13,7 +13,11 @@ export default defineConfig({
           name: "unit",
           environment: "node",
           setupFiles: ["./vitest.setup.ts"],
-          include: ["src/domain/**/*.test.ts", "src/contract/**/*.test.ts"],
+          include: [
+            "src/domain/**/*.test.ts",
+            "src/contract/**/*.test.ts",
+            "src/web/format/**/*.test.ts",
+          ],
         },
       },
       {
@@ -44,6 +48,7 @@ export default defineConfig({
         "src/contract/**/*.ts",
         "src/db/**/*.ts",
         "src/usecase/**/*.ts",
+        "src/web/format/**/*.ts",
       ],
       exclude: ["**/*.test.ts"],
       reporter: ["text", "json-summary"],

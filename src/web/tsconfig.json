@@ -1,0 +1,12 @@
+{
+  // 画面（ブラウザ）の型検査。DOM と JSX を使う。
+  // api/app-type.ts を通して api 側のファイルも読むため、Workers の型も入れる
+  "extends": "../../tsconfig.json",
+  "compilerOptions": {
+    "lib": ["es2024", "dom", "dom.iterable"],
+    "jsx": "react-jsx",
+    "types": ["@cloudflare/workers-types", "vite/client"]
+  },
+  "include": ["."],
+  "exclude": []
+}

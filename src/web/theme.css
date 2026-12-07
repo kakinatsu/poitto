@@ -1,0 +1,30 @@
+/* デザインの値（coding-guide §2.5）。生の値を書いてよいのは、このファイルだけ */
+@import "tailwindcss";
+
+@theme {
+  /* Tailwind の既定の色を消し、意味の名前の色だけを使う */
+  --color-*: initial;
+  --color-background: oklch(0.98 0.005 250);
+  --color-surface: oklch(1 0 0);
+  --color-border: oklch(0.9 0.01 250);
+  --color-text: oklch(0.25 0.02 250);
+  --color-muted: oklch(0.5 0.02 250);
+  --color-primary: oklch(0.55 0.15 250);
+  --color-on-primary: oklch(1 0 0);
+  --color-primary-soft: oklch(0.94 0.03 250);
+  --color-danger: oklch(0.55 0.2 25);
+  --color-danger-soft: oklch(0.95 0.03 25);
+  --color-success: oklch(0.55 0.13 150);
+  --color-success-soft: oklch(0.95 0.04 150);
+
+  --radius-card: 0.75rem;
+  --radius-control: 0.5rem;
+
+  --text-hero: 2.5rem;
+  --text-hero--line-height: 1.1;
+}
+
+body {
+  background-color: var(--color-background);
+  color: var(--color-text);
+}

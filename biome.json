@@ -8,6 +8,9 @@
   "files": {
     "includes": ["**", "!**/package-lock.json", "!**/*.md", "!migrations/meta"]
   },
+  "css": {
+    "parser": { "tailwindDirectives": true }
+  },
   "formatter": {
     "enabled": true,
     "indentStyle": "space",
@@ -25,7 +28,8 @@
   "linter": {
     "enabled": true,
     "domains": {
-      "types": "all"
+      "types": "all",
+      "react": "none"
     },
     "rules": {
       "preset": "recommended",
@@ -337,6 +341,10 @@
       }
     },
     {
+      "includes": ["src/web/**"],
+      "linter": { "domains": { "react": "recommended" } }
+    },
+    {
       "includes": ["src/web/**", "!**/*.test.ts"],
       "linter": {
         "rules": {
@@ -346,7 +354,14 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["**", "!hono/client", "!./**", "!../**"],
+                    "group": [
+                      "**",
+                      "!hono/client",
+                      "!react",
+                      "!react-dom/client",
+                      "!./**",
+                      "!../**"
+                    ],
                     "message": "web が import してよい外部ライブラリは決まっている（coding-guide §2.3）"
                   },
                   {
