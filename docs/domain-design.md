@@ -2,6 +2,7 @@
 
 作成：2026-12-04（提案）
 改訂：2026-12-06（初回セットアップ、発生日の許容範囲、同一給料期間内での再精算確認、D1 での照合方式、および PR #24 の実装に合わせた調整を反映）
+改訂：2026-12-07（PR #28 の API 契約の細部、失敗応答の形、および上限超過の状態コードの分け方を反映）
 
 本書は、[コード構成・コーディング規約](coding-guide.md) の層ごとに、型・計算関数・ユースケース・API の形を決める。業務要件と計算式の正本は [要件定義書](requirements.md)、テーブル定義の正本は [DBスキーマ](schema.md) である。計算式は転記せず、節番号で参照する。
 
@@ -541,31 +542,67 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 | `GET`・`PUT /api/settings`、`/api/categories`、`/api/recurring-costs` | マスタの編集 |
 | `POST`・`DELETE /api/push-subscriptions` | Web Push の購読 |
 
+### 7.1 契約の細部（`src/contract/`）
+
+- **初回セットアップ（`POST /api/setup`）**：`debitOpeningBalance`（今のデビット口座残高）は省略できる。省略時は `variableBudget` と同額として扱う［要件 §5.4・§5.9］。
+- **マスタの更新（`PUT /api/categories`・`PUT /api/recurring-costs`・`PUT /api/settings`）**：
+  - `PUT /api/categories`・`PUT /api/recurring-costs` は、使っている（アーカイブしていない）項目の一覧を送る。配列の順が並び順になる。新規は `id: null`、アーカイブするときは `archived: true`、アーカイブ済みを戻すときは `archived: false` で送る。送らなかったアーカイブ済みの項目は変えない（物理削除はしない［schema §1.6］）。一方、使っている項目を送り忘れた場合は並び順が決まらないためユースケースで拒む。1 回の送信上限は **100 件**（アーカイブ済みは送らなくてよいため、この枠を使わない）。
+  - `GET` および `PUT` の応答はアーカイブ済みを含めて全件を並び順で返し、件数の上限は設けない。`GET`・`PUT /api/recurring-costs` の応答では、`annual_reserve` に計算済みの 1 サイクルあたり積立額 `installment`（`ceil(年額 ÷ 12)`）を含める。
+  - `PUT /api/settings` はすべての項目を送る（部分更新はしない）。
+- **部分更新の `PATCH`（`PATCH /api/expenses/:id`・`PATCH /api/top-ups/:id`）**：送った項目だけを変更し、項目が 1 つもない空の本文（`{}`）は拒む。`memo` に `null` または空文字を送るとメモを消去する。支出の `PATCH` でカテゴリだけを変更しても、`paymentKind` を送らなければ支払方法は変えない。
+- **ショートカット（`POST /api/shortcut/expenses`）**：必須は `amount` のみ。発生日（`occurredOn`）のキーは受け付けない（常に登録日［要件 §5.2］）。iOS ショートカットは変数が空でもキーを空文字で送るため、前後の空白を除いて空になる文字列を「省略（`null`）」として扱う（`category: ""` は既定カテゴリ、`memo`・`clientRequestId` の空文字は `null`）。応答は `{ expense, categoryName, duplicated }` とし、通知に出すカテゴリ名と、同一 `clientRequestId` による二重送信かどうか（`duplicated`）を返す。
+- **精算の下書きと `preview`（`GET`・`POST /api/settlement/draft`、`PUT /api/settlement/draft/steps/:step`、`POST /api/settlements/latest/undo`）**：下書きの応答（`SettlementDraftResponse`）にステップ 5 の見込み表示用の `preview`（`{ kind: "ready", result }` または `{ kind: "not_ready", errors }`）を持たせる。`preview` の計算では確認ダイアログ（低い変動費・同一給料期間）は同意済みとみなす。実際の同意は確定（`POST /api/settlement/draft/complete`）の要求 `{ acknowledged: { lowVariable, samePayPeriod } }` で改めて求める。`POST /api/settlement/draft` と `POST /api/settlements/latest/undo` の要求本文は空のオブジェクト `{}` とする。
+- **精算ステップ 1〜4 の入力（`PUT /api/settlement/draft/steps/:step`）**：パスパラメータ `:step` は入力のある `"1"`〜`"4"` のみ受け付ける。
+  - ステップ 1：全項目（`salary`・`extraIncome`・`extraIncomeMemo`）を送る。
+  - ステップ 2：行の並びを配列でまるごと送り（配列の順が並び順、上限 **200 件**）、行の種類（`kind`: `recurring_cost`・`adhoc`・`pre_start`）で判別する。定期支出の行（`recurring_cost`）の `amount` は、`{ entry: "master" }`（マスタの額に従う。`edited = false` となり、下書き再開時にマスタの変更で更新される。`variable` はマスタに額がないため未確定のまま）か、`{ entry: "manual", value }`（手で入れた額で確定。`edited = true` となり、下書き再開時にマスタが変わっても保つ）で送る。マスタの既定額と同じ額を手で入力した場合も「マスタに従う」と区別できる［schema §5.2 の `edited`］。`adhoc` は `name`・`amount` を必須とする。`pre_start` の `amount: null` は未回答（未確定）、`0` は「なし」として確定する。
+  - ステップ 3：`debitActualBalance`（0〜1億円）を送る。
+  - ステップ 4：外部払い実績（`externalActual`、0〜1兆円）に加え、画面に表示していた外部払いの日次入力合計（`recordedTotal`、0〜1兆円）も送る。現在の外部払い合計と一致しなければ `ExternalTotalChanged`（409）で拒み、画面を開いている間に外部払いが入っても古い合計のまま確認してしまわないようにする［schema §5.1］。
+- **暦日とパス ID の範囲**：暦日（`YYYY-MM-DD`）は `PlainDate` と同じ `1900-01-01`〜`9999-12-31` の実在する日付のみを受け付け、`api` で `PlainDate` に変換する際に失敗しないようにする。パスの ID（`:id`・`:transferId`）は先頭が `0` でない 10 進数字のみを受け付けて 1 以上の安全な整数に変換する（`"01"`・`"1e3"`・空白つき等を拒む）。
+- **文字数・件数の上限と文字列の扱い**：文字列は前後の空白を除いた（`trim`）うえで長さを数え（UTF-16 単位）、メモ・`clientRequestId` などの任意項目は空文字を `null` にそろえる。名前（カテゴリ名・定期支出名・返済先名・外部払い表示名）は最大 **50 文字**、メモ・`clientRequestId` は最大 **200 文字**とする。Web Push 購読の `endpoint` は `https` のみで最大 **2,048 文字**、`keys.p256dh`・`keys.auth`（base64url）は最大 **200 文字**とする。配列の件数は、カテゴリ更新・定期支出更新が **100 件**、精算ステップ 2 の行が **200 件**を上限とする（家計の実運用で届かない値とし、巨大な入力だけを入口で拒む）。
+- **未対応の契約**：`GET /api/statement`（明細の出力）は任意期間の調整分が未決のため段階 2 の対象外とし、段階 4 以降で契約を追加する。
+
 ## 8. 失敗から HTTP 応答への対応
 
-`api` は、失敗の種類ごとに HTTP の状態コードと、画面が戻るべきステップを決める。対応は `default` なしの `switch` で書き、失敗の種類を足したときに書き漏れが lint エラーになるようにする。
+`api` は、失敗の種類ごとに HTTP の状態コードと、画面が戻るべきステップを決める。対応は `default` なしの `switch` で書き、失敗の種類を足したときに書き漏れが lint エラーになるようにする。失敗の応答の本文はすべて `{ error: { type, ... } }`（`ErrorResponse`）の形にそろえる。
 
-| 失敗 | 状態コード | 画面の扱い |
+金額や件数などの上限超過は、判定できる場所によって状態コードを分ける。
+
+- **1 つの項目の値だけで決まる上限**（入力の上限 1億円、精算ステップ 4 の外部払い実績の上限 1兆円、文字数・件数の上限など）は、`contract` の Zod 検証で拒んで **400（`InvalidRequest`）** にする［coding-guide §4.6］。
+- **すでに記録した値との合計で決まる上限**（1 サイクルの日次支出 `cycle_expenses`、サイクルをまたぐ暦週［月〜日、発生日で数える］の日次支出 `week_expenses`、1 サイクルの途中補充 `cycle_top_ups`、予算マスタの確定額 `master`、精算ステップ 2 の行 `step2`）は、**422（`AboveTotalLimit`、`scope` に `TotalLimitScope` を入れる。精算確定時の行合計超過は `SettlementNotReady` 内の `CostTotalOutOfRange`）** に限る。`TotalLimitScope` に外部払い実績は含めない。
+
+| 失敗（`ApiError`） | 状態コード | 画面の扱い |
 | :--- | :--- | :--- |
-| 入力の形が不正（Zod の検証に失敗） | 400 | 入力欄にエラーを出す |
-| ショートカットのトークンが無い・誤り | 401 | ― |
-| 対象が無い（`CategoryNotFound` など） | 404 | ― |
-| `OccurredOnOutOfRange` | 422 | 指定可能な日付範囲を表示する |
+| `InvalidRequest`（`issues` 付き。Zod の検証に失敗。1 項目だけで決まる金額上限［1億円・外部払い実績 1兆円］や文字数・件数の上限超過を含む） | 400 | 入力欄にエラーを出す |
+| `Unauthorized`（Access の JWT、またはショートカットのトークンが無い・誤り） | 401 | ― |
+| `NotFound`（`resource` で対象の種類を示す：`expense`・`top_up`・`category`・`recurring_cost`・`settlement_draft`・`settlement`・`transfer`・`push_subscription`） | 404 | ― |
+| `OccurredOnOutOfRange`（`earliest`・`latest` 付き） | 422 | 指定可能な日付範囲を表示する |
 | `NotSetUp` | 409 | 初回セットアップ画面へ遷移させる |
 | `AlreadySetUp` | 409 | ― |
 | `DefaultCategoryNotSet` | 422 | 初期設定で既定カテゴリを選ぶよう促す |
 | `CategoryArchived` | 422 | アーカイブ済みのカテゴリは指定できないことを示す |
-| `SalaryMissing`・`CostLineUnconfirmed`・`DebitBalanceMissing`・`ExternalMissing` | 422 | 該当するステップへ戻す |
-| `AboveTotalLimit`（入力の追加・修正で、次のどれかの合計が 1兆円を超える：サイクルの日次支出、サイクルをまたぐ暦週［月〜日、発生日で数える］の日次支出、サイクルの途中補充、予算マスタの確定額、精算ステップ 2 の行。外部払い実績の手入力が 1兆円を超える場合も含む）・`CostTotalOutOfRange` | 422 | どの上限を超えたか（サイクル・暦週・マスタ・ステップ 2・外部払い実績）を示し、その入力を受け付けない。すでに受け付けた入力は変えない［要件 §6 合計の上限］ |
-| `LowVariableNotAcknowledged`・`SamePayPeriodNotAcknowledged` | 409 | 確認ダイアログを表示し、同意後に再送する |
-| `DebitBalanceStale` | 409 | ステップ 3 へ戻し、実残高を入れ直させる |
-| `ExternalTotalChanged` | 409 | ステップ 4 へ戻し、最新の合計を示す |
-| `CycleMismatch` | 409 | 最新の状態を読み直して、もう一度試すよう促す |
+| `AboveTotalLimit`（`scope`：`cycle_expenses`・`week_expenses`・`cycle_top_ups`・`master`・`step2`。すでに記録した値との合計が 1兆円を超える） | 422 | どの上限を超えたか（サイクルの日次支出・暦週の日次支出・途中補充・マスタ・ステップ 2）を示し、その入力を受け付けない。すでに受け付けた入力は変えない［要件 §6 合計の上限］ |
+| `ExternalTotalChanged`（`latest` 付き。ステップ 4 の保存で、送信した `recordedTotal` が今の合計と一致しない） | 409 | ステップ 4 に留まり、最新の合計を示す |
+| `SettlementNotReady`（`errors` に `CompletionError` を 1 件以上入れてすべて返す。状態コードは下の内訳で決める） | 409 ／ 422 | 含まれる理由に応じて該当ステップへ戻す・確認ダイアログを出す（下の内訳を参照） |
 | `NotLatest`・`NextCycleNotEmpty` | 409 | 取り消せない理由を表示する |
 | `CompleteConflict`・`UndoConflict`（バッチ中の割り込み） | 409 | 最新の状態を読み直して、もう一度試すよう促す |
-| 想定外の例外 | 500 | ― |
+| `InternalError`（想定外の例外） | 500 | ― |
 
-409 は「今の状態と食い違う」、422 は「入力が足りない」に使い分ける。
+`SettlementNotReady` の状態コードは、`errors` に下の表で 409 の種類が 1 つでも含まれれば 409、含まれなければ（422 の種類だけなら）422 とする。たとえば `SalaryMissing`（422）と `DebitBalanceStale`（409）が同時にあれば 409 を返す。今の状態と食い違っていると、足りない入力を埋めても確定できないため、状態の食い違いを優先して知らせる。どちらの場合も、本文の `errors` には理由をすべて入れる（§9）。
+
+`errors`（`CompletionError`）ごとの状態コードと画面の扱いは次のとおりとする。
+
+| `CompletionError` | 状態コード | 画面の扱い |
+| :--- | :--- | :--- |
+| `SalaryMissing`・`CostLineUnconfirmed`（`name` 付き）・`DebitBalanceMissing`・`ExternalMissing` | 422 | 該当するステップへ戻す |
+| `CostTotalOutOfRange` | 422 | ステップ 2 へ戻し、確定した行の合計が上限（1兆円）を超えていることを示す |
+| `LowVariableNotAcknowledged`（`warnings` 付き）・`SamePayPeriodNotAcknowledged` | 409 | 確認ダイアログを表示し、同意後に再送する |
+| `DebitBalanceStale` | 409 | ステップ 3 へ戻し、実残高を入れ直させる |
+| `ExternalTotalChanged`（`latest` 付き） | 409 | ステップ 4 へ戻し、最新の合計を示す |
+| `CycleMismatch` | 409 | 最新の状態を読み直して、もう一度試すよう促す |
+
+なお、マスタの編集に固有の失敗（名前の重複、既定カテゴリのアーカイブなど）は、そのユースケースを作るときに `ApiError` へ追加する。
+
+400 は「1 項目の形や範囲が契約に合わない」、409 は「今の状態と食い違う」、422 は「入力が足りない・既存データとの業務制約に合わない」に使い分ける。
 
 ## 9. 要件で決まっていなかったため、決めたこと
 
