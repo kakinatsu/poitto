@@ -112,6 +112,19 @@ describe("listCategories・updateCategories", () => {
     ]);
   });
 
+  it("仮の名前と同じ名前の、送らなかったアーカイブ済みがあっても、名前を変えられる", async () => {
+    const deps = await setUpDeps();
+    // 契約の名前は制御文字も通す。修正前の仮の名前（char(1) || id）と同じ「\u00012」を、アーカイブ済みにしておく
+    await updateCategories(deps, [input(null, "\u00012"), input(null, "食費")]);
+    await updateCategories(deps, [input(1, "\u00012", true), input(2, "食費")]);
+    expect(await updateCategories(deps, [input(2, "日用品")])).toEqual(
+      Result.ok([
+        expect.objectContaining({ id: 1, name: "\u00012", archivedAt: expect.any(Number) }),
+        expect.objectContaining({ id: 2, name: "日用品", archivedAt: null }),
+      ]),
+    );
+  });
+
   it("送るものが無ければ何も書かない", async () => {
     const deps = await setUpDeps();
     expect(await updateCategories(deps, [])).toEqual(Result.ok([]));
