@@ -66,10 +66,16 @@ export const categoryRepository = (db: Database): CategoryRepository => {
       const updatedIds = writes.flatMap((w) => (w.kind === "update" ? [w.id] : []));
       // UNIQUE は 1 文ごとに確かめられるので、名前の入れ替え（A↔B）をそのまま書くと途中で重複する。
       // そこで、更新する行の名前をいったん重ならない仮の名前にしてから、更新・追加の順に書く。
-      // 仮の名前は制御文字で始めるので、利用者の入力（前後の空白を除いた名前）とは重ならない
+      // 仮の名前は「char(1) || id || char(1)」に、保存済みのすべての名前と、これから書くすべての名前をつないだもの。
+      // - どの保存済みの名前・書く名前よりも長いので、それらと重ならない（契約の名前は制御文字も通すので、
+      //   制御文字で始めるだけでは、送らなかったアーカイブ済みの名前と重なりうる）
+      // - 先頭の id で、仮の名前どうしも重ならない
+      const written = writes.map((w) => w.fields.name).join("");
       const release = db
         .update(categories)
-        .set({ name: sql`char(1) || ${categories.id}` })
+        .set({
+          name: sql`char(1) || ${categories.id} || char(1) || (SELECT group_concat(${categories.name}, '') FROM ${categories}) || ${written}`,
+        })
         .where(inArray(categories.id, updatedIds));
       const statements = [
         ...writes.filter((w) => w.kind === "update"),
