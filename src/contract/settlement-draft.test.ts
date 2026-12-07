@@ -220,13 +220,14 @@ describe("各ステップの要求", () => {
     );
     expect(UpdateSettlementStep4Request.safeParse({ externalActual: 0 }).success).toBe(false);
   });
-  it("外部払い実績の 1兆円超は、入力の形の誤り（400 の InvalidRequest）として拒む（domain-design §8）", () => {
+  it("外部払い実績の 1兆円超は、この項目だけの上限として contract の検証で拒む（coding-guide §4.6）", () => {
     const parsed = UpdateSettlementStep4Request.safeParse({
       recordedTotal: 0,
       externalActual: 1_000_000_000_001,
     });
     expect(parsed.success).toBe(false);
-    // 合計の上限（422 の AboveTotalLimit）ではなく、この項目だけの上限で落ちる
+    // 合計の上限（AboveTotalLimit）ではなく、この項目だけの上限で落ちる。
+    // domain-design §8 は今このケースを AboveTotalLimit（422）に含めており、docs の Issue で揃える（PR #28）
     expect(parsed.error?.issues.map((i) => [i.code, i.path])).toEqual([
       ["too_big", ["externalActual"]],
     ]);
