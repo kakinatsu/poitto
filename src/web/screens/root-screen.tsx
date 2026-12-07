@@ -6,22 +6,28 @@ import { DashboardScreen } from "./dashboard-screen";
 import { SetupScreen } from "./setup-screen";
 
 export const RootScreen = () => {
-  const { state, refresh } = useAppState();
+  const app = useAppState();
+  const { state } = app;
   switch (state.kind) {
     case "loading":
       return <LoadingView />;
     case "unavailable":
-      return <UnavailableView message={state.message} onRetry={() => void refresh()} />;
+      return <UnavailableView message={state.message} onRetry={() => void app.refresh()} />;
     case "not_set_up":
-      return <SetupScreen onDone={refresh} />;
-    case "needs_categories":
-      return <CategorySetupScreen externalLabel={state.externalLabel} onDone={refresh} />;
+      return <SetupScreen onDone={app.refresh} />;
     case "ready":
-      return (
+      return state.categorySetup ? (
+        <CategorySetupScreen
+          externalLabel={state.dashboard.external.label}
+          onDone={app.categoriesSaved}
+          onSkip={app.skipCategorySetup}
+        />
+      ) : (
         <DashboardScreen
           dashboard={state.dashboard}
           categories={state.categories}
-          onRecorded={refresh}
+          onRecorded={app.refresh}
+          onOpenCategorySetup={app.openCategorySetup}
         />
       );
   }

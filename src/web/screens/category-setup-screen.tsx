@@ -4,9 +4,12 @@ import { CategorySetupView } from "../ui/category-setup-view";
 export const CategorySetupScreen = ({
   externalLabel,
   onDone,
+  onSkip,
 }: {
   readonly externalLabel: string;
   readonly onDone: () => Promise<void>;
+  /** あとで登録する（要件 §5.9：スキップして後から登録できる） */
+  readonly onSkip: () => void;
 }) => {
   const setup = useCategorySetup(onDone);
   return (
@@ -21,6 +24,7 @@ export const CategorySetupScreen = ({
       onNewName={setup.setNewName}
       onAdd={setup.add}
       onSubmit={() => void setup.submit()}
+      onSkip={onSkip}
     />
   );
 };

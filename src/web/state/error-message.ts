@@ -26,6 +26,7 @@ const apiErrorMessage = (error: ApiError): string => {
       return "初回セットアップは済んでいます。ページを再読み込みしてください。";
     case "CategoryArchived":
     case "ActiveCategoryMissing":
+    case "CategoriesChanged":
       return "カテゴリの一覧が古くなっています。ページを再読み込みしてください。";
     case "CategoryNameDuplicated":
       return `「${error.name}」は同じ名前のカテゴリがあります。別の名前にしてください。`;

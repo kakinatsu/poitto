@@ -1,7 +1,6 @@
 // 支出の記録（要件 §5.2）。金額とカテゴリだけで記録できる。支払方法はカテゴリの既定、日付は今日になる
 import { useState } from "react";
 import { INPUT_AMOUNT_LIMIT } from "../../../contract/amount";
-import type { Category } from "../../../contract/category";
 import { RecordExpenseResponse } from "../../../contract/expense";
 import type { PaymentKind } from "../../../contract/payment-kind";
 import { MEMO_MAX_LENGTH } from "../../../contract/text";
@@ -9,11 +8,12 @@ import { parseYen } from "../../format/yen";
 import { api } from "../api-client";
 import { call } from "../call";
 import { failureMessage } from "../error-message";
+import type { ActiveCategory } from "../session/use-app-state";
 
 export type RecordedExpense = { readonly amount: number; readonly categoryName: string };
 
 export const useExpenseForm = (
-  categories: readonly Category[],
+  categories: readonly ActiveCategory[],
   onRecorded: () => Promise<void>,
 ) => {
   const [amountText, setAmountText] = useState("");

@@ -21,6 +21,7 @@ type Props = {
   readonly onNewName: (name: string) => void;
   readonly onAdd: () => void;
   readonly onSubmit: () => void;
+  readonly onSkip: () => void;
 };
 
 export const CategorySetupView = (props: Props) => {
@@ -76,7 +77,10 @@ export const CategorySetupView = (props: Props) => {
           </Button>
         </form>
         <ErrorText message={props.error} />
-        <span className="flex">
+        <span className="flex gap-2">
+          <Button variant="secondary" onClick={props.onSkip} disabled={props.submitting}>
+            あとで登録する
+          </Button>
           <Button onClick={props.onSubmit} disabled={props.submitting}>
             このカテゴリではじめる
           </Button>
