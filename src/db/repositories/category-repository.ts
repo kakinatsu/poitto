@@ -1,5 +1,5 @@
 import { Result } from "better-result";
-import { asc, eq, inArray, sql } from "drizzle-orm";
+import { asc, eq, sql } from "drizzle-orm";
 import type { Category, CategoryWrite } from "../../domain/category/category";
 import type { CategoryRepository } from "../../usecase/ports";
 import { type Database, failedWith, onlyRow } from "../client";
@@ -76,7 +76,11 @@ export const categoryRepository = (db: Database): CategoryRepository => {
         .set({
           name: sql`char(1) || ${categories.id} || char(1) || (SELECT group_concat(${categories.name}, '') FROM ${categories}) || ${written}`,
         })
-        .where(inArray(categories.id, updatedIds));
+        // id の一覧は JSON 1 つで渡す。D1 は 1 文のバインド値を 100 個までに制限するので、
+        // inArray で 1 個ずつ渡すと、契約の上限（100 件）ちょうどの更新が通らない
+        .where(
+          sql`${categories.id} IN (SELECT value FROM json_each(${JSON.stringify(updatedIds)}))`,
+        );
       const statements = [
         ...writes.filter((w) => w.kind === "update"),
         ...writes.filter((w) => w.kind === "insert"),

@@ -4,6 +4,8 @@
 import { env } from "cloudflare:workers";
 import { Result } from "better-result";
 import { describe, expect, it } from "vitest";
+import { database } from "../../../src/db/client";
+import { categoryRepository } from "../../../src/db/repositories/category-repository";
 import { DayOfMonth } from "../../../src/domain/calendar/payday";
 import type { Category, CategoryInput } from "../../../src/domain/category/category";
 import { type CategoryId, Id } from "../../../src/domain/ids";
@@ -123,6 +125,55 @@ describe("listCategories・updateCategories", () => {
         expect.objectContaining({ id: 2, name: "日用品", archivedAt: null }),
       ]),
     );
+  });
+
+  it("契約の上限（100 件）ちょうどの既存カテゴリを一度に更新しても、1 文のバインド値が 100 個を超えない", async () => {
+    const deps = await setUpDeps();
+    const count = 100;
+    const all = Array.from({ length: count }, (_, i) => i + 1);
+    await updateCategories(
+      deps,
+      all.map((n) => input(null, `項目${n}`)),
+    );
+    // D1 の上限（1 文につき 100 個。https://developers.cloudflare.com/d1/platform/limits/）を、ローカルの D1 で模す
+    const bindCounts: number[] = [];
+    const limited = new Proxy(env.DB, {
+      get(target, key) {
+        if (key !== "prepare") {
+          const value: unknown = Reflect.get(target, key);
+          return typeof value === "function" ? value.bind(target) : value;
+        }
+        return (query: string) => {
+          const statement = target.prepare(query);
+          return new Proxy(statement, {
+            get(st, k) {
+              const value: unknown = Reflect.get(st, k);
+              if (k === "bind" && typeof value === "function") {
+                return (...args: unknown[]) => {
+                  bindCounts.push(args.length);
+                  if (args.length > 100) {
+                    throw new Error(`バインド値が ${args.length} 個`);
+                  }
+                  return st.bind(...args);
+                };
+              }
+              return typeof value === "function" ? value.bind(st) : value;
+            },
+          });
+        };
+      },
+    });
+    const limitedDeps = { ...deps, categories: categoryRepository(database(limited)) };
+    const result = await updateCategories(
+      limitedDeps,
+      all.map((n) => input(n, `項目${count + 1 - n}`)),
+    );
+    expect(result.isOk()).toBe(true);
+    expect(Math.max(...bindCounts)).toBeLessThanOrEqual(100);
+    expect(names(await listCategories(deps)).slice(0, 2)).toEqual([
+      [1, "項目100", null],
+      [2, "項目99", null],
+    ]);
   });
 
   it("送るものが無ければ何も書かない", async () => {
