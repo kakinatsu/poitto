@@ -180,7 +180,8 @@ describe("各ステップの要求", () => {
   it("ステップ 2：行の並び（要件 §5.3-2）", () => {
     const body = {
       lines: [
-        { kind: "recurring_cost", recurringCostId: 1, amount: null },
+        { kind: "recurring_cost", recurringCostId: 1, amount: { entry: "master" } },
+        { kind: "recurring_cost", recurringCostId: 2, amount: { entry: "manual", value: 1_000 } },
         { kind: "pre_start", amount: 0 },
         { kind: "adhoc", name: "更新の不足分", amount: 300 },
       ],
@@ -218,6 +219,17 @@ describe("各ステップの要求", () => {
       false,
     );
     expect(UpdateSettlementStep4Request.safeParse({ externalActual: 0 }).success).toBe(false);
+  });
+  it("外部払い実績の 1兆円超は、入力の形の誤り（400 の InvalidRequest）として拒む（domain-design §8）", () => {
+    const parsed = UpdateSettlementStep4Request.safeParse({
+      recordedTotal: 0,
+      externalActual: 1_000_000_000_001,
+    });
+    expect(parsed.success).toBe(false);
+    // 合計の上限（422 の AboveTotalLimit）ではなく、この項目だけの上限で落ちる
+    expect(parsed.error?.issues.map((i) => [i.code, i.path])).toEqual([
+      ["too_big", ["externalActual"]],
+    ]);
   });
 });
 

@@ -5,6 +5,7 @@ import {
   CostLine,
   CostLineInput,
   CostLineSource,
+  RecurringCostAmountInput,
 } from "./cost-line";
 
 // 1 つのキーを除いたオブジェクト（必須の項目を確かめるため）
@@ -97,19 +98,78 @@ describe("ConfirmedCostLine（完了した精算の行）", () => {
   });
 });
 
-describe("CostLineInput（ステップ 2 の要求の 1 行）", () => {
-  it("定期支出の行は ID で指し、金額の null は未確定のまま", () => {
-    expect(
-      CostLineInput.parse({ kind: "recurring_cost", recurringCostId: 1, amount: null }),
-    ).toEqual({ kind: "recurring_cost", recurringCostId: 1, amount: null });
-    expect(CostLineInput.safeParse({ kind: "recurring_cost", amount: 1 }).success).toBe(false);
+describe("RecurringCostAmountInput（定期支出の行の金額の入れ方）", () => {
+  it("マスタの額に従うか、手で入れた額で確定するか", () => {
+    expect(RecurringCostAmountInput.parse({ entry: "master" })).toEqual({ entry: "master" });
+    expect(RecurringCostAmountInput.parse({ entry: "manual", value: 1_000 })).toEqual({
+      entry: "manual",
+      value: 1_000,
+    });
   });
-  it("pre_start の行は 0 円（なし）を含めて入力できる", () => {
+  it("マスタに従うときは額を送らない。手入力は額が必須", () => {
+    expect(RecurringCostAmountInput.safeParse({ entry: "master", value: 1_000 }).success).toBe(
+      false,
+    );
+    expect(RecurringCostAmountInput.safeParse({ entry: "manual" }).success).toBe(false);
+    expect(RecurringCostAmountInput.safeParse({ entry: "manual", value: null }).success).toBe(
+      false,
+    );
+    expect(RecurringCostAmountInput.safeParse({ entry: "auto" }).success).toBe(false);
+  });
+  it("手入力の額は 0〜1億円", () => {
+    const manual = (value: number) =>
+      RecurringCostAmountInput.safeParse({ entry: "manual", value }).success;
+    expect(manual(0)).toBe(true);
+    expect(manual(100_000_000)).toBe(true);
+    expect(manual(-1)).toBe(false);
+    expect(manual(100_000_001)).toBe(false);
+    expect(manual(0.5)).toBe(false);
+  });
+});
+
+describe("CostLineInput（ステップ 2 の要求の 1 行）", () => {
+  it("既定額 1,000 円のまま送った行と、1,000 円を手で入れた行は、別の要求になる（schema §5.2 の edited）", () => {
+    const keep = CostLineInput.parse({
+      kind: "recurring_cost",
+      recurringCostId: 1,
+      amount: { entry: "master" },
+    });
+    const typed = CostLineInput.parse({
+      kind: "recurring_cost",
+      recurringCostId: 1,
+      amount: { entry: "manual", value: 1_000 },
+    });
+    expect(keep).toEqual({
+      kind: "recurring_cost",
+      recurringCostId: 1,
+      amount: { entry: "master" },
+    });
+    expect(typed).toEqual({
+      kind: "recurring_cost",
+      recurringCostId: 1,
+      amount: { entry: "manual", value: 1_000 },
+    });
+    expect(keep).not.toEqual(typed);
+  });
+  it("定期支出の行は、金額を数で直接送れない（入れ方を必ず示す）", () => {
+    for (const amount of [1_000, null, undefined]) {
+      expect(
+        CostLineInput.safeParse({ kind: "recurring_cost", recurringCostId: 1, amount }).success,
+      ).toBe(false);
+    }
+    expect(
+      CostLineInput.safeParse({ kind: "recurring_cost", amount: { entry: "master" } }).success,
+    ).toBe(false);
+  });
+  it("pre_start の行は 0 円（なし）を含めて入力でき、null は未回答", () => {
     expect(CostLineInput.parse({ kind: "pre_start", amount: 0 })).toEqual({
       kind: "pre_start",
       amount: 0,
     });
     expect(CostLineInput.safeParse({ kind: "pre_start", amount: null }).success).toBe(true);
+    expect(
+      CostLineInput.safeParse({ kind: "pre_start", amount: { entry: "master" } }).success,
+    ).toBe(false);
   });
   it("臨時固定費は名前と金額が必須", () => {
     expect(CostLineInput.parse({ kind: "adhoc", name: " 更新の不足分 ", amount: 300 })).toEqual({
@@ -121,12 +181,8 @@ describe("CostLineInput（ステップ 2 の要求の 1 行）", () => {
     expect(CostLineInput.safeParse({ kind: "adhoc", amount: 1 }).success).toBe(false);
     expect(CostLineInput.safeParse({ kind: "adhoc", name: "", amount: 1 }).success).toBe(false);
   });
-  it("金額は 0〜1億円", () => {
-    for (const line of [
-      { kind: "recurring_cost", recurringCostId: 1 },
-      { kind: "pre_start" },
-      { kind: "adhoc", name: "x" },
-    ]) {
+  it("pre_start と臨時固定費の金額は 0〜1億円", () => {
+    for (const line of [{ kind: "pre_start" }, { kind: "adhoc", name: "x" }]) {
       expect(CostLineInput.safeParse({ ...line, amount: 100_000_000 }).success).toBe(true);
       expect(CostLineInput.safeParse({ ...line, amount: 100_000_001 }).success).toBe(false);
       expect(CostLineInput.safeParse({ ...line, amount: -1 }).success).toBe(false);

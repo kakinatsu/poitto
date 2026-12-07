@@ -4,7 +4,10 @@ import { month } from "./calendar";
 import { entityId } from "./id";
 import { name } from "./text";
 
-/** 一度に送れる定期支出の数の上限。家計で使う数を大きく超える値にして、巨大な入力だけを拒む */
+/**
+ * 一度に送れる定期支出の数の上限。家計で使う数を大きく超える値にして、巨大な入力だけを拒む。
+ * アーカイブ済みの定期支出は送らなくてよいので、アーカイブが増えてもこの枠は埋まらない
+ */
 export const RECURRING_COSTS_MAX = 100;
 
 /** 定期支出の区分（schema §3.3、仮定 A3） */
@@ -61,7 +64,7 @@ export const RecurringCost = z.discriminatedUnion("kind", [
 ]);
 export type RecurringCost = z.infer<typeof RecurringCost>;
 
-/** GET /api/recurring-costs。配列の順が並び順。アーカイブ済みも含む */
+/** GET /api/recurring-costs。配列の順が並び順。アーカイブ済みも含む（件数の上限は無い） */
 export const ListRecurringCostsResponse = z.strictObject({
   recurringCosts: z.array(RecurringCost),
 });
@@ -71,8 +74,8 @@ export type ListRecurringCostsResponse = z.infer<typeof ListRecurringCostsRespon
 const requestId = { id: entityId.nullable() };
 
 /**
- * PUT /api/recurring-costs。定期支出の一覧をまるごと送る。配列の順が並び順になる。
- * 既存の定期支出を消す操作はない（アーカイブする）
+ * PUT /api/recurring-costs。使っている（アーカイブしていない）定期支出の一覧を送る。配列の順が並び順になる。
+ * 新規・アーカイブ・アーカイブ済みを戻す・送らなかったものの扱いは、PUT /api/categories と同じ
  */
 export const UpdateRecurringCostsRequest = z.strictObject({
   recurringCosts: z

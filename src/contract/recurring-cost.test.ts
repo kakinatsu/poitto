@@ -82,6 +82,17 @@ describe("UpdateRecurringCostsRequest（PUT /api/recurring-costs）", () => {
   ])("%s が %j なら拒む", (key, value) => {
     expect(request({ ...fixed, [key]: value })).toBe(false);
   });
+  it("アーカイブ済みは送らなくてよい。使っている 1 件と新規 1 件の 2 件で足りる", () => {
+    expect(request(fixed, { ...variable, id: null })).toBe(true);
+  });
+  it("GET はアーカイブ済みを含めて 100 件を超えてもよい", () => {
+    const recurringCosts = Array.from({ length: 101 }, (_, i) => ({
+      ...fixed,
+      id: i + 1,
+      archived: i > 0,
+    }));
+    expect(ListRecurringCostsResponse.safeParse({ recurringCosts }).success).toBe(true);
+  });
   it(`${RECURRING_COSTS_MAX} 件まで受け付ける`, () => {
     expect(RECURRING_COSTS_MAX).toBe(100);
     const many = (n: number) => Array.from({ length: n }, () => ({ ...fixed, id: null }));

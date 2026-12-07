@@ -47,6 +47,29 @@ describe("UpdateCategoriesRequest（PUT /api/categories）", () => {
       UpdateCategoriesRequest.safeParse({ categories: [{ ...item, [key]: value }] }).success,
     ).toBe(false);
   });
+  it("アーカイブ済み 99 件があっても、使っている 1 件と新規 1 件の 2 件だけを送ればよい", () => {
+    // アーカイブ済みは送らなくてよいので、100 件の枠はアーカイブで埋まらない（PR #28 のレビュー）
+    const body = {
+      categories: [item, { ...item, id: null, name: "日用品" }],
+    };
+    expect(UpdateCategoriesRequest.safeParse(body).success).toBe(true);
+  });
+  it("アーカイブとその取り消しは archived で送る", () => {
+    for (const archived of [true, false]) {
+      expect(
+        UpdateCategoriesRequest.parse({ categories: [{ ...item, archived }] }).categories[0]
+          ?.archived,
+      ).toBe(archived);
+    }
+  });
+  it("GET はアーカイブ済みを含めて 100 件を超えてもよい", () => {
+    const categories = Array.from({ length: 101 }, (_, i) => ({
+      ...item,
+      id: i + 1,
+      archived: i > 0,
+    }));
+    expect(ListCategoriesResponse.safeParse({ categories }).success).toBe(true);
+  });
   it("知らないキーを拒む", () => {
     expect(
       UpdateCategoriesRequest.safeParse({ categories: [{ ...item, sortOrder: 1 }] }).success,
