@@ -68,6 +68,7 @@ describe("readSweepRule（schema §3.1）", () => {
     sweepRepayLabel: "返済",
     sweepRepayFixed: null,
     sweepRepayRatioBp: null,
+    categoryRevision: 0,
     updatedAt: "x",
   };
 

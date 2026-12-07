@@ -5,7 +5,7 @@ import type { DashboardRepository } from "../../usecase/ports";
 import { type Database, onlyRow } from "../client";
 import { readBounded, readId, writeDate } from "../column-codec";
 import { categories, debitTopUps, expenses } from "../schema";
-import { amountTotal } from "./expense-repository";
+import { amountTotal, weekEnd } from "./expense-repository";
 
 export const dashboardRepository = (db: Database): DashboardRepository => ({
   async loadTotals(cycleId, today, weekStart) {
@@ -40,7 +40,7 @@ export const dashboardRepository = (db: Database): DashboardRepository => ({
         .groupBy(expenses.categoryId),
       dailyCapTotal(writeDate(today), writeDate(today)),
       // 今週はサイクルの境目をまたぐので、発生日で数える（schema §4.2）
-      dailyCapTotal(start, sql`date(${start}, '+6 days')`),
+      dailyCapTotal(start, weekEnd(start)),
     ]);
     const kindTotal = (kind: "debit" | "external"): CycleTotal =>
       readBounded(byKind.find((r) => r.paymentKind === kind)?.total ?? 0, "sum(expenses.amount)");

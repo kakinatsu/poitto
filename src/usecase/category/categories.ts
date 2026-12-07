@@ -5,7 +5,7 @@ import {
   type CategoryUpdateError,
   planCategoryUpdate,
 } from "../../domain/category/category";
-import type { CategoryRepository, Clock, SetupRepository } from "../ports";
+import type { CategoriesChanged, CategoryRepository, Clock, SetupRepository } from "../ports";
 import { type NotSetUp, requireSetup } from "../setup/require-setup";
 
 export type CategoryDeps = {
@@ -27,15 +27,18 @@ export const listCategories = (
 export const updateCategories = (
   deps: CategoryDeps,
   inputs: readonly CategoryInput[],
-): Promise<Result<readonly Category[], NotSetUp | CategoryUpdateError>> =>
+): Promise<Result<readonly Category[], NotSetUp | CategoryUpdateError | CategoriesChanged>> =>
   Result.gen(async function* () {
     const { settings } = yield* Result.await(requireSetup(deps.setup));
-    const current = await deps.categories.list();
+    const current = await deps.categories.snapshot();
     const writes = yield* planCategoryUpdate(
-      current,
+      current.categories,
       inputs,
       settings.shortcutDefaultCategoryId,
       deps.clock.now(),
     );
-    return Result.ok(await deps.categories.save(writes));
+    // 確かめた一覧（current）と書き込む時点の一覧が同じことは、保存のバッチの中で版を照合して確かめる。
+    // 確かめてから書くまでの間に別の更新が入ると、使っているカテゴリの送り忘れや並び順の重複を見逃すため
+    const saved = yield* Result.await(deps.categories.save(writes, current.revision));
+    return Result.ok(saved);
   });

@@ -31,9 +31,26 @@ export interface SetupRepository {
 export interface CategoryRepository {
   /** アーカイブ済みを含むすべて。並び順で返す */
   list(): Promise<readonly Category[]>;
-  /** 書き込みを 1 回のバッチで行い、書いた後のすべてを並び順で返す */
-  save(writes: readonly CategoryWrite[]): Promise<readonly Category[]>;
+  /** 一覧と、その一覧の版を、同じ時点の値として読む。版は一覧を書き換えるたびに増える */
+  snapshot(): Promise<CategorySnapshot>;
+  /**
+   * 書き込みを 1 回のバッチで行い、書いた後のすべてを並び順で返す。
+   * revision は、書き込みを決めるときに読んだ版。その後に別の書き込みで一覧が変わっていれば、何も書かずに CategoriesChanged を返す
+   */
+  save(
+    writes: readonly CategoryWrite[],
+    revision: number,
+  ): Promise<Result<readonly Category[], CategoriesChanged>>;
 }
+
+export type CategorySnapshot = {
+  readonly categories: readonly Category[];
+  /** 一覧の版（settings.category_revision）。読んだ値を save にそのまま渡すだけで、計算には使わない */
+  readonly revision: number;
+};
+
+/** 一覧を読んで書き込みを決めた後に、別の書き込みで一覧が変わった。読み直してからやり直す */
+export type CategoriesChanged = { readonly type: "CategoriesChanged" };
 
 export interface ExpenseRepository {
   /** サイクルの日次支出の合計（デビット払いと外部払いを合わせる） */

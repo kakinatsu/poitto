@@ -56,10 +56,16 @@ export const settings = sqliteTable(
     sweepRepayLabel: text("sweep_repay_label"),
     sweepRepayFixed: integer("sweep_repay_fixed"),
     sweepRepayRatioBp: integer("sweep_repay_ratio_bp"),
+    /**
+     * カテゴリの一覧の版。一覧を書き換えるたびに 1 増やす。
+     * 確かめた一覧と書き込むときの一覧が同じかを、トリガー（migrations/0001_triggers.sql）で照合する
+     */
+    categoryRevision: integer("category_revision").notNull().default(0),
     updatedAt: text("updated_at").notNull(),
   },
   (t) => [
     check("settings_id_check", sql`${t.id} = 1`),
+    check("settings_category_revision_check", sql`${t.categoryRevision} >= 0`),
     check("settings_default_salary_check", sql`${t.defaultSalary} BETWEEN 0 AND 100000000`),
     check("settings_variable_budget_check", sql`${t.variableBudget} BETWEEN 0 AND 100000000`),
     check(
