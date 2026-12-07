@@ -96,7 +96,10 @@ export const ApiError = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("AboveTotalLimit"), scope: TotalLimitScope }),
   /** 409：精算ステップ 4 で確認した合計と、今の外部払いの合計が違う（schema §5.1） */
   z.strictObject({ type: z.literal("ExternalTotalChanged"), latest: boundedAmount }),
-  /** 精算を確定できない。理由はすべて返す（domain-design §9）。状態コードは理由の種類で決める */
+  /**
+   * 精算を確定できない。理由はすべて返す（domain-design §9）。
+   * 状態コードは、409 の種類（今の状態との食い違い・確認待ち）が 1 つでもあれば 409、無ければ 422（domain-design §8）
+   */
   z.strictObject({
     type: z.literal("SettlementNotReady"),
     errors: z.array(CompletionError).min(1),
