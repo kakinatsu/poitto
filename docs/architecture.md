@@ -89,7 +89,7 @@ Rust 等における「コンパイラと型でバグを未然に防ぐ」設計
 
 ### 4.2 公開リポジトリの個人情報・機密対策
 1. **個人の数値・口座情報をコードに書かない**：給料、固定費内訳、借入の返済額などの実数値はコード・SQL・テストに一切記載せず、デプロイ後にアプリ画面（予算マスタ）から D1 へ登録する。テストやドキュメントの例にはすべてダミー値を使用する。
-2. **機密情報は Secrets 管理**：API トークンや VAPID 秘密鍵・公開鍵（Web Push 用）は、Cloudflare ダッシュボード（Worker の `Variables and Secrets` で Type に `Secret` を指定）または `wrangler secret put` で本番環境へ注入し、GitHub Actions には渡さない（手順は [自動デプロイ手順書](deployment.md) 手順 7）。ローカル開発時は `.dev.vars` を使用し、`.gitignore` に登録する。
+2. **機密情報は Secrets 管理**：Cloudflare Access の JWT 検証用設定値（`ACCESS_TEAM_DOMAIN`・`ACCESS_AUD`）や、API トークン・VAPID 秘密鍵・公開鍵（Web Push 用）は、Cloudflare ダッシュボード（Worker の `Variables and Secrets` で Type に `Secret` を指定）または `wrangler secret put` で本番環境へ注入し、GitHub Actions には渡さない（手順は [自動デプロイ手順書](deployment.md) 手順 7）。ローカル開発時は `.dev.vars` を使用し、`.gitignore` に登録する。
 3. **`wrangler.toml` の扱い**：環境固有 ID（`database_id` 等）を含む `wrangler.toml` は `.gitignore` 対象とし、リポジトリにはテンプレートとして `wrangler.toml.example` のみをコミットする。
 
 ## 5. テスト・静的解析・CI 戦略

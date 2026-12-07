@@ -46,7 +46,7 @@ Actions の画面から手動で実行することもできる（workflow_dispat
 
 この章の作業は、リポジトリの管理者が自分の手で行う。開発エージェントは、Secrets の設定や本番への操作を行わない［AGENTS.md §1］。
 
-順番に意味がある。特に、手順 6（Cloudflare Access）は、実際の家計の数値を登録する前に済ませる。
+順番に意味がある。特に、手順 6・7（Cloudflare Access・JWT 検証用 Secrets の登録と公開前チェック）は、実際の家計の数値を登録する前に済ませる。
 
 初期準備は、手元の端末（Wrangler CLI）を極力使わず、Cloudflare ダッシュボードと GitHub のブラウザ操作だけで完結させることを基本とする。端末から Wrangler CLI で行う手順も代替として併記する。
 
@@ -96,34 +96,42 @@ Cloudflare ダッシュボードを開いたときの URL（`dash.cloudflare.com
 
 `D1_DATABASE_ID` は厳密には秘密ではない。それでも Secrets に入れる理由は、公開リポジトリの Actions のログは誰でも読めるため、ログ上で値を伏せたいからである。
 
-### 手順 5：自動デプロイを有効にする
+### 手順 5：自動デプロイを有効にして Worker を作る（まだ非公開）
 
-次の 2 つが揃ってから、「Settings → Secrets and variables → Actions → Variables」で、リポジトリ変数 `DEPLOY_ENABLED` を `true` にする。
+次の 3 つが揃ってから、「Settings → Secrets and variables → Actions → Variables」で、リポジトリ変数 `DEPLOY_ENABLED` を `true` にする。
 
-- アプリの初期構築が main にマージされ、`package.json`、`npm run build`、マイグレーションのフォルダがある。
+- アプリの初期構築および段階 3 のコード（`package.json`、`npm run build`、マイグレーションのフォルダ）が `main` にマージされている。
+- **PR #33 または別の実装 PR で、`wrangler.toml.example` に `workers_dev = false` と `preview_urls = false` が反映され、かつ `wrangler.toml.example` の `routes` 定義と `.github/workflows/deploy.yml` の `CUSTOM_DOMAIN` 必須チェック・置換が取り除かれた構成が `main` にマージされている**（PR #33 の時点では `CUSTOM_DOMAIN` を必須として Wrangler 管理の `routes` を生成する構成のため、この調整が `main` に入る前に有効化すると、手順 4 の 3 つの Secrets だけではマイグレーション前に停止し、`CUSTOM_DOMAIN` を足すと手順 6 のダッシュボード管理方針と食い違う）。
 - 手順 1〜4 が終わっている。
 
-有効にしたあと、Actions の画面から Deploy を手動実行し、初回デプロイが通ることを確かめる。
+有効にしたあと、Actions の画面から Deploy を手動実行し、初回デプロイ（Worker `poitto` の作成と初回マイグレーション）が通ることを確かめる。この時点では `workers_dev = false`・`preview_urls = false` かつ Custom Domain 未割り当てのため、Worker はまだ外部 URL に公開されていない。
 
-### 手順 6：カスタムドメインと Cloudflare Access を設定する（実データの登録より前）
+### 手順 6：カスタムドメインと Cloudflare Access を設定する（一般公開と認証の前段）
 
-本アプリはカスタムドメインで公開する［architecture §4.1］。段階 3 の本番デプロイ（coding-guide §7）より前に、次の前提と手順でドメインと Access を設定する。
+本アプリはカスタムドメインで公開する［architecture §4.1］。手順 5 の初回デプロイで Worker（`poitto`）を作成したあと、外部からアクセスできる公開状態にする前・実際の家計の数値を登録する前に、次の前提と手順でドメインと Access を設定する。
 
 - **前提（Cloudflare で管理しているドメイン）**：ドメインの購入元（レジストラ）は Cloudflare 以外（お名前.com 等）でもよい。Worker を置くのと同じ Cloudflare アカウントにドメイン（ゾーン）が追加され、ネームサーバーが Cloudflare を向いてステータスが `Active` になっていれば使える。既存ドメインの未使用サブドメイン（例：`poitto.<既存ドメイン>`）を割り当ててよい。
 - **DNS レコードを手動で追加しないこと**：カスタムドメインを Worker に割り当てると、Cloudflare が専用の `Worker` タイプの DNS レコードと SSL/TLS 証明書を自動で作成する。先に DNS 画面で手動の `A` / `AAAA` / `CNAME` レコードを作ると、割り当て時に競合して失敗するため追加しない。
 
-1. 初回デプロイで Worker（`poitto`）が作られたあと、Cloudflare ダッシュボードで Worker の「Settings → Domains & Routes → Add → Custom Domain」から未使用のサブドメインを割り当てる。ステータスが `Active` になり、対象ドメインの DNS 一覧に `Worker` タイプのレコードが自動生成されることを確かめる。
-2. `workers.dev` とプレビュー URL を無効化する（`wrangler.toml` に `workers_dev = false` と `preview_urls = false` を設定）。また、**`wrangler.toml` には `route` / `routes` キーを書かない**（カスタムドメインはダッシュボード側だけで管理する）。なお、`wrangler.toml.example` への反映および利用中の wrangler における正確な設定名・挙動の確認は段階 3 で行う。
+1. Cloudflare ダッシュボードで、手順 5 で作成された Worker（`poitto`）の「Settings → Domains & Routes → Add → Custom Domain」から未使用のサブドメインを割り当てる。ステータスが `Active` になり、対象ドメインの DNS 一覧に `Worker` タイプのレコードが自動生成されることを確かめる。
+2. カスタムドメインはダッシュボード側だけで管理し、`wrangler.toml` には `workers_dev = false` と `preview_urls = false` のみを置き、**`route` / `routes` キーは書かない**。
    - **この方針にする理由（防ぎたい失敗）**：①公開リポジトリおよび GitHub Actions の公開ログに独自ドメイン名が露出するのを防ぐ、②CI 用 API トークンに対象ゾーン側の権限を渡さずに済ませる、③`wrangler.toml` に `route` / `routes` を書いてダッシュボードの Custom Domain 設定を上書き・削除してしまうのを防ぐ（[Wrangler Configuration](https://developers.cloudflare.com/workers/wrangler/configuration/) の仕様どおり、`route` / `routes` を置かず `workers_dev = false` とすることでダッシュボード設定を維持する）。トレードオフとして、Worker を作り直す場合のみダッシュボードで再割り当てが必要になる。
-3. カスタムドメインを対象に Cloudflare Access のアプリケーションを作成し、本人のアカウントのみアクセスを許可する（Access はホスト名単位で設定できるため、同じ親ドメインで運用中の他サイトには影響しない。念のため親ドメインにワイルドカードルールがないかだけ確認する）。iPhone ショートカット用エンドポイントだけは、Access をバイパスする設定にする。
-4. 作成した Access アプリケーションの AUD タグとチームドメインを控えておく。これらは Worker 側での JWT 検証に使用する（Worker への設定値の渡し方は段階 3 で決定する）。
-5. 設定後、GitHub Actions から Deploy を再実行し、①Custom Domain が `Active` のまま消えていないこと、②`workers.dev` とプレビュー URL が無効であること、③公開 Actions ログに意図しない URL や機密情報が出ていないことを確かめる。
+3. カスタムドメインを対象に Cloudflare Access のアプリケーションを作成し、本人のアカウントのみアクセスを許可する（Access はホスト名単位で設定できるため、同じ親ドメインで運用中の他サイトには影響しない。念のため親ドメインにワイルドカードルールがないかだけ確認する）。なお、iPhone ショートカット用エンドポイントの Access バイパス設定は、ショートカット連携 API を追加する**段階 4（coding-guide §7）で設定する**（段階 3 の時点では不要なバイパス例外を作らない）。
+4. 作成した Access アプリケーションの **チームドメイン**（`https://` なしのホスト名。例：`myteam.cloudflareaccess.com`）と **AUD タグ** を控えておく。これらは続けて手順 7 で Worker の Secrets として登録する。
 
-公開リポジトリでは、デプロイのログに Worker の URL が出る可能性がある。そのため、Access を設定するまでは、実際の家計の数値を登録しない。
+公開リポジトリでは、デプロイのログに Worker の URL が出る可能性がある。手順 6（Access 設定）と手順 7（Secrets 登録と公開前チェック）が終わるまで、実際の家計の数値を登録しない。
 
-### 手順 7：Workers の Secrets を登録する
+### 手順 7：Workers の Secrets を登録し、公開前チェックを行う
 
-ショートカット用の API トークンと VAPID の鍵などは GitHub Actions に渡さず、Worker の Secrets として直接登録する［architecture §4.2］。
+Cloudflare Access の JWT 検証に使う設定値や、ショートカット用の API トークン・VAPID の鍵などは GitHub Actions に渡さず、Worker の Secrets として直接登録する［architecture §4.2］。
+
+| 名前 | 値 | 必要になる時期 |
+| :--- | :--- | :--- |
+| `ACCESS_TEAM_DOMAIN` | 手順 6 で控えた Access のチームドメイン（**`https://` なし**。例：`myteam.cloudflareaccess.com`） | 段階 3（必須） |
+| `ACCESS_AUD` | 手順 6 で控えた Access アプリケーションの AUD タグ | 段階 3（必須） |
+| ショートカット用 API トークン・VAPID 鍵など | 該当機能の実装時に名前と値を決定 | 段階 4 以降 |
+
+`ACCESS_TEAM_DOMAIN` または `ACCESS_AUD` が未設定だと、Cloudflare Access のログインを通過しても Worker 側の JWT 検証（`src/worker.ts`・`src/api/access-auth.ts`）がすべての API リクエストを `401` で拒否する。また、`ACCESS_TEAM_DOMAIN` に `https://` を含めると発行者（`iss`）や公開鍵 URL の組み立てが崩れて検証に失敗するため、ホスト名だけを登録する。
 
 - **基本手順（Cloudflare ダッシュボード）**：
   1. Worker の「Settings → Variables and Secrets → Add」を開く（[Cloudflare Workers Secrets](https://developers.cloudflare.com/workers/configuration/secrets/)）。
@@ -135,7 +143,10 @@ Cloudflare ダッシュボードを開いたときの URL（`dash.cloudflare.com
 npx wrangler secret put <SECRET_NAME>
 ```
 
-Secret の名前は、該当機能の実装時に決める。
+**公開前チェック**：Secrets を登録したら、実際の家計の数値を登録する前に次の 2 点を確かめる。
+
+1. GitHub Actions から Deploy を再実行し、①Custom Domain が `Active` のまま消えていないこと、②`workers.dev` とプレビュー URL が無効であること、③公開 Actions ログに意図しない URL や機密情報が出ていないことを確かめる。
+2. カスタムドメインへアクセスし、①未認証アクセスが Cloudflare Access で遮断されること、②本人のアカウントでログインしたあと、API を呼ぶ画面操作（初回セットアップなど）が `401` にならず通ることを確かめる。
 
 ## 3. マイグレーションを書くときの約束
 
@@ -235,8 +246,8 @@ npx wrangler d1 time-travel restore poitto --timestamp=<Summary に出ている�
 | Worker の入口ファイル | 確定：`src/worker.ts`（coding-guide §2.1） | ― |
 | マイグレーションのフォルダ構成 | 確定：`migrations`。drizzle-kit 0.31.11 は平らな形（`migrations/0000_<名前>.sql`）で出力し、wrangler がそのまま読めることを確かめた（Issue #18）。`migrations_pattern` は要らない | ― |
 | Node.js のバージョン | 確定：`.node-version` の `24`。`deploy.yml` と `ci.yml` は、このファイルを読む | ― |
-| カスタムドメイン | 方針確定：Cloudflare ダッシュボードで Custom Domain を割り当て、`wrangler.toml` には `route` / `routes` を書かず `workers_dev = false` と `preview_urls = false` のみを設定する（本書 手順 6）。再デプロイ後も Custom Domain が維持されることと `preview_urls = false` の反映は実機で確かめる | 段階 3（実機確認） |
-| Access の JWT 検証用設定値の渡し方 | 未定（チームドメイン・AUD タグ） | 段階 3 |
+| カスタムドメイン | 方針確定：Cloudflare ダッシュボードで Custom Domain を割り当て、`wrangler.toml` には `route` / `routes` を書かず `workers_dev = false` と `preview_urls = false` のみを設定する（本書 手順 5・6）。PR #33 または別 PR で `routes` と `CUSTOM_DOMAIN` 必須チェックを外した構成が `main` に入ったあと、再デプロイ後も Custom Domain が維持されることと `preview_urls = false` の反映を実機で確かめる | 段階 3（実機確認） |
+| Access の JWT 検証用設定値の渡し方 | 方針確定：Worker の Secrets（`ACCESS_TEAM_DOMAIN`・`ACCESS_AUD`）で渡す（本書 手順 7。PR #32 の実装に対応）。登録後に Access ログイン経由の API が `401` にならず通ることは実機で確かめる | 段階 3（実機確認） |
 | API トークンの最小権限 | テンプレート＋D1 Edit で案内している。どこまで削れるかは未確認 | 初回デプロイのあと |
 | `wrangler deploy` のログに出る情報 | Worker の URL が出ると想定している。ほかに伏せたい値が出ないかは未確認 | 初回デプロイのとき、ログを読んで確かめる |
 
