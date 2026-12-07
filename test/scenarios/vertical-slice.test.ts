@@ -233,14 +233,15 @@ describe("失敗の応答（domain-design §8）", () => {
   it("一覧を読んで確かめた後に別の更新が入ったカテゴリの更新は、409 CategoriesChanged", async () => {
     const key = await createKey("k1");
     const deps = buildDeps(jst("2026-12-10T08:00"));
-    const interrupt = { pending: false };
+    // API を通った保存の回数。2 回目（交通費を足す更新）の書き込みの直前に、別の更新を割り込ませる
+    const saves = { count: 0 };
     const app = createApp({
       ...deps,
       categories: {
         ...deps.categories,
         save: async (...args: Parameters<typeof deps.categories.save>) => {
-          if (interrupt.pending) {
-            interrupt.pending = false;
+          saves.count += 1;
+          if (saves.count === 2) {
             await updateCategories(deps, [
               { ...categoryInput("食費"), id: Id.of<"Category">(1).unwrap() },
               categoryInput("日用品"),
@@ -254,7 +255,6 @@ describe("失敗の応答（domain-design §8）", () => {
     const call = caller(app, await accessToken(key));
     await call("POST", "/api/setup", setUpBody);
     await call("PUT", "/api/categories", { categories: [category("食費")] });
-    interrupt.pending = true;
     const r = await call("PUT", "/api/categories", {
       categories: [category("食費", 1), category("交通費")],
     });
