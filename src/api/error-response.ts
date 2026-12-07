@@ -7,6 +7,7 @@ import type { RecordExpenseError } from "../domain/expense/expense";
 import type { OccurredOnError } from "../domain/expense/occurred-on";
 import type { CalendarOutOfRange } from "../usecase/dashboard/get-dashboard";
 import type { CategoryNotFound } from "../usecase/expense/record-expense";
+import type { CategoriesChanged } from "../usecase/ports";
 import type { NotSetUp } from "../usecase/setup/require-setup";
 
 /** api が扱う、ユースケースの想定内の失敗 */
@@ -17,6 +18,7 @@ export type UsecaseError =
   | CategoryNotFound
   | RecordExpenseError
   | CategoryUpdateError
+  | CategoriesChanged
   | CalendarOutOfRange;
 
 export type Failure = { readonly status: ContentfulStatusCode; readonly body: ErrorResponse };
@@ -41,6 +43,15 @@ export const invalidRequest = (error: ValidationError): Failure =>
       message: issue.message,
     })),
   });
+
+/**
+ * 本文が JSON として読めない（途中で切れた JSON・空の本文）。Hono の検証は Zod に渡す前にこれを 400 の例外にするので、
+ * app.ts の onError で受け、契約どおり 400 InvalidRequest にそろえる
+ */
+export const malformedBody: Failure = failure(400, {
+  type: "InvalidRequest",
+  issues: [{ path: [], message: "本文が JSON として読めません" }],
+});
 
 export const toFailure = (error: UsecaseError): Failure => {
   switch (error.type) {
@@ -68,6 +79,8 @@ export const toFailure = (error: UsecaseError): Failure => {
       });
     case "ActiveCategoryMissing":
       return failure(409, { type: "ActiveCategoryMissing", categoryId: error.id });
+    case "CategoriesChanged":
+      return failure(409, { type: "CategoriesChanged" });
     case "CategoryNameDuplicated":
       return failure(422, { type: "CategoryNameDuplicated", name: error.name });
     case "ShortcutDefaultCategoryArchived":

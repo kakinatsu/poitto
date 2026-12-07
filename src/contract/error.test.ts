@@ -106,6 +106,7 @@ describe("ApiError・ErrorResponse（失敗の応答、domain-design §8）", ()
     [{ type: "AboveTotalLimit", scope: "week_expenses" }],
     [{ type: "CategoryNameDuplicated", name: "食費" }],
     [{ type: "ActiveCategoryMissing", categoryId: 1 }],
+    [{ type: "CategoriesChanged" }],
     [{ type: "ExternalTotalChanged", latest: 0 }],
     [{ type: "SettlementNotReady", errors: [{ type: "SalaryMissing" }] }],
   ])("%j を受け付ける", (error) => {
@@ -125,6 +126,7 @@ describe("ApiError・ErrorResponse（失敗の応答、domain-design §8）", ()
     [{ type: "CategoryNameDuplicated", name: "" }],
     [{ type: "ActiveCategoryMissing" }],
     [{ type: "ActiveCategoryMissing", categoryId: 0 }],
+    [{ type: "CategoriesChanged", categoryId: 1 }],
     [{ type: "ExternalTotalChanged" }],
     [{ type: "SettlementNotReady", errors: [] }],
     [{ type: "Unknown" }],
