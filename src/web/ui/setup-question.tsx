@@ -71,13 +71,16 @@ export const SetupQuestion = (props: Props) => {
       >
         <Card>
           <Heading>{copy.title}</Heading>
-          <TextField
-            label={copy.example}
-            value={props.value}
-            onChange={props.onChange}
-            inputMode="numeric"
-            suffix={copy.suffix}
-          />
+          {/* 送信と読み直しが終わるまで、入力を止める */}
+          <fieldset disabled={props.submitting} className="contents">
+            <TextField
+              label={copy.example}
+              value={props.value}
+              onChange={props.onChange}
+              inputMode="numeric"
+              suffix={copy.suffix}
+            />
+          </fieldset>
           <Note>分からないとき：{copy.unknown}</Note>
           {props.kind === "balance" ? <Note>{budgetNote(props.budgetText)}</Note> : null}
           <ErrorText message={props.error} />

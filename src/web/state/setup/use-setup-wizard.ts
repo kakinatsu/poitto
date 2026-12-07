@@ -82,11 +82,12 @@ export const useSetupWizard = (onDone: () => Promise<void>) => {
         }),
       SetUpResponse,
     );
-    setSubmitting(false);
     if (result.kind === "ok") {
+      // 一覧の読み直しが終わって画面が切り替わるまで、送信中のまま入力を止めておく
       await onDone();
       return;
     }
+    setSubmitting(false);
     setError(failureMessage(result));
   };
 
