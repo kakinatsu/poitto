@@ -582,12 +582,14 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 | `CategoryArchived` | 422 | アーカイブ済みのカテゴリは指定できないことを示す |
 | `AboveTotalLimit`（`scope`：`cycle_expenses`・`week_expenses`・`cycle_top_ups`・`master`・`step2`。すでに記録した値との合計が 1兆円を超える） | 422 | どの上限を超えたか（サイクルの日次支出・暦週の日次支出・途中補充・マスタ・ステップ 2）を示し、その入力を受け付けない。すでに受け付けた入力は変えない［要件 §6 合計の上限］ |
 | `ExternalTotalChanged`（`latest` 付き。ステップ 4 の保存で、送信した `recordedTotal` が今の合計と一致しない） | 409 | ステップ 4 に留まり、最新の合計を示す |
-| `SettlementNotReady`（`errors` に `CompletionError` を 1 件以上入れてすべて返す。状態コードは理由の種類で決める） | 422 ／ 409 | 含まれる理由に応じて該当ステップへ戻す・確認ダイアログを出す（下の内訳を参照） |
+| `SettlementNotReady`（`errors` に `CompletionError` を 1 件以上入れてすべて返す。状態コードは下の内訳で決める） | 409 ／ 422 | 含まれる理由に応じて該当ステップへ戻す・確認ダイアログを出す（下の内訳を参照） |
 | `NotLatest`・`NextCycleNotEmpty` | 409 | 取り消せない理由を表示する |
 | `CompleteConflict`・`UndoConflict`（バッチ中の割り込み） | 409 | 最新の状態を読み直して、もう一度試すよう促す |
 | `InternalError`（想定外の例外） | 500 | ― |
 
-`SettlementNotReady` の `errors`（`CompletionError`）ごとの状態コードと画面の扱いは次のとおりとする。
+`SettlementNotReady` の状態コードは、`errors` に下の表で 409 の種類が 1 つでも含まれれば 409、含まれなければ（422 の種類だけなら）422 とする。たとえば `SalaryMissing`（422）と `DebitBalanceStale`（409）が同時にあれば 409 を返す。今の状態と食い違っていると、足りない入力を埋めても確定できないため、状態の食い違いを優先して知らせる。どちらの場合も、本文の `errors` には理由をすべて入れる（§9）。
+
+`errors`（`CompletionError`）ごとの状態コードと画面の扱いは次のとおりとする。
 
 | `CompletionError` | 状態コード | 画面の扱い |
 | :--- | :--- | :--- |
