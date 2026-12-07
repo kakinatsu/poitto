@@ -1,7 +1,8 @@
+import { Result } from "better-result";
 import { asc, eq, inArray, sql } from "drizzle-orm";
 import type { Category, CategoryWrite } from "../../domain/category/category";
 import type { CategoryRepository } from "../../usecase/ports";
-import type { Database } from "../client";
+import { type Database, failedWith, onlyRow } from "../client";
 import {
   readFlag,
   readId,
@@ -10,7 +11,7 @@ import {
   readText,
   writeInstant,
 } from "../column-codec";
-import { categories } from "../schema";
+import { categories, settings } from "../schema";
 
 type CategoryRow = typeof categories.$inferSelect;
 
@@ -44,18 +45,24 @@ export const categoryRepository = (db: Database): CategoryRepository => {
     }
   };
 
-  const list = async (): Promise<readonly Category[]> => {
-    // 並び順が同じなら（送らなかったアーカイブ済みは並び順を変えない）、作った順にする
-    const rows = await db
-      .select()
-      .from(categories)
-      .orderBy(asc(categories.sortOrder), asc(categories.id));
-    return rows.map(readCategory);
-  };
+  // 並び順が同じなら（送らなかったアーカイブ済みは並び順を変えない）、作った順にする
+  const listQuery = () =>
+    db.select().from(categories).orderBy(asc(categories.sortOrder), asc(categories.id));
+
+  const list = async (): Promise<readonly Category[]> => (await listQuery()).map(readCategory);
 
   return {
     list,
-    async save(writes) {
+    async snapshot() {
+      // 一覧と版を 1 回のバッチ（トランザクション）で読み、同じ時点の値にする
+      const [rows, revisions] = await db.batch([
+        listQuery(),
+        db.select({ revision: settings.categoryRevision }).from(settings),
+      ]);
+      const { revision } = onlyRow(revisions, "settings.category_revision");
+      return { categories: rows.map(readCategory), revision };
+    },
+    async save(writes, revision) {
       const updatedIds = writes.flatMap((w) => (w.kind === "update" ? [w.id] : []));
       // UNIQUE は 1 文ごとに確かめられるので、名前の入れ替え（A↔B）をそのまま書くと途中で重複する。
       // そこで、更新する行の名前をいったん重ならない仮の名前にしてから、更新・追加の順に書く。
@@ -68,11 +75,22 @@ export const categoryRepository = (db: Database): CategoryRepository => {
         ...writes.filter((w) => w.kind === "update"),
         ...writes.filter((w) => w.kind === "insert"),
       ].map(statement);
-      if (statements.length > 0) {
-        // 途中で失敗したら、仮の名前を含めてすべて取り消されるよう、1 回のバッチ（トランザクション）で書く
-        await db.batch([release, ...statements]);
+      if (statements.length === 0) {
+        return Result.ok(await list());
       }
-      return list();
+      // 最初に版を「読んだ版 + 1」へ上げる。読んだ後に別の書き込みが版を上げていれば、
+      // トリガー（migrations/0001_triggers.sql）が止め、仮の名前を含めてバッチ全体が取り消される
+      const bump = db.update(settings).set({ categoryRevision: revision + 1 });
+      try {
+        // 途中で失敗したら、すべて取り消されるよう、1 回のバッチ（トランザクション）で書く
+        await db.batch([bump, release, ...statements]);
+      } catch (error) {
+        if (failedWith(error, "categories_changed")) {
+          return Result.err({ type: "CategoriesChanged" });
+        }
+        throw error;
+      }
+      return Result.ok(await list());
     },
   };
 };

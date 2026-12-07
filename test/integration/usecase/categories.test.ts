@@ -137,4 +137,76 @@ describe("listCategories・updateCategories", () => {
       Result.err({ type: "ShortcutDefaultCategoryArchived" }),
     );
   });
+
+  describe("同時の更新（domain-design §7.1：古い一覧からの更新は拒む）", () => {
+    const sortOrders = async () =>
+      (
+        await env.DB.prepare("SELECT name, sort_order FROM categories ORDER BY id").all<{
+          name: string;
+          sort_order: number;
+        }>()
+      ).results.map((r) => [r.name, r.sort_order]);
+
+    it("同じ一覧を読んだ 2 つの更新のうち、後から書くほうは何も書かずに CategoriesChanged", async () => {
+      const deps = await setUpDeps();
+      await updateCategories(deps, [input(null, "食費")]);
+      // 後の更新（交通費の追加）が一覧を読んで確かめた後、書く直前に、先の更新（日用品の追加）が割り込む
+      const interrupted = {
+        ...deps,
+        categories: {
+          ...deps.categories,
+          save: async (...args: Parameters<typeof deps.categories.save>) => {
+            const first = await updateCategories(deps, [input(1, "食費"), input(null, "日用品")]);
+            expect(first.isOk()).toBe(true);
+            return deps.categories.save(...args);
+          },
+        },
+      };
+      expect(
+        await updateCategories(interrupted, [input(1, "食費"), input(null, "交通費")]),
+      ).toEqual(Result.err({ type: "CategoriesChanged" }));
+      // 交通費は書かれず、並び順も重ならない（取り消し前は、日用品と交通費がどちらも sort_order 1 になった）
+      expect(await sortOrders()).toEqual([
+        ["食費", 0],
+        ["日用品", 1],
+      ]);
+    });
+
+    it("割り込まれた側も、読み直した一覧から作り直せば通る", async () => {
+      const deps = await setUpDeps();
+      await updateCategories(deps, [input(null, "食費")]);
+      await updateCategories(deps, [input(1, "食費"), input(null, "日用品")]);
+      expect(
+        (
+          await updateCategories(deps, [
+            input(1, "食費"),
+            input(2, "日用品"),
+            input(null, "交通費"),
+          ])
+        ).isOk(),
+      ).toBe(true);
+      expect(await sortOrders()).toEqual([
+        ["食費", 0],
+        ["日用品", 1],
+        ["交通費", 2],
+      ]);
+    });
+
+    it("版は、書き換えるたびに 1 ずつ増える", async () => {
+      const deps = await setUpDeps();
+      expect((await deps.categories.snapshot()).revision).toBe(0);
+      await updateCategories(deps, [input(null, "食費")]);
+      await updateCategories(deps, [input(1, "外食")]);
+      expect((await deps.categories.snapshot()).revision).toBe(2);
+    });
+
+    it("想定外の失敗（版の照合以外）は、そのまま例外にする", async () => {
+      const deps = await setUpDeps();
+      await env.DB.prepare("DROP TRIGGER settings_category_revision_guard").run();
+      await env.DB.prepare(
+        "CREATE TRIGGER boom BEFORE UPDATE OF category_revision ON settings BEGIN SELECT RAISE(ABORT, 'boom'); END",
+      ).run();
+      await expect(updateCategories(deps, [input(null, "食費")])).rejects.toThrow();
+    });
+  });
 });
