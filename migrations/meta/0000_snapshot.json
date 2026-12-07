@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "add92a63-51dc-43ed-b401-11a1f7f72388",
+  "id": "41fce7b2-b26b-4b74-a1c0-14b5aa76b008",
   "prevId": "00000000-0000-0000-0000-000000000000",
   "tables": {
     "categories": {
@@ -496,6 +496,14 @@
           "notNull": false,
           "autoincrement": false
         },
+        "category_revision": {
+          "name": "category_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
         "updated_at": {
           "name": "updated_at",
           "type": "text",
@@ -526,6 +534,10 @@
         "settings_id_check": {
           "name": "settings_id_check",
           "value": "\"settings\".\"id\" = 1"
+        },
+        "settings_category_revision_check": {
+          "name": "settings_category_revision_check",
+          "value": "\"settings\".\"category_revision\" >= 0"
         },
         "settings_default_salary_check": {
           "name": "settings_default_salary_check",

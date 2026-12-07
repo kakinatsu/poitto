@@ -76,3 +76,12 @@ CREATE TRIGGER `debit_top_ups_change_delete` AFTER DELETE ON `debit_top_ups`
 BEGIN
   UPDATE `cycles` SET `debit_change_count` = `debit_change_count` + 1 WHERE `id` = OLD.`cycle_id`;
 END;
+--> statement-breakpoint
+-- カテゴリの一覧を書き換えるバッチは、最初に版を「読んだ版 + 1」へ上げる（db/repositories/category-repository.ts）。
+-- 読んだ後に別の書き込みが版を上げていれば、ここで止め、バッチ全体を取り消す（domain-design §7.1 の、古い一覧からの更新を拒む）。
+-- db 層はメッセージの categories_changed で、この失敗を見分ける。
+CREATE TRIGGER `settings_category_revision_guard` BEFORE UPDATE OF `category_revision` ON `settings`
+WHEN NEW.`category_revision` <> OLD.`category_revision` + 1
+BEGIN
+  SELECT RAISE(ABORT, 'categories_changed');
+END;

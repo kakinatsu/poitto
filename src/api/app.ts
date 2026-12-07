@@ -1,5 +1,6 @@
 // API の入口（coding-guide §4.6）。ハンドラーは「検証 → ユースケースの呼び出し → 応答への対応づけ」だけを行う。
-import { Hono } from "hono";
+import { type Context, Hono } from "hono";
+import { HTTPException } from "hono/http-exception";
 import type {
   CategoryRepository,
   Clock,
@@ -8,7 +9,7 @@ import type {
   SetupRepository,
 } from "../usecase/ports";
 import { type AccessAuthConfig, accessAuth } from "./access-auth";
-import { internalError } from "./error-response";
+import { internalError, malformedBody } from "./error-response";
 import { categoryRoutes } from "./routes/categories";
 import { dashboardRoutes } from "./routes/dashboard";
 import { expenseRoutes } from "./routes/expenses";
@@ -34,10 +35,32 @@ export const createApp = (deps: ApiDeps) =>
     .route("/", categoryRoutes(deps))
     .route("/", expenseRoutes(deps))
     .route("/", dashboardRoutes(deps))
-    // 想定外の失敗（D1 に接続できないなど）は 500 にまとめる。中身は応答に出さず、ログにだけ残す（coding-guide §4.4）
     .onError((error, c) => {
-      console.error(error);
+      // 本文が JSON として読めないと、Hono の検証が Zod に渡す前に 400 の例外を投げる。契約どおり InvalidRequest にする
+      if (error instanceof HTTPException && error.status === 400) {
+        return c.json(malformedBody.body, malformedBody.status);
+      }
+      // 想定外の失敗（D1 に接続できないなど）は 500 にまとめる。中身は応答に出さない（coding-guide §4.4）
+      logUnexpected(error, c);
       return c.json(internalError.body, internalError.status);
     });
+
+/**
+ * 想定外の失敗をログに残す。例外のメッセージや本体は出さない。
+ * Drizzle のクエリの失敗はメッセージに SQL の引数（支出の金額やメモ）を含むので、Worker のログに家計の値が残りうるため。
+ * 代わりに、失敗の種類・操作・照合用の ID（Cloudflare の cf-ray）だけを出す
+ */
+const logUnexpected = (error: unknown, c: Context) => {
+  const nameOf = (e: unknown) => (e instanceof Error ? e.name : typeof e);
+  console.error(
+    JSON.stringify({
+      event: "unexpected_error",
+      error: nameOf(error),
+      cause: error instanceof Error && error.cause !== undefined ? nameOf(error.cause) : null,
+      operation: `${c.req.method} ${c.req.routePath}`,
+      rayId: c.req.header("cf-ray") ?? null,
+    }),
+  );
+};
 
 export type App = ReturnType<typeof createApp>;

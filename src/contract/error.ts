@@ -96,6 +96,8 @@ export const ApiError = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("CategoryNameDuplicated"), name }),
   /** 409：使っているカテゴリを送っていない。画面が古い一覧を持っている（domain-design §7.1） */
   z.strictObject({ type: z.literal("ActiveCategoryMissing"), categoryId: entityId }),
+  /** 409：一覧を読んで確かめた後に、別の更新で一覧が変わった。読み直してからやり直す（domain-design §7.1） */
+  z.strictObject({ type: z.literal("CategoriesChanged") }),
   /** 422：ショートカットの既定カテゴリはアーカイブできない（schema §8 Q5） */
   z.strictObject({ type: z.literal("ShortcutDefaultCategoryArchived") }),
   /** 422：合計の上限を超える入力。その入力を受け付けない（要件 §6 合計の上限） */

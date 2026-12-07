@@ -1,13 +1,17 @@
 // 段階 3 の縦串（coding-guide §7）：初回セットアップ → カテゴリの登録 → 支出の記録 → ダッシュボードに反映
 // 応答は contract のスキーマで読み、API と画面が共有する形とずれていないことも確かめる
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
+import { createApp } from "../../src/api/app";
 import { ListCategoriesResponse } from "../../src/contract/category";
 import { GetDashboardResponse } from "../../src/contract/dashboard";
 import { ErrorResponse } from "../../src/contract/error";
 import { RecordExpenseResponse } from "../../src/contract/expense";
 import { SetUpResponse } from "../../src/contract/setup";
-import { jst, useFreshDatabase } from "../integration/deps";
-import { accessToken, createKey } from "./access-token";
+import { Id } from "../../src/domain/ids";
+import { NonEmptyText } from "../../src/domain/non-empty-text";
+import { updateCategories } from "../../src/usecase/category/categories";
+import { buildDeps, jst, useFreshDatabase } from "../integration/deps";
+import { AUDIENCE, accessToken, createKey, TEAM_DOMAIN } from "./access-token";
 import { buildApp, caller } from "./app";
 
 useFreshDatabase();
@@ -24,6 +28,15 @@ const category = (name: string, id: number | null = null) => ({
   defaultPaymentKind: "debit",
   cycleLimit: null,
   countsTowardDailyCap: true,
+  archived: false,
+});
+
+const categoryInput = (name: string) => ({
+  id: null,
+  name: NonEmptyText.of(name).unwrap(),
+  defaultPaymentKind: "debit" as const,
+  cycleLimit: null,
+  countsTowardDailyCap: false,
   archived: false,
 });
 
@@ -155,5 +168,96 @@ describe("失敗の応答（domain-design §8）", () => {
     const r = await call("GET", "/api/dashboard");
     expect(r.status).toBe(500);
     expect(r.body).toEqual({ error: { type: "InternalError" } });
+  });
+
+  it("想定外の失敗のログには、種類と操作だけを出し、SQL の引数（金額・メモ）を出さない", async () => {
+    const { call } = await start();
+    await call("POST", "/api/setup", setUpBody);
+    await call("PUT", "/api/categories", { categories: [category("食費")] });
+    const { env } = await import("cloudflare:workers");
+    // 支出の書き込みだけを失敗させる
+    await env.DB.prepare(
+      "CREATE TRIGGER boom BEFORE INSERT ON expenses BEGIN SELECT RAISE(ABORT, 'boom'); END",
+    ).run();
+    const logged = vi.spyOn(console, "error").mockImplementation(() => undefined);
+    try {
+      const r = await call("POST", "/api/expenses", {
+        amount: 987_654,
+        categoryId: 1,
+        memo: "ひみつのメモ",
+      });
+      expect(r.status).toBe(500);
+      expect(logged).toHaveBeenCalledTimes(1);
+      const line = String(logged.mock.calls[0]?.[0]);
+      expect(JSON.parse(line)).toEqual({
+        event: "unexpected_error",
+        error: expect.any(String),
+        cause: expect.any(String),
+        operation: "POST /api/expenses",
+        rayId: null,
+      });
+      expect(line).not.toContain("987654");
+      expect(line).not.toContain("ひみつのメモ");
+    } finally {
+      logged.mockRestore();
+    }
+  });
+
+  it("本文が JSON として読めないときは、500 ではなく 400 InvalidRequest", async () => {
+    const key = await createKey("k1");
+    const { app } = buildApp(key);
+    const token = await accessToken(key);
+    const send = async (body: string) => {
+      const response = await app.request("/api/setup", {
+        method: "POST",
+        headers: { "Cf-Access-Jwt-Assertion": token, "Content-Type": "application/json" },
+        body,
+      });
+      return { status: response.status, body: await response.json() };
+    };
+    const invalid = {
+      error: {
+        type: "InvalidRequest",
+        issues: [{ path: [], message: "本文が JSON として読めません" }],
+      },
+    };
+    // 途中で切れた JSON と、空の本文
+    expect(await send('{"payday": 25, "defaultSal')).toEqual({ status: 400, body: invalid });
+    expect(await send("")).toEqual({ status: 400, body: invalid });
+    // 読める JSON で形が違うものは、これまでどおり Zod の検証の 400
+    const empty = await send("{}");
+    expect(empty.status).toBe(400);
+    expect(ErrorResponse.parse(empty.body).error.type).toBe("InvalidRequest");
+  });
+
+  it("一覧を読んで確かめた後に別の更新が入ったカテゴリの更新は、409 CategoriesChanged", async () => {
+    const key = await createKey("k1");
+    const deps = buildDeps(jst("2026-12-10T08:00"));
+    const interrupt = { pending: false };
+    const app = createApp({
+      ...deps,
+      categories: {
+        ...deps.categories,
+        save: async (...args: Parameters<typeof deps.categories.save>) => {
+          if (interrupt.pending) {
+            interrupt.pending = false;
+            await updateCategories(deps, [
+              { ...categoryInput("食費"), id: Id.of<"Category">(1).unwrap() },
+              categoryInput("日用品"),
+            ]);
+          }
+          return deps.categories.save(...args);
+        },
+      },
+      access: { teamDomain: TEAM_DOMAIN, audience: AUDIENCE, keys: async () => [key.publicJwk] },
+    });
+    const call = caller(app, await accessToken(key));
+    await call("POST", "/api/setup", setUpBody);
+    await call("PUT", "/api/categories", { categories: [category("食費")] });
+    interrupt.pending = true;
+    const r = await call("PUT", "/api/categories", {
+      categories: [category("食費", 1), category("交通費")],
+    });
+    expect(r).toEqual({ status: 409, body: { error: { type: "CategoriesChanged" } } });
   });
 });
