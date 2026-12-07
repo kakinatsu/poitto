@@ -1,8 +1,48 @@
-// Workers の入口（coding-guide §2.1）。
-// 依存の組み立てと HTTP・Cron の受け口は、段階 3（細い縦串）で作る。
-// それまでは、どのリクエストにも 404 を返す。
+// Workers の入口（coding-guide §2.1）。db と runtime の実装を組み立て、api に渡す。
+import { createApp } from "./api/app";
+import { database } from "./db/client";
+import { categoryRepository } from "./db/repositories/category-repository";
+import { dashboardRepository } from "./db/repositories/dashboard-repository";
+import { expenseRepository } from "./db/repositories/expense-repository";
+import { setupRepository } from "./db/repositories/setup-repository";
+import { accessKeys } from "./runtime/access-keys";
+import { systemClock } from "./runtime/clock";
+
+/** wrangler.toml のバインディングと、wrangler secret put で入れる値（docs/deployment.md 手順 7） */
+export type Env = {
+  readonly DB: D1Database;
+  /** Cloudflare Access のチームドメイン（例：myteam.cloudflareaccess.com） */
+  readonly ACCESS_TEAM_DOMAIN?: string;
+  /** Access アプリケーションの AUD タグ */
+  readonly ACCESS_AUD?: string;
+};
+
+/** 公開鍵は Worker のインスタンスの中で覚えておく（runtime/access-keys.ts）。チームドメインごとに 1 つ */
+const keyCache = new Map<string, ReturnType<typeof accessKeys>>();
+
+const accessConfig = (env: Env) => {
+  const teamDomain = env.ACCESS_TEAM_DOMAIN?.trim();
+  const audience = env.ACCESS_AUD?.trim();
+  if (!teamDomain || !audience) {
+    console.error("ACCESS_TEAM_DOMAIN か ACCESS_AUD が未設定のため、すべての API を拒否します");
+    return null;
+  }
+  const keys = keyCache.get(teamDomain) ?? accessKeys(teamDomain);
+  keyCache.set(teamDomain, keys);
+  return { teamDomain, audience, keys };
+};
+
 export default {
-  fetch(): Response {
-    return new Response("Not Found", { status: 404 });
+  fetch(request, env, ctx) {
+    const db = database(env.DB);
+    const app = createApp({
+      setup: setupRepository(db),
+      categories: categoryRepository(db),
+      expenses: expenseRepository(db),
+      dashboard: dashboardRepository(db),
+      clock: systemClock,
+      access: accessConfig(env),
+    });
+    return app.fetch(request, env, ctx);
   },
-} satisfies ExportedHandler;
+} satisfies ExportedHandler<Env>;

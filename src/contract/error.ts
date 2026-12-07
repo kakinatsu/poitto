@@ -61,7 +61,7 @@ export type NotFoundResource = z.infer<typeof NotFoundResource>;
 
 /**
  * 失敗の応答の中身（domain-design §8）。状態コードとの対応は api で決める。
- * マスタの編集に固有の失敗（名前の重複など）は、そのユースケースを作るときに足す
+ * マスタの編集に固有の失敗は、そのユースケースを作るときに足す（カテゴリは段階 3 で足した）
  */
 export const ApiError = z.discriminatedUnion("type", [
   /** 400：入力の形が不正（Zod の検証に失敗） */
@@ -92,6 +92,12 @@ export const ApiError = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("DefaultCategoryNotSet") }),
   /** 422 */
   z.strictObject({ type: z.literal("CategoryArchived") }),
+  /** 422：カテゴリの名前が、ほかのカテゴリ（アーカイブ済みを含む）と同じ（schema §3.2） */
+  z.strictObject({ type: z.literal("CategoryNameDuplicated"), name }),
+  /** 409：使っているカテゴリを送っていない。画面が古い一覧を持っている（domain-design §7.1） */
+  z.strictObject({ type: z.literal("ActiveCategoryMissing"), categoryId: entityId }),
+  /** 422：ショートカットの既定カテゴリはアーカイブできない（schema §8 Q5） */
+  z.strictObject({ type: z.literal("ShortcutDefaultCategoryArchived") }),
   /** 422：合計の上限を超える入力。その入力を受け付けない（要件 §6 合計の上限） */
   z.strictObject({ type: z.literal("AboveTotalLimit"), scope: TotalLimitScope }),
   /** 409：精算ステップ 4 で確認した合計と、今の外部払いの合計が違う（schema §5.1） */
