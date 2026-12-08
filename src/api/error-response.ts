@@ -5,9 +5,14 @@ import { PlainDate } from "../domain/calendar/plain-date";
 import type { CategoryUpdateError } from "../domain/category/category";
 import type { RecordExpenseError } from "../domain/expense/expense";
 import type { OccurredOnError } from "../domain/expense/occurred-on";
+import type { RecurringCostUpdateError } from "../domain/recurring-cost/recurring-cost";
 import type { CalendarOutOfRange } from "../usecase/dashboard/get-dashboard";
 import type { CategoryNotFound } from "../usecase/expense/record-expense";
-import type { CategoriesChanged } from "../usecase/ports";
+import type {
+  CategoriesChanged,
+  RecurringCostsChanged,
+  SettingsUpdateError,
+} from "../usecase/ports";
 import type { NotSetUp } from "../usecase/setup/require-setup";
 
 /** api が扱う、ユースケースの想定内の失敗 */
@@ -19,7 +24,10 @@ export type UsecaseError =
   | RecordExpenseError
   | CategoryUpdateError
   | CategoriesChanged
-  | CalendarOutOfRange;
+  | CalendarOutOfRange
+  | RecurringCostUpdateError
+  | RecurringCostsChanged
+  | SettingsUpdateError;
 
 export type Failure = { readonly status: ContentfulStatusCode; readonly body: ErrorResponse };
 
@@ -85,6 +93,17 @@ export const toFailure = (error: UsecaseError): Failure => {
       return failure(422, { type: "CategoryNameDuplicated", name: error.name });
     case "ShortcutDefaultCategoryArchived":
       return failure(422, { type: "ShortcutDefaultCategoryArchived" });
+    case "RecurringCostNotFound":
+      return failure(404, { type: "NotFound", resource: "recurring_cost" });
+    case "RecurringCostIdDuplicated":
+      return failure(400, {
+        type: "InvalidRequest",
+        issues: [{ path: ["recurringCosts"], message: `id ${error.id} が 2 回あります` }],
+      });
+    case "ActiveRecurringCostMissing":
+      return failure(409, { type: "ActiveRecurringCostMissing", recurringCostId: error.id });
+    case "RecurringCostsChanged":
+      return failure(409, { type: "RecurringCostsChanged" });
     case "CalendarOutOfRange":
       return internalError;
   }

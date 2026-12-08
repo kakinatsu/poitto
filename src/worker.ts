@@ -4,6 +4,8 @@ import { database } from "./db/client";
 import { categoryRepository } from "./db/repositories/category-repository";
 import { dashboardRepository } from "./db/repositories/dashboard-repository";
 import { expenseRepository } from "./db/repositories/expense-repository";
+import { recurringCostRepository } from "./db/repositories/recurring-cost-repository";
+import { settingsRepository } from "./db/repositories/settings-repository";
 import { setupRepository } from "./db/repositories/setup-repository";
 import { accessKeys } from "./runtime/access-keys";
 import { systemClock } from "./runtime/clock";
@@ -39,6 +41,8 @@ export default {
       setup: setupRepository(db),
       categories: categoryRepository(db),
       expenses: expenseRepository(db),
+      recurringCosts: recurringCostRepository(db),
+      settings: settingsRepository(db),
       dashboard: dashboardRepository(db),
       clock: systemClock,
       access: accessConfig(env),

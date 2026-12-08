@@ -36,12 +36,14 @@ const serviceA: RecurringCost = {
   renewalMonth: month(11),
 };
 const electricity: RecurringCost = {
+  referenceAmount: null,
   kind: "variable",
   id: id(3),
   name: text("電気代"),
   costGroup: "living",
 };
 const water: RecurringCost = {
+  referenceAmount: null,
   kind: "occasional",
   id: id(4),
   name: text("水道代"),

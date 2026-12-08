@@ -98,6 +98,10 @@ export const ApiError = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("ActiveCategoryMissing"), categoryId: entityId }),
   /** 409：一覧を読んで確かめた後に、別の更新で一覧が変わった。読み直してからやり直す（domain-design §7.1） */
   z.strictObject({ type: z.literal("CategoriesChanged") }),
+  /** 409：使っている定期支出を送っていない */
+  z.strictObject({ type: z.literal("ActiveRecurringCostMissing"), recurringCostId: entityId }),
+  /** 409：読み取り後に別の更新が入った */
+  z.strictObject({ type: z.literal("RecurringCostsChanged") }),
   /** 422：ショートカットの既定カテゴリはアーカイブできない（schema §8 Q5） */
   z.strictObject({ type: z.literal("ShortcutDefaultCategoryArchived") }),
   /** 422：合計の上限を超える入力。その入力を受け付けない（要件 §6 合計の上限） */

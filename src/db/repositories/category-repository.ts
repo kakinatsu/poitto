@@ -98,6 +98,9 @@ export const categoryRepository = (db: Database): CategoryRepository => {
         if (failedWith(error, "categories_changed")) {
           return Result.err({ type: "CategoriesChanged" });
         }
+        if (failedWith(error, "shortcut_default_category_archived")) {
+          return Result.err({ type: "ShortcutDefaultCategoryArchived" });
+        }
         throw error;
       }
       return Result.ok(await list());

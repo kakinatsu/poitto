@@ -28,6 +28,9 @@ const apiErrorMessage = (error: ApiError): string => {
     case "ActiveCategoryMissing":
     case "CategoriesChanged":
       return "カテゴリの一覧が古くなっています。ページを再読み込みしてください。";
+    case "ActiveRecurringCostMissing":
+    case "RecurringCostsChanged":
+      return "定期支出の一覧が古くなっています。ページを再読み込みしてください。";
     case "CategoryNameDuplicated":
       return `「${error.name}」は同じ名前のカテゴリがあります。別の名前にしてください。`;
     case "AboveTotalLimit":

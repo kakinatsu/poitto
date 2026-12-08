@@ -11,7 +11,7 @@ import {
   valid,
   writeInstant,
 } from "../../../src/db/column-codec";
-import { readSweepRule, sweepRuleColumns } from "../../../src/db/repositories/setup-repository";
+import { readSweepRule, sweepRuleColumns } from "../../../src/db/settings-row";
 import { PlainDate } from "../../../src/domain/calendar/plain-date";
 
 describe("列の値の変換", () => {
@@ -69,6 +69,7 @@ describe("readSweepRule（schema §3.1）", () => {
     sweepRepayFixed: null,
     sweepRepayRatioBp: null,
     categoryRevision: 0,
+    recurringCostRevision: 0,
     updatedAt: "x",
   };
 

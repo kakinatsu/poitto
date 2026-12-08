@@ -3,12 +3,19 @@
 import { env } from "cloudflare:workers";
 import { getTableConfig } from "drizzle-orm/sqlite-core";
 import { describe, expect, it } from "vitest";
-import { categories, cycles, debitTopUps, expenses, settings } from "../../../src/db/schema";
+import {
+  categories,
+  cycles,
+  debitTopUps,
+  expenses,
+  recurringCosts,
+  settings,
+} from "../../../src/db/schema";
 
 const migrationSql = env.TEST_MIGRATIONS.flatMap((m) => m.queries).join("\n");
 
 describe("schema.ts と migrations/ の対応", () => {
-  for (const table of [categories, settings, cycles, expenses, debitTopUps]) {
+  for (const table of [categories, settings, cycles, expenses, debitTopUps, recurringCosts]) {
     const config = getTableConfig(table);
     it(`${config.name}：テーブル・列・CHECK・インデックスが、マイグレーションにある`, () => {
       expect(migrationSql).toContain(`CREATE TABLE \`${config.name}\``);

@@ -6,6 +6,8 @@ import type {
   Clock,
   DashboardRepository,
   ExpenseRepository,
+  RecurringCostRepository,
+  SettingsRepository,
   SetupRepository,
 } from "../usecase/ports";
 import { type AccessAuthConfig, accessAuth } from "./access-auth";
@@ -13,12 +15,16 @@ import { internalError, malformedBody } from "./error-response";
 import { categoryRoutes } from "./routes/categories";
 import { dashboardRoutes } from "./routes/dashboard";
 import { expenseRoutes } from "./routes/expenses";
+import { recurringCostRoutes } from "./routes/recurring-costs";
+import { settingsRoutes } from "./routes/settings";
 import { setupRoutes } from "./routes/setup";
 
 export type ApiDeps = {
   readonly setup: SetupRepository;
   readonly categories: CategoryRepository;
   readonly expenses: ExpenseRepository;
+  readonly recurringCosts: RecurringCostRepository;
+  readonly settings: SettingsRepository;
   readonly dashboard: DashboardRepository;
   readonly clock: Clock;
   /** null は Secrets の設定漏れ。すべてのリクエストを 401 で拒む */
@@ -35,6 +41,8 @@ export const createApp = (deps: ApiDeps) =>
     .route("/", categoryRoutes(deps))
     .route("/", expenseRoutes(deps))
     .route("/", dashboardRoutes(deps))
+    .route("/", recurringCostRoutes(deps))
+    .route("/", settingsRoutes(deps))
     .onError((error, c) => {
       // 本文が JSON として読めないと、Hono の検証が Zod に渡す前に 400 の例外を投げる。契約どおり InvalidRequest にする
       if (error instanceof HTTPException && error.status === 400) {
