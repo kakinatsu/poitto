@@ -115,7 +115,7 @@ Cloudflare ダッシュボードを開いたときの URL（`dash.cloudflare.com
 
 1. Cloudflare ダッシュボードで、手順 5 で作成された Worker（`poitto`）の「Settings → Domains & Routes → Add → Custom Domain」から未使用のサブドメインを割り当てる。ステータスが `Active` になり、対象ドメインの DNS 一覧に `Worker` タイプのレコードが自動生成されることを確かめる。
 2. カスタムドメインはダッシュボード側だけで管理し、`wrangler.toml` には `workers_dev = false` と `preview_urls = false` のみを置き、**`route` / `routes` キーは書かない**。
-   - **この方針にする理由（防ぎたい失敗）**：①公開リポジトリおよび GitHub Actions の公開ログに独自ドメイン名が露出するのを防ぐ、②CI 用 API トークンに対象ゾーン側の権限を渡さずに済ませる、③`wrangler.toml` に `route` / `routes` を書いてダッシュボードの Custom Domain 設定を上書き・削除してしまうのを防ぐ（[Wrangler Configuration](https://developers.cloudflare.com/workers/wrangler/configuration/) の仕様どおり、`route` / `routes` を置かず `workers_dev = false` とすることでダッシュボード設定を維持する）。トレードオフとして、Worker を作り直す場合のみダッシュボードで再割り当てが必要になる。
+   - **この方針にする理由（防ぎたい失敗）**：①公開リポジトリおよび GitHub Actions の公開ログに独自ドメイン名が露出するのを防ぐ、②CI 用 API トークンに対象ゾーン側の権限を渡さずに済ませる、③`wrangler.toml` に `route` / `routes` を書いてダッシュボードの Custom Domain 設定を上書き・削除してしまうのを防ぐ（`route` / `routes` を置かず `workers_dev = false` とした構成で、再デプロイ後もダッシュボード設定が維持されることを本リポジトリの本番環境で確認済み。本書 §6。[Wrangler Configuration](https://developers.cloudflare.com/workers/wrangler/configuration/) の仕様とも整合する）。トレードオフとして、Worker を作り直す場合のみダッシュボードで再割り当てが必要になる。
 3. カスタムドメインを対象に Cloudflare Access のアプリケーションを作成し、本人のアカウントのみアクセスを許可する（Access はホスト名単位で設定できるため、同じ親ドメインで運用中の他サイトには影響しない。念のため親ドメインにワイルドカードルールがないかだけ確認する）。なお、iPhone ショートカット用エンドポイントの Access バイパス設定は、ショートカット連携 API を追加する**段階 4（coding-guide §7）で設定する**（段階 3 の時点では不要なバイパス例外を作らない）。
 4. 作成した Access アプリケーションの **チームドメイン**（`https://` と末尾 `/` なしのホスト名。チーム名だけでなく `.cloudflareaccess.com` まで含める。例：`myteam.cloudflareaccess.com`）と **AUD タグ** を控えておく。これらは続けて手順 7 で Worker の Secrets として登録する。
 
@@ -131,7 +131,7 @@ Cloudflare Access の JWT 検証に使う設定値や、ショートカット用
 | `ACCESS_AUD` | 手順 6 で控えた Access アプリケーションの AUD タグ | 段階 3（必須） |
 | ショートカット用 API トークン・VAPID 鍵など | 該当機能の実装時に名前と値を決定 | 段階 4 以降 |
 
-`ACCESS_TEAM_DOMAIN` または `ACCESS_AUD` が未設定（または `ACCESS_AUD` の値違い）だと、Cloudflare Access のログインを通過しても Worker 側の JWT 検証（`src/worker.ts`・`src/api/access-auth.ts`）がすべての API リクエストを `401` で拒否する。一方、`ACCESS_TEAM_DOMAIN` にチーム名だけを入れた（`.cloudflareaccess.com` 抜け）り、`https://` や末尾 `/` を含めたりすると、公開鍵の取得（`https://<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/certs`）が失敗して `500`（画面には「サーバーで問題が起きました〜」）になる。登録前にブラウザで `https://<チームドメイン>/cdn-cgi/access/certs` を開き、`{"keys":[...` が返ることを確かめておくと切り分けしやすい。
+`ACCESS_TEAM_DOMAIN` または `ACCESS_AUD` が未設定（または `ACCESS_AUD` の値違い）だと、Cloudflare Access のログインを通過しても Worker 側の JWT 検証（`src/worker.ts`・`src/api/access-auth.ts`）がすべての API リクエストを `401` で拒否する。一方、`ACCESS_TEAM_DOMAIN` にチーム名だけを入れた（`.cloudflareaccess.com` 抜け）り、先頭に `https://` を含めたりすると、公開鍵の取得（`https://<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/certs`）が失敗して `500`（画面には「サーバーで問題が起きました〜」）になる。末尾に `/` を含めた場合も、公開鍵 URL（`//cdn-cgi/access/certs`）への応答と `iss` 照合の結果により `401` か `500` で失敗する。登録前にブラウザで `https://<チームドメイン>/cdn-cgi/access/certs` を開き、`{"keys":[...` が返ることを確かめておくと切り分けしやすい。
 
 - **基本手順（Cloudflare ダッシュボード）**：
   1. Worker の「Settings → Variables and Secrets → Add」を開く（[Cloudflare Workers Secrets](https://developers.cloudflare.com/workers/configuration/secrets/)）。
@@ -248,7 +248,7 @@ npx wrangler d1 time-travel restore poitto --timestamp=<Summary に出ている�
 | Node.js のバージョン | 確定：`.node-version` の `24`。`deploy.yml` と `ci.yml` は、このファイルを読む | ― |
 | カスタムドメイン | 確認済み（2026-12-08、PR #33・#34）：Cloudflare ダッシュボードで Custom Domain を割り当て、`wrangler.toml` には `route` / `routes` を書かず `workers_dev = false` と `preview_urls = false` のみを設定する（本書 手順 5・6）。初回デプロイと再デプロイの両方で Custom Domain が `Active` のまま維持され、`workers.dev` とプレビュー URL が無効のままであることを実機で確かめた | ― |
 | Access の JWT 検証用設定値の渡し方 | 確認済み（2026-12-08、PR #32・#34）：Worker の Secrets（`ACCESS_TEAM_DOMAIN`・`ACCESS_AUD`）を Cloudflare ダッシュボードから登録する（本書 手順 7）。再デプロイ後も Secrets が保持され、未認証・未許可メールが Access で遮断されること、およびログイン後に初回セットアップ・カテゴリ登録・支出 1 件記録の API が通ることを実機で確かめた | ― |
-| API トークンの最小権限 | テンプレート＋D1 Edit で案内している。どこまで削れるかは未確認 | 初回デプロイのあと |
+| API トークンの最小権限 | テンプレート＋D1 Edit で案内している。どこまで削れるかは未確認 | 段階 5 完了後（トークン見直し時） |
 | `wrangler deploy` のログに出る情報 | 確認済み（2026-12-08）：`workers_dev = false`・`preview_urls = false`・`routes` なしの構成では、初回・再デプロイとも `No targets deployed for poitto` が出力され、カスタムドメイン名・`workers.dev`・Worker Secrets の名前と値は公開 Actions ログに出なかった。`D1_DATABASE_ID`・`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID` も `***` で伏せ字になることを確かめた | ― |
 
 ## 7. 提案：PR ごとのプレビュー（未採用）
