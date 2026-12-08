@@ -12,24 +12,37 @@
 4. [ドメイン設計](docs/domain-design.md) — 型・状態遷移・計算関数・ユースケース・API・失敗の対応
 5. [開発方針（AGENTS.md）](AGENTS.md) — 開発・レビュー・変更範囲のルール
 6. [レビュー手順（.agents/verifier.md）](.agents/verifier.md) — 別セッションによる PR レビュー基準
+7. [自動デプロイ手順書](docs/deployment.md) — main へのマージで本番に出すしくみと、最初に一度だけ行う準備
 
-## 採用予定の技術スタック
+## 技術スタック
 
 - **実行基盤 / DB**：Cloudflare Workers (Static Assets) + Cloudflare D1 (SQLite)
+- **認証**：Cloudflare Access（Worker でも Access の JWT を検証する）
 - **バックエンド / バリデーション**：Hono (`Hono RPC`) + Drizzle ORM + Zod
-- **フロントエンド**：React + Vite + Tailwind CSS（PWA / Web Push 対応）
-- **静的解析 / テスト**：TypeScript (`strict`) + Biome + Vitest
+- **フロントエンド**：React + Vite + Tailwind CSS（PWA / Web Push は今後対応）
+- **静的解析 / テスト**：TypeScript (`strict`) + Biome + Vitest + Stryker
 
 ## 現在の開発状況
 
-[コード構成・コーディング規約](docs/coding-guide.md) §7 の段階 1（初期構築とドメイン計算）が完了し、次は段階 2（API の契約）に進みます。
+[コード構成・コーディング規約](docs/coding-guide.md) §7 の 5 段階のうち、段階 1・2 が完了し、段階 3 のコードが main に入っています。いまは段階 3 の本番公開の途中です。
+
+| 段階 | 状況 |
+| :--- | :--- |
+| 1. ドメイン計算と単体テスト | 完了。明細出力（`statement`）とショートカット入力の補完（`resolveShortcutExpense`）は、使う段階で作る |
+| 2. API の契約 | 完了 |
+| 3. 細い縦串を 1 本、本番まで | コードは完了（初回セットアップ・カテゴリの登録・支出の記録・ダッシュボードの API と最小限の画面、Access の JWT 検証）。本番の準備と、本番での動作確認が残っている |
+| 4. API の結合テストのシナリオ | 未着手 |
+| 5. 画面（精算ウィザード・マスタ管理ほか） | 未着手 |
+
+いまの画面でできるのは、初回セットアップ、カテゴリの登録、支出の記録と「実質あと使える額」の表示までです。月 1 回の精算、定期支出のマスタ、iPhone ショートカットからの入力、通知はまだ使えません。
 
 検査は次のコマンドで手元でも実行できます（Node.js 24）。
 
 ```sh
 npm ci
 npm run lint       # biome ci --error-on-warnings .
-npm run typecheck  # tsc --noEmit
+npm run typecheck  # tsc --noEmit（サーバー・結合テスト・画面の 3 つ）
 npm test           # vitest run --coverage
 npm run mutation   # stryker run
+npm run build      # vite build（画面を dist に出力）
 ```
