@@ -548,7 +548,9 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 - **マスタの更新（`PUT /api/categories`・`PUT /api/recurring-costs`・`PUT /api/settings`）**：
   - `PUT /api/categories`・`PUT /api/recurring-costs` は、使っている（アーカイブしていない）項目の一覧を送る。配列の順が並び順になる。新規は `id: null`、アーカイブするときは `archived: true`、アーカイブ済みを戻すときは `archived: false` で送る。送らなかったアーカイブ済みの項目は変えない（物理削除はしない［schema §1.6］）。一方、使っている項目を送り忘れた場合は並び順が決まらないためユースケースで拒む。1 回の送信上限は **100 件**（アーカイブ済みは送らなくてよいため、この枠を使わない）。
   - `GET` および `PUT` の応答はアーカイブ済みを含めて全件を並び順で返し、件数の上限は設けない。`GET`・`PUT /api/recurring-costs` の応答では、`annual_reserve` に計算済みの 1 サイクルあたり積立額 `installment`（`ceil(年額 ÷ 12)`）を含める。
-  - `PUT /api/settings` はすべての項目を送る（部分更新はしない）。
+  - `PUT /api/recurring-costs` は、一覧と版を同じ時点で読み、保存のバッチの最初に版を照合する。途中で別の保存が入った場合は、何も書かずに `RecurringCostsChanged`（409）を返す。クライアントの読み取り時点を示す版は契約に持たないため、リクエストを受ける前に確定した変更をすべて検出するわけではない。
+  - `PUT /api/settings` はすべての項目を送る（部分更新はしない）。並行した更新は後に確定した 1 回分が有効。既定カテゴリは存在する使用中のカテゴリか `null` とし、設定とカテゴリのアーカイブが競合してもアーカイブ済みを既定にできないよう、保存時に DB で照合する。
+  - 給料日・精算目安日までの日数の変更は、今のサイクルの開始日を変えず、ダッシュボードの目安日とペースに即時反映する。1 日キャップと外部払いの表示名も即時反映する。変動費枠は設定だけを更新し、今のサイクルの `cycles.variable_budget` は変えない。設定の新しい枠は次のサイクルから適用される（schema §3.1・§5.1）。
 - **部分更新の `PATCH`（`PATCH /api/expenses/:id`・`PATCH /api/top-ups/:id`）**：送った項目だけを変更し、項目が 1 つもない空の本文（`{}`）は拒む。`memo` に `null` または空文字を送るとメモを消去する。支出の `PATCH` でカテゴリだけを変更しても、`paymentKind` を送らなければ支払方法は変えない。
 - **ショートカット（`POST /api/shortcut/expenses`）**：必須は `amount` のみ。発生日（`occurredOn`）のキーは受け付けない（常に登録日［要件 §5.2］）。iOS ショートカットは変数が空でもキーを空文字で送るため、前後の空白を除いて空になる文字列を「省略（`null`）」として扱う（`category: ""` は既定カテゴリ、`memo`・`clientRequestId` の空文字は `null`）。応答は `{ expense, categoryName, duplicated }` とし、通知に出すカテゴリ名と、同一 `clientRequestId` による二重送信かどうか（`duplicated`）を返す。
 - **精算の下書きと `preview`（`GET`・`POST /api/settlement/draft`、`PUT /api/settlement/draft/steps/:step`、`POST /api/settlements/latest/undo`）**：下書きの応答（`SettlementDraftResponse`）にステップ 5 の見込み表示用の `preview`（`{ kind: "ready", result }` または `{ kind: "not_ready", errors }`）を持たせる。`preview` の計算では確認ダイアログ（低い変動費・同一給料期間）は同意済みとみなす。実際の同意は確定（`POST /api/settlement/draft/complete`）の要求 `{ acknowledged: { lowVariable, samePayPeriod } }` で改めて求める。`POST /api/settlement/draft` と `POST /api/settlements/latest/undo` の要求本文は空のオブジェクト `{}` とする。
@@ -574,12 +576,15 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 | :--- | :--- | :--- |
 | `InvalidRequest`（`issues` 付き。Zod の検証に失敗。1 項目だけで決まる金額上限［1億円・外部払い実績 1兆円］や文字数・件数の上限超過を含む） | 400 | 入力欄にエラーを出す |
 | `Unauthorized`（Access の JWT、またはショートカットのトークンが無い・誤り） | 401 | ― |
-| `NotFound`（`resource` で対象の種類を示す：`expense`・`top_up`・`category`・`recurring_cost`・`settlement_draft`・`settlement`・`transfer`・`push_subscription`） | 404 | ― |
+| `NotFound`（`resource` で対象の種類を示す：`expense`・`top_up`・`category`・`recurring_cost`・`settlement_draft`・`settlement`・`transfer`・`push_subscription`） | 404 | 定期支出やショートカットの既定カテゴリの ID が存在しない場合を含む |
 | `OccurredOnOutOfRange`（`earliest`・`latest` 付き） | 422 | 指定可能な日付範囲を表示する |
 | `NotSetUp` | 409 | 初回セットアップ画面へ遷移させる |
 | `AlreadySetUp` | 409 | ― |
 | `DefaultCategoryNotSet` | 422 | 初期設定で既定カテゴリを選ぶよう促す |
-| `CategoryArchived` | 422 | アーカイブ済みのカテゴリは指定できないことを示す |
+| `CategoryArchived` | 422 | アーカイブ済みのカテゴリは指定できないことを示す（ショートカットの既定カテゴリを含む） |
+| `ActiveRecurringCostMissing`（`recurringCostId` 付き） | 409 | 使用中の項目が送られていない。最新の一覧を読み直す |
+| `RecurringCostsChanged` | 409 | 定期支出マスタの検証後に別の更新が確定した。最新の一覧を読み直す |
+| `ShortcutDefaultCategoryArchived` | 422 | 既定カテゴリはアーカイブできない。先に設定で既定を変更または解除する |
 | `AboveTotalLimit`（`scope`：`cycle_expenses`・`week_expenses`・`cycle_top_ups`・`master`・`step2`。すでに記録した値との合計が 1兆円を超える） | 422 | どの上限を超えたか（サイクルの日次支出・暦週の日次支出・途中補充・マスタ・ステップ 2）を示し、その入力を受け付けない。すでに受け付けた入力は変えない［要件 §6 合計の上限］ |
 | `ExternalTotalChanged`（`latest` 付き。ステップ 4 の保存で、送信した `recordedTotal` が今の合計と一致しない） | 409 | ステップ 4 に留まり、最新の合計を示す |
 | `SettlementNotReady`（`errors` に `CompletionError` を 1 件以上入れてすべて返す。状態コードは下の内訳で決める） | 409 ／ 422 | 含まれる理由に応じて該当ステップへ戻す・確認ダイアログを出す（下の内訳を参照） |
@@ -602,7 +607,9 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 
 なお、マスタの編集に固有の失敗（名前の重複、既定カテゴリのアーカイブなど）は、そのユースケースを作るときに `ApiError` へ追加する。
 
-400 は「1 項目の形や範囲が契約に合わない」、409 は「今の状態と食い違う」、422 は「入力が足りない・既存データとの業務制約に合わない」に使い分ける。
+定期支出の一覧で既存の ID を重複して送った場合は、`InvalidRequest`（400）を返す。
+
+400 は「入力の形や項目の範囲が契約に合わない」、409 は「今の状態と食い違う」、422 は「入力が足りない・既存データとの業務制約に合わない」に使い分ける。
 
 ## 9. 要件で決まっていなかったため、決めたこと
 
