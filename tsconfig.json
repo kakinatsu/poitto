@@ -26,6 +26,6 @@
   },
   "include": ["src", "test", "*.config.ts", "vitest.setup.ts"],
   // Workers 上のテストの型（テストでだけ注入するバインディング）は、本番の型検査に混ぜない。
-  // test/integration/tsconfig.json で別に検査する
-  "exclude": ["test/integration"]
+  // test/integration/tsconfig.json で別に検査する（API のシナリオ test/scenarios も同じ）
+  "exclude": ["test/integration", "test/scenarios"]
 }

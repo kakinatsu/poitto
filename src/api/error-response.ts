@@ -1,0 +1,91 @@
+// 失敗から HTTP 応答への対応（domain-design §8）。default を書かない switch で、種類を足したときの書き漏れを lint で見つける
+import type { ContentfulStatusCode } from "hono/utils/http-status";
+import type { ApiError, ErrorResponse } from "../contract/error";
+import { PlainDate } from "../domain/calendar/plain-date";
+import type { CategoryUpdateError } from "../domain/category/category";
+import type { RecordExpenseError } from "../domain/expense/expense";
+import type { OccurredOnError } from "../domain/expense/occurred-on";
+import type { CalendarOutOfRange } from "../usecase/dashboard/get-dashboard";
+import type { CategoryNotFound } from "../usecase/expense/record-expense";
+import type { CategoriesChanged } from "../usecase/ports";
+import type { NotSetUp } from "../usecase/setup/require-setup";
+
+/** api が扱う、ユースケースの想定内の失敗 */
+export type UsecaseError =
+  | NotSetUp
+  | { readonly type: "AlreadySetUp" }
+  | OccurredOnError
+  | CategoryNotFound
+  | RecordExpenseError
+  | CategoryUpdateError
+  | CategoriesChanged
+  | CalendarOutOfRange;
+
+export type Failure = { readonly status: ContentfulStatusCode; readonly body: ErrorResponse };
+
+const failure = (status: ContentfulStatusCode, error: ApiError): Failure => ({
+  status,
+  body: { error },
+});
+
+export const internalError: Failure = failure(500, { type: "InternalError" });
+
+/** Zod の検証の失敗（core の $ZodError も受け取れるよう、使う形だけを書く） */
+type ValidationError = {
+  readonly issues: readonly { readonly path: readonly PropertyKey[]; readonly message: string }[];
+};
+
+export const invalidRequest = (error: ValidationError): Failure =>
+  failure(400, {
+    type: "InvalidRequest",
+    issues: error.issues.map((issue) => ({
+      path: issue.path.map((p) => (typeof p === "symbol" ? String(p) : p)),
+      message: issue.message,
+    })),
+  });
+
+/**
+ * 本文が JSON として読めない（途中で切れた JSON・空の本文）。Hono の検証は Zod に渡す前にこれを 400 の例外にするので、
+ * app.ts の onError で受け、契約どおり 400 InvalidRequest にそろえる
+ */
+export const malformedBody: Failure = failure(400, {
+  type: "InvalidRequest",
+  issues: [{ path: [], message: "本文が JSON として読めません" }],
+});
+
+export const toFailure = (error: UsecaseError): Failure => {
+  switch (error.type) {
+    case "NotSetUp":
+      return failure(409, { type: "NotSetUp" });
+    case "AlreadySetUp":
+      return failure(409, { type: "AlreadySetUp" });
+    case "OccurredOnOutOfRange":
+      return failure(422, {
+        type: "OccurredOnOutOfRange",
+        earliest: PlainDate.toIsoString(error.earliest),
+        latest: PlainDate.toIsoString(error.latest),
+      });
+    case "CategoryNotFound":
+      return failure(404, { type: "NotFound", resource: "category" });
+    case "CategoryArchived":
+      return failure(422, { type: "CategoryArchived" });
+    case "AboveTotalLimit":
+      return failure(422, { type: "AboveTotalLimit", scope: error.scope });
+    case "CategoryIdDuplicated":
+      // 同じ id を 2 回送るのは要求の形の誤りなので、400 にする
+      return failure(400, {
+        type: "InvalidRequest",
+        issues: [{ path: ["categories"], message: `id ${error.id} が 2 回あります` }],
+      });
+    case "ActiveCategoryMissing":
+      return failure(409, { type: "ActiveCategoryMissing", categoryId: error.id });
+    case "CategoriesChanged":
+      return failure(409, { type: "CategoriesChanged" });
+    case "CategoryNameDuplicated":
+      return failure(422, { type: "CategoryNameDuplicated", name: error.name });
+    case "ShortcutDefaultCategoryArchived":
+      return failure(422, { type: "ShortcutDefaultCategoryArchived" });
+    case "CalendarOutOfRange":
+      return internalError;
+  }
+};

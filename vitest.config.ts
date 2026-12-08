@@ -31,7 +31,7 @@ export default defineConfig({
         test: {
           name: "integration",
           setupFiles: ["./vitest.setup.ts"],
-          include: ["test/integration/**/*.test.ts"],
+          include: ["test/integration/**/*.test.ts", "test/scenarios/**/*.test.ts"],
         },
       },
     ],
