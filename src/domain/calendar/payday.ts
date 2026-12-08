@@ -29,6 +29,8 @@ export const OffsetDays = {
     Number.isInteger(n) && n >= 0 && n <= 27
       ? Result.ok((n + 0) as OffsetDays)
       : Result.err({ type: "InvalidOffsetDays", value: n }),
+  /** 初回セットアップで入れる既定値（要件 §5.9：給料日から精算目安日までの日数は 3 日） */
+  initial: 3 as OffsetDays,
 };
 
 /** その月の給料日の実日付。その月にない日（31 日など）は月末日にする（要件 §5.4、schema §3.1.1） */

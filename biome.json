@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/package-lock.json", "!**/*.md"]
+    "includes": ["**", "!**/package-lock.json", "!**/*.md", "!migrations/meta"]
   },
   "formatter": {
     "enabled": true,

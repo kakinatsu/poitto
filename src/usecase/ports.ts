@@ -1,0 +1,77 @@
+// ユースケースが使う口（coding-guide §2.1、domain-design §6.1）。
+// db と runtime がこの型を実装し、worker.ts で組み立てる。口はテーブルごとではなく、操作の単位で切る。
+// 想定外の失敗（D1 に接続できない、DB の行がドメインの型の範囲の外など）は例外のままにし、api で 500 にする（coding-guide §4.4）。
+import type { Result } from "better-result";
+import type { CalendarTotal, CycleTotal } from "../domain/budget/dashboard";
+import type { Instant } from "../domain/calendar/instant";
+import type { PlainDate } from "../domain/calendar/plain-date";
+import type { Category, CategoryWrite } from "../domain/category/category";
+import type { OpenCycle } from "../domain/cycle/cycle";
+import type { Expense, NewExpense } from "../domain/expense/expense";
+import type { CategoryId, CycleId } from "../domain/ids";
+import type { InitialSetup, Settings } from "../domain/settings/settings";
+
+export interface Clock {
+  now(): Instant;
+}
+
+/** セットアップ済みなら、設定と今のサイクルがそろってある（同じバッチで作るため。schema §3.1） */
+export type SetupState = {
+  readonly settings: Settings;
+  readonly cycle: OpenCycle;
+};
+
+export interface SetupRepository {
+  /** null はセットアップがまだ */
+  load(): Promise<SetupState | null>;
+  /** 設定と初回サイクルを 1 回のバッチで作る。どちらかがすでにあれば、何も書かずに AlreadySetUp */
+  setUp(setup: InitialSetup): Promise<Result<SetupState, { readonly type: "AlreadySetUp" }>>;
+}
+
+export interface CategoryRepository {
+  /** アーカイブ済みを含むすべて。並び順で返す */
+  list(): Promise<readonly Category[]>;
+  /** 一覧と、その一覧の版を、同じ時点の値として読む。版は一覧を書き換えるたびに増える */
+  snapshot(): Promise<CategorySnapshot>;
+  /**
+   * 書き込みを 1 回のバッチで行い、書いた後のすべてを並び順で返す。
+   * revision は、書き込みを決めるときに読んだ版。その後に別の書き込みで一覧が変わっていれば、何も書かずに CategoriesChanged を返す
+   */
+  save(
+    writes: readonly CategoryWrite[],
+    revision: number,
+  ): Promise<Result<readonly Category[], CategoriesChanged>>;
+}
+
+export type CategorySnapshot = {
+  readonly categories: readonly Category[];
+  /** 一覧の版（settings.category_revision）。読んだ値を save にそのまま渡すだけで、計算には使わない */
+  readonly revision: number;
+};
+
+/** 一覧を読んで書き込みを決めた後に、別の書き込みで一覧が変わった。読み直してからやり直す */
+export type CategoriesChanged = { readonly type: "CategoriesChanged" };
+
+export interface ExpenseRepository {
+  /** サイクルの日次支出の合計（デビット払いと外部払いを合わせる） */
+  cycleTotal(cycleId: CycleId): Promise<CycleTotal>;
+  /** weekStart（月曜日）から 7 日間の日次支出の合計。サイクルをまたいで数える */
+  weekTotal(weekStart: PlainDate): Promise<CalendarTotal>;
+  insert(expense: NewExpense, now: Instant): Promise<Expense>;
+}
+
+/** ダッシュボードの集計（要件 §5.1）。サイクルの合計はサイクルで、今日・今週は発生日で集計する */
+export type DashboardTotals = {
+  readonly debitRecordedTotal: CycleTotal;
+  readonly externalRecordedTotal: CycleTotal;
+  readonly topUpTotal: CycleTotal;
+  /** カテゴリごとの今のサイクルの合計。支出が無いカテゴリは含まない */
+  readonly spentByCategory: ReadonlyMap<CategoryId, CycleTotal>;
+  /** 1日キャップの対象カテゴリの、今日と今週（月〜日）の合計 */
+  readonly dailyCapToday: CalendarTotal;
+  readonly dailyCapWeek: CalendarTotal;
+};
+
+export interface DashboardRepository {
+  loadTotals(cycleId: CycleId, today: PlainDate, weekStart: PlainDate): Promise<DashboardTotals>;
+}

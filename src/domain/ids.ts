@@ -9,6 +9,8 @@ export type CycleId = Id<"Cycle">;
 export type CategoryId = Id<"Category">;
 export type RecurringCostId = Id<"RecurringCost">;
 export type SettlementId = Id<"Settlement">;
+export type ExpenseId = Id<"Expense">;
+export type DebitTopUpId = Id<"DebitTopUp">;
 
 export type IdError = { readonly type: "InvalidId"; readonly value: number };
 
