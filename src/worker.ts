@@ -8,7 +8,7 @@ import { setupRepository } from "./db/repositories/setup-repository";
 import { accessKeys } from "./runtime/access-keys";
 import { systemClock } from "./runtime/clock";
 
-/** wrangler.toml のバインディングと、wrangler secret put で入れる値（docs/deployment.md 手順 7） */
+/** wrangler.toml のバインディングと、Worker の Secrets（ダッシュボードか wrangler secret put で登録。docs/deployment.md 手順 7） */
 export type Env = {
   readonly DB: D1Database;
   /** Cloudflare Access のチームドメイン（例：myteam.cloudflareaccess.com） */
