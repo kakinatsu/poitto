@@ -8,8 +8,21 @@ name = "poitto"
 main = "src/worker.ts" # Worker の入口ファイル（docs/coding-guide.md §2.1）
 compatibility_date = "2026-12-05" # 初期構築の日付
 
+# 公開するのはカスタムドメインだけにする（architecture §4.1）。
+# workers.dev とプレビュー URL は Cloudflare Access で守っていないため、無効にする
+workers_dev = false
+preview_urls = false
+
+# route / routes は書かない。カスタムドメインは Cloudflare ダッシュボードで割り当てる（docs/deployment.md 手順 6）。
+# routes が無ければ、wrangler deploy はダッシュボードで割り当てたカスタムドメインに触れない。
+# routes を書くと、デプロイのたびに wrangler がその内容で割り当て直し、ダッシュボードの設定と食い違いうる。
+
 [assets]
 directory = "./dist" # npm run build（vite build）の出力先
+# 画面は 1 枚の HTML（SPA）なので、ファイルの無いパスには index.html を返す
+not_found_handling = "single-page-application"
+# /api だけは、ファイルより先に Worker で受ける（Access の JWT を検証するため）
+run_worker_first = ["/api/*"]
 
 [[d1_databases]]
 binding = "DB"

@@ -112,6 +112,16 @@ const cases = [
     expect: [],
   },
   {
+    path: "src/web/react.tsx",
+    code: `import { useState } from "react";\nimport { createRoot } from "react-dom/client";\nexport const y = [useState, createRoot];\n`,
+    expect: [],
+  },
+  {
+    path: "src/web/zod.ts",
+    code: `import { z } from "zod";\nexport const y = z;\n`,
+    expect: [EXT],
+  },
+  {
     path: "src/web/api.ts",
     code: `import { app } from "../api/app";\nexport const y = app;\n`,
     expect: [LAYER],

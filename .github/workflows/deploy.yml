@@ -74,6 +74,7 @@ jobs:
 
       # wrangler.toml はリポジトリに置かない（architecture.md §4.2）。
       # テンプレートの database_id だけを Secrets の値で置き換えて生成する。
+      # カスタムドメインは Cloudflare ダッシュボードで割り当て、ここでは扱わない（docs/deployment.md 手順 6）。
       - name: wrangler.toml を生成
         env:
           D1_DATABASE_ID: ${{ secrets.D1_DATABASE_ID }}
