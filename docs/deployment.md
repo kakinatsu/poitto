@@ -98,10 +98,9 @@ Cloudflare ダッシュボードを開いたときの URL（`dash.cloudflare.com
 
 ### 手順 5：自動デプロイを有効にして Worker を作る（まだ非公開）
 
-次の 3 つが揃ってから、「Settings → Secrets and variables → Actions → Variables」で、リポジトリ変数 `DEPLOY_ENABLED` を `true` にする。
+次の 2 つが揃ってから、「Settings → Secrets and variables → Actions → Variables」で、リポジトリ変数 `DEPLOY_ENABLED` を `true` にする。
 
-- アプリの初期構築および段階 3 のコード（`package.json`、`npm run build`、マイグレーションのフォルダ）が `main` にマージされている。
-- **PR #33 または別の実装 PR で、`wrangler.toml.example` に `workers_dev = false` と `preview_urls = false` が反映され、かつ `wrangler.toml.example` の `routes` 定義と `.github/workflows/deploy.yml` の `CUSTOM_DOMAIN` 必須チェック・置換が取り除かれた構成が `main` にマージされている**（PR #33 の時点では `CUSTOM_DOMAIN` を必須として Wrangler 管理の `routes` を生成する構成のため、この調整が `main` に入る前に有効化すると、手順 4 の 3 つの Secrets だけではマイグレーション前に停止し、`CUSTOM_DOMAIN` を足すと手順 6 のダッシュボード管理方針と食い違う）。
+- 段階 3 のコード（`package.json`、`npm run build`、マイグレーションのフォルダ、および `workers_dev = false`・`preview_urls = false` を設定し `route` / `routes` を含まない `wrangler.toml.example`）が `main` にマージされている。
 - 手順 1〜4 が終わっている。
 
 有効にしたあと、Actions の画面から Deploy を手動実行し、初回デプロイ（Worker `poitto` の作成と初回マイグレーション）が通ることを確かめる。この時点では `workers_dev = false`・`preview_urls = false` かつ Custom Domain 未割り当てのため、Worker はまだ外部 URL に公開されていない。
@@ -246,7 +245,7 @@ npx wrangler d1 time-travel restore poitto --timestamp=<Summary に出ている�
 | Worker の入口ファイル | 確定：`src/worker.ts`（coding-guide §2.1） | ― |
 | マイグレーションのフォルダ構成 | 確定：`migrations`。drizzle-kit 0.31.11 は平らな形（`migrations/0000_<名前>.sql`）で出力し、wrangler がそのまま読めることを確かめた（Issue #18）。`migrations_pattern` は要らない | ― |
 | Node.js のバージョン | 確定：`.node-version` の `24`。`deploy.yml` と `ci.yml` は、このファイルを読む | ― |
-| カスタムドメイン | 方針確定：Cloudflare ダッシュボードで Custom Domain を割り当て、`wrangler.toml` には `route` / `routes` を書かず `workers_dev = false` と `preview_urls = false` のみを設定する（本書 手順 5・6）。PR #33 または別 PR で `routes` と `CUSTOM_DOMAIN` 必須チェックを外した構成が `main` に入ったあと、再デプロイ後も Custom Domain が維持されることと `preview_urls = false` の反映を実機で確かめる | 段階 3（実機確認） |
+| カスタムドメイン | 方針確定：Cloudflare ダッシュボードで Custom Domain を割り当て、`wrangler.toml` には `route` / `routes` を書かず `workers_dev = false` と `preview_urls = false` のみを設定する（本書 手順 5・6。PR #33 の構成に対応）。再デプロイ後も Custom Domain が維持されることと `preview_urls = false` の反映は実機で確かめる | 段階 3（実機確認） |
 | Access の JWT 検証用設定値の渡し方 | 方針確定：Worker の Secrets（`ACCESS_TEAM_DOMAIN`・`ACCESS_AUD`）で渡す（本書 手順 7。PR #32 の実装に対応）。登録後に Access ログイン経由の API が `401` にならず通ることは実機で確かめる | 段階 3（実機確認） |
 | API トークンの最小権限 | テンプレート＋D1 Edit で案内している。どこまで削れるかは未確認 | 初回デプロイのあと |
 | `wrangler deploy` のログに出る情報 | Worker の URL が出ると想定している。ほかに伏せたい値が出ないかは未確認 | 初回デプロイのとき、ログを読んで確かめる |
