@@ -34,6 +34,7 @@ Cloudflare の無料枠内で完結し、個人で長期保守しやすい王道
 │   ├── schema.md         # DBスキーマ・ドメインモデル定義
 │   ├── coding-guide.md   # フォルダ構成・ライブラリ選定・コーディング規約
 │   ├── domain-design.md  # ドメインの型・計算関数・ユースケース・API の設計
+│   ├── ui-design.md      # UI の情報設計・デザインシステム・画面仕様
 │   └── deployment.md     # 自動デプロイの構成
 └── src/
     ├── domain/           # 【内部】純粋な TypeScript の計算ロジック・ドメイン型（DB/HTTP非依存）
