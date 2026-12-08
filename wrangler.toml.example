@@ -2,8 +2,7 @@
 #
 # wrangler.toml 本体は環境固有の ID を含むため、リポジトリに置かない（docs/architecture.md §4.2）。
 # - ローカル開発：このファイルを wrangler.toml にコピーし、__D1_DATABASE_ID__ を自分の値に置き換える。
-# - 本番デプロイ：GitHub Actions が Secrets の D1_DATABASE_ID と CUSTOM_DOMAIN で置き換えて生成する（.github/workflows/deploy.yml）。
-#   wrangler dev は routes を使わないので、ローカルでは __CUSTOM_DOMAIN__ のままでよい。
+# - 本番デプロイ：GitHub Actions が Secrets の D1_DATABASE_ID で置き換えて生成する（.github/workflows/deploy.yml）。
 
 name = "poitto"
 main = "src/worker.ts" # Worker の入口ファイル（docs/coding-guide.md §2.1）
@@ -14,8 +13,9 @@ compatibility_date = "2026-12-05" # 初期構築の日付
 workers_dev = false
 preview_urls = false
 
-# 本番のカスタムドメイン（例：poitto.example.com）。ドメインは公開リポジトリに書かず、Secrets から入れる
-routes = [{ pattern = "__CUSTOM_DOMAIN__", custom_domain = true }]
+# route / routes は書かない。カスタムドメインは Cloudflare ダッシュボードで割り当てる（docs/deployment.md 手順 6）。
+# routes が無ければ、wrangler deploy はダッシュボードで割り当てたカスタムドメインに触れない。
+# routes を書くと、デプロイのたびに wrangler がその内容で割り当て直し、ダッシュボードの設定と食い違いうる。
 
 [assets]
 directory = "./dist" # npm run build（vite build）の出力先
