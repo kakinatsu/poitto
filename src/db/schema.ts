@@ -1,5 +1,4 @@
-// D1 のテーブル定義（docs/schema.md）。段階 3 では、縦串に要る 5 つのテーブルだけを置く。
-// 精算と通知のテーブル（schema §5・§6）は、使う段階で、テーブルを足すだけのマイグレーションとして加える。
+// D1 のテーブル定義（docs/schema.md）。未実装のテーブルは、使う段階で加える。
 // CHECK は Drizzle の enum では作られないので、check() で書く（schema §1.5）。
 // トリガー（schema §4.4・§4.5）は Drizzle が生成しないので、migrations/ に SQL で書く。
 import { sql } from "drizzle-orm";
@@ -202,5 +201,149 @@ export const recurringCosts = sqliteTable(
         OR (${t.kind} = 'annual_reserve' AND ${t.amount} IS NOT NULL AND ${t.amount} >= 1 AND ${t.renewalMonth} IS NOT NULL)
         OR (${t.kind} IN ('variable','occasional') AND ${t.renewalMonth} IS NULL)`,
     ),
+  ],
+);
+
+export const settlements = sqliteTable(
+  "settlements",
+  {
+    id: integer("id").primaryKey(),
+    cycleId: integer("cycle_id")
+      .notNull()
+      .unique()
+      .references(() => cycles.id),
+    status: text("status", { enum: ["draft", "completed"] }).notNull(),
+    currentStep: integer("current_step").notNull(),
+    salary: integer("salary"),
+    extraIncome: integer("extra_income").notNull().default(0),
+    extraIncomeMemo: text("extra_income_memo"),
+    debitActualBalance: integer("debit_actual_balance"),
+    debitBalanceChangeCount: integer("debit_balance_change_count"),
+    externalRecordedTotal: integer("external_recorded_total"),
+    externalActual: integer("external_actual"),
+    nextVariableBudget: integer("next_variable_budget"),
+    debitSpent: integer("debit_spent"),
+    unrecordedAmount: integer("unrecorded_amount"),
+    mainSurplus: integer("main_surplus"),
+    variableSurplus: integer("variable_surplus"),
+    totalSweep: integer("total_sweep"),
+    debitRefill: integer("debit_refill"),
+    extraRepayment: integer("extra_repayment"),
+    savings: integer("savings"),
+    startedAt: text("started_at").notNull(),
+    completedAt: text("completed_at"),
+  },
+  (t) => {
+    const output = [
+      t.nextVariableBudget,
+      t.debitSpent,
+      t.unrecordedAmount,
+      t.mainSurplus,
+      t.variableSurplus,
+      t.totalSweep,
+      t.debitRefill,
+      t.extraRepayment,
+      t.savings,
+      t.completedAt,
+    ];
+    const input = [
+      t.salary,
+      t.debitActualBalance,
+      t.debitBalanceChangeCount,
+      t.externalRecordedTotal,
+      t.externalActual,
+    ];
+    const required = sql.join(
+      [...input, ...output].map((c) => sql`${c} IS NOT NULL`),
+      sql` AND `,
+    );
+    const empty = sql.join(
+      output.map((c) => sql`${c} IS NULL`),
+      sql` AND `,
+    );
+    return [
+      check(
+        "settlements_current_step_check",
+        sql`typeof(${t.currentStep}) = 'integer' AND ${t.currentStep} BETWEEN 1 AND 6`,
+      ),
+      check(
+        "settlements_status_columns_check",
+        sql`(${t.status} = 'completed' AND ${required}) OR (${t.status} = 'draft' AND ${empty})`,
+      ),
+      check(
+        "settlements_debit_pair_check",
+        sql`(${t.debitActualBalance} IS NULL) = (${t.debitBalanceChangeCount} IS NULL)`,
+      ),
+      check(
+        "settlements_external_pair_check",
+        sql`(${t.externalRecordedTotal} IS NULL) = (${t.externalActual} IS NULL)`,
+      ),
+      check(
+        "settlements_input_amounts_check",
+        sql.join(
+          [t.salary, t.extraIncome, t.debitActualBalance, t.nextVariableBudget].map(
+            (c) =>
+              sql`(${c} IS NULL OR (typeof(${c}) = 'integer' AND ${c} BETWEEN 0 AND 100000000))`,
+          ),
+          sql` AND `,
+        ),
+      ),
+      check(
+        "settlements_external_amounts_check",
+        sql.join(
+          [t.externalRecordedTotal, t.externalActual].map(
+            (c) =>
+              sql`(${c} IS NULL OR (typeof(${c}) = 'integer' AND ${c} BETWEEN 0 AND 1000000000000))`,
+          ),
+          sql` AND `,
+        ),
+      ),
+      check(
+        "settlements_non_negative_check",
+        sql`(${t.savings} IS NULL OR ${t.savings} >= 0) AND (${t.extraRepayment} IS NULL OR ${t.extraRepayment} >= 0) AND (${t.debitBalanceChangeCount} IS NULL OR ${t.debitBalanceChangeCount} >= 0)`,
+      ),
+    ];
+  },
+);
+
+export const settlementCostLines = sqliteTable(
+  "settlement_cost_lines",
+  {
+    id: integer("id").primaryKey(),
+    settlementId: integer("settlement_id")
+      .notNull()
+      .references(() => settlements.id),
+    source: text("source", { enum: ["recurring_cost", "adhoc", "pre_start"] }).notNull(),
+    recurringCostId: integer("recurring_cost_id").references(() => recurringCosts.id),
+    ruleKind: text("rule_kind", { enum: ["fixed", "annual_reserve", "variable", "occasional"] }),
+    costGroup: text("cost_group", { enum: ["living", "subscription", "debt_minimum", "other"] }),
+    name: text("name").notNull(),
+    amount: integer("amount"),
+    confirmed: integer("confirmed").notNull(),
+    edited: integer("edited").notNull().default(0),
+    sortOrder: integer("sort_order").notNull(),
+  },
+  (t) => [
+    check(
+      "settlement_cost_lines_source_columns_check",
+      sql`
+      (${t.source} = 'recurring_cost' AND ${t.recurringCostId} IS NOT NULL AND ${t.ruleKind} IS NOT NULL
+        AND ${t.ruleKind} IN ('fixed','annual_reserve','variable','occasional') AND ${t.costGroup} IS NOT NULL
+        AND ${t.costGroup} IN ('living','subscription','debt_minimum','other'))
+      OR (${t.source} IN ('adhoc','pre_start') AND ${t.recurringCostId} IS NULL AND ${t.ruleKind} IS NULL AND ${t.costGroup} IS NULL)`,
+    ),
+    check(
+      "settlement_cost_lines_amount_columns_check",
+      sql`
+      (${t.confirmed} = 1 AND ${t.amount} IS NOT NULL AND typeof(${t.amount}) = 'integer' AND ${t.amount} BETWEEN 0 AND 100000000)
+      OR (${t.confirmed} = 0 AND ${t.amount} IS NULL AND ${t.edited} = 0
+        AND (${t.source} = 'pre_start' OR coalesce(${t.ruleKind} = 'variable', 0)))`,
+    ),
+    check("settlement_cost_lines_edited_check", sql`${t.edited} IN (0,1)`),
+    check("settlement_cost_lines_name_check", sql`length(CAST(trim(${t.name}) AS BLOB)) > 0`),
+    uniqueIndex("settlement_cost_lines_recurring_unique").on(t.settlementId, t.recurringCostId),
+    uniqueIndex("settlement_cost_lines_pre_start_unique")
+      .on(t.settlementId)
+      .where(sql`${t.source} = 'pre_start'`),
   ],
 );

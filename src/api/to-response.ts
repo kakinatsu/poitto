@@ -22,7 +22,7 @@ import type { SetupState } from "../usecase/ports";
 const instant = (i: Instant): string => new Date(i).toISOString();
 const date = (d: PlainDate): string => PlainDate.toIsoString(d);
 
-const sweepRule = (rule: SweepRule): GetSettingsResponse["sweepRule"] => {
+export const sweepRuleResponse = (rule: SweepRule): GetSettingsResponse["sweepRule"] => {
   switch (rule.kind) {
     case "savings_only":
       return { kind: "savings_only" };
@@ -42,7 +42,7 @@ export const settingsResponse = (s: Settings): GetSettingsResponse => ({
   pushEnabled: s.pushEnabled,
   externalPaymentLabel: s.externalPaymentLabel,
   shortcutDefaultCategoryId: s.shortcutDefaultCategoryId,
-  sweepRule: sweepRule(s.sweepRule),
+  sweepRule: sweepRuleResponse(s.sweepRule),
 });
 
 export const setUpResponse = (state: SetupState): SetUpResponse => ({

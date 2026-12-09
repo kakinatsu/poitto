@@ -1,4 +1,6 @@
 import { Result } from "better-result";
+import { type DayOfMonth, samePayPeriod } from "../calendar/payday";
+import { PlainDate } from "../calendar/plain-date";
 import type { OpenCycle } from "../cycle/cycle";
 import { type BoundedYen, type NonNegativeYen, Yen } from "../money/yen";
 import type { NonEmptyText } from "../non-empty-text";
@@ -15,6 +17,7 @@ import type { SweepRule } from "./sweep-rule";
 export type CompletionError =
   // 下書き・日次入力の合計が、渡したサイクルのものでない。ほかの検査の前に、これだけを返す
   | { readonly type: "CycleMismatch" }
+  | { readonly type: "SamePayPeriodNotAcknowledged" }
   | { readonly type: "SalaryMissing" }
   | { readonly type: "CostLineUnconfirmed"; readonly name: NonEmptyText }
   | { readonly type: "CostTotalOutOfRange" } // 確定した行の合計が合計の上限（1兆円）を超える
@@ -78,7 +81,8 @@ export class ReadySettlement {
     current: CurrentCycleTotals,
     next: NextCycleSettings,
     previous: PreviousActuals,
-    acknowledged: { readonly lowVariable: boolean },
+    paydayCheck: { readonly today: PlainDate; readonly payday: DayOfMonth },
+    acknowledged: { readonly lowVariable: boolean; readonly samePayPeriod: boolean },
   ): Result<ReadySettlement, readonly CompletionError[]> {
     // 別のサイクルの値が混ざると、実残高と開始残高などが食い違った精算になる。
     // その組では、ほかの検査の結果にも意味がないので、ここで止める
@@ -91,7 +95,16 @@ export class ReadySettlement {
     const external = checkExternal(draft, current);
     const lowVariable = checkLowVariable(draft.costLines, previous, acknowledged.lowVariable);
 
-    if (salary.isOk() && costs.isOk() && debit.isOk() && external.isOk() && lowVariable.isOk()) {
+    const payday = checkSamePayPeriod(cycle, paydayCheck, acknowledged.samePayPeriod);
+
+    if (
+      salary.isOk() &&
+      costs.isOk() &&
+      debit.isOk() &&
+      external.isOk() &&
+      lowVariable.isOk() &&
+      payday.isOk()
+    ) {
       return Result.ok(
         new ReadySettlement({
           salary: salary.value,
@@ -113,6 +126,7 @@ export class ReadySettlement {
       ...errorsOf(debit),
       ...errorsOf(external),
       ...errorsOf(lowVariable),
+      ...errorsOf(payday),
     ]);
   }
 }
@@ -169,3 +183,12 @@ const checkLowVariable = (
     ? Result.ok()
     : Result.err([{ type: "LowVariableNotAcknowledged", warnings }]);
 };
+
+const checkSamePayPeriod = (
+  cycle: OpenCycle,
+  check: { readonly today: PlainDate; readonly payday: DayOfMonth },
+  acknowledged: boolean,
+): Check<void> =>
+  acknowledged || !samePayPeriod(PlainDate.fromInstant(cycle.startedAt), check.today, check.payday)
+    ? Result.ok()
+    : Result.err([{ type: "SamePayPeriodNotAcknowledged" }]);

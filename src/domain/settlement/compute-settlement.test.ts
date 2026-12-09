@@ -1,6 +1,8 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { Instant } from "../calendar/instant";
+import { DayOfMonth } from "../calendar/payday";
+import { PlainDate } from "../calendar/plain-date";
 import type { OpenCycle } from "../cycle/cycle";
 import { type CycleId, Id } from "../ids";
 import { RatioBp } from "../money/ratio-bp";
@@ -51,6 +53,7 @@ const ready = (s: Scenario): ReadySettlement => {
   };
   const costLines: readonly CostLine[] = s.costs.map((amount, i) => ({
     state: "confirmed",
+    edited: true,
     source: "adhoc",
     name: text(`項目${i}`),
     amount: yen(amount),
@@ -74,7 +77,8 @@ const ready = (s: Scenario): ReadySettlement => {
     },
     { variableBudget: yen(s.nextBudget), rule: s.rule },
     new Map(),
-    { lowVariable: false },
+    { today: PlainDate.of(2026, 12, 31).unwrap(), payday: DayOfMonth.of(25).unwrap() },
+    { lowVariable: false, samePayPeriod: true },
   ).unwrap();
 };
 

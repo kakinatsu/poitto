@@ -57,6 +57,13 @@ export type DashboardView = {
   readonly pace: Pace;
 };
 
+/** デビット理論残高（要件 §6）。ダッシュボードと精算ステップ3で共用する。 */
+export const debitTheoreticalBalance = (
+  opening: BoundedYen,
+  topUp: BoundedYen,
+  debit: BoundedYen,
+): Yen => Yen.linear([opening, topUp], [debit]);
+
 /**
  * ダッシュボードの値（要件 §5.1・§6 平時ダッシュボード、domain-design §3.6）。
  * 入力は合計の上限以下なので、計算は失敗しない（domain-design §1.2）。
@@ -71,9 +78,10 @@ export const buildDashboard = (input: DashboardInput): DashboardView => {
   return {
     spendableRemaining,
     // デビット理論残高 ＝ デビット開始残高 ＋ 途中補充額合計 − デビット払い入力合計
-    debitTheoreticalBalance: Yen.linear(
-      [input.cycle.debitOpeningBalance, input.topUpTotal],
-      [input.debitRecordedTotal],
+    debitTheoreticalBalance: debitTheoreticalBalance(
+      input.cycle.debitOpeningBalance,
+      input.topUpTotal,
+      input.debitRecordedTotal,
     ),
     externalTotal: input.externalRecordedTotal,
     categoryRemaining: input.categories.map(categoryRemaining),
