@@ -1,5 +1,6 @@
 import { and, eq, gte, lte, sql } from "drizzle-orm";
-import type { Expense } from "../../domain/expense/expense";
+import type { Instant } from "../../domain/calendar/instant";
+import type { Expense, NewExpense } from "../../domain/expense/expense";
 import type { ExpenseRepository } from "../../usecase/ports";
 import { type Database, onlyRow } from "../client";
 import {
@@ -8,10 +9,11 @@ import {
   readId,
   readOptionalText,
   readPositiveInputAmount,
+  readText,
   writeDate,
   writeInstant,
 } from "../column-codec";
-import { expenses } from "../schema";
+import { categories, expenses } from "../schema";
 
 type ExpenseRow = typeof expenses.$inferSelect;
 
@@ -37,7 +39,34 @@ export const amountTotal = sql<number>`cast(total(${expenses.amount}) as integer
 export const weekEnd = (weekStart: string) =>
   sql<string>`coalesce(date(${weekStart}, '+6 days'), '9999-12-31')`;
 
+const expenseValues = (expense: NewExpense, now: Instant) => ({
+  cycleId: expense.cycleId,
+  occurredOn: writeDate(expense.occurredOn),
+  amount: expense.amount,
+  categoryId: expense.categoryId,
+  paymentKind: expense.paymentKind,
+  memo: expense.memo,
+  source: expense.source,
+  createdAt: writeInstant(now),
+  updatedAt: writeInstant(now),
+});
+
+const readShortcutRows = (db: Database, clientRequestId: string | null) =>
+  db
+    .select({ expense: expenses, categoryName: categories.name })
+    .from(expenses)
+    .innerJoin(categories, eq(expenses.categoryId, categories.id))
+    .where(sql`${expenses.clientRequestId} = ${clientRequestId}`);
+const readShortcutRecord = (row: { expense: ExpenseRow; categoryName: string }) => ({
+  expense: readExpense(row.expense),
+  categoryName: readText(row.categoryName, "categories.name"),
+});
+
 export const expenseRepository = (db: Database): ExpenseRepository => ({
+  async findShortcutByRequestId(clientRequestId) {
+    const [row] = await readShortcutRows(db, clientRequestId);
+    return row === undefined ? null : readShortcutRecord(row);
+  },
   async cycleTotal(cycleId) {
     const rows = await db
       .select({ total: amountTotal })
@@ -57,21 +86,26 @@ export const expenseRepository = (db: Database): ExpenseRepository => ({
   },
 
   async insert(expense, now) {
-    const at = writeInstant(now);
+    const rows = await db.insert(expenses).values(expenseValues(expense, now)).returning();
+    return readExpense(onlyRow(rows, "insert expenses"));
+  },
+
+  async insertShortcut(expense, clientRequestId, now) {
     const rows = await db
       .insert(expenses)
-      .values({
-        cycleId: expense.cycleId,
-        occurredOn: writeDate(expense.occurredOn),
-        amount: expense.amount,
-        categoryId: expense.categoryId,
-        paymentKind: expense.paymentKind,
-        memo: expense.memo,
-        source: expense.source,
-        createdAt: at,
-        updatedAt: at,
-      })
+      .values({ ...expenseValues(expense, now), clientRequestId })
+      .onConflictDoNothing({ target: expenses.clientRequestId })
       .returning();
-    return readExpense(onlyRow(rows, "insert expenses"));
+    const [row] = rows;
+    if (row !== undefined) {
+      return { expense: readExpense(row), duplicated: false };
+    }
+    // この INSERT が何も返さないのは、対象の UNIQUE 制約に当たったときだけ。
+    // NULL は UNIQUE と衝突しない。行が戻らない場合だけ既存行を 1 件読み直す。
+    const existing = await readShortcutRows(db, clientRequestId);
+    return {
+      ...readShortcutRecord(onlyRow(existing, "shortcut expense conflict")),
+      duplicated: true,
+    };
   },
 });

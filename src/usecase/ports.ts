@@ -63,7 +63,22 @@ export interface ExpenseRepository {
   /** weekStart（月曜日）から 7 日間の日次支出の合計。サイクルをまたいで数える */
   weekTotal(weekStart: PlainDate): Promise<CalendarTotal>;
   insert(expense: NewExpense, now: Instant): Promise<Expense>;
+  findShortcutByRequestId(clientRequestId: string): Promise<ShortcutExpenseRecord | null>;
+  /** ID が競合しても支出を増やさず、登録済みの支出を返す */
+  insertShortcut(
+    expense: NewExpense,
+    clientRequestId: string | null,
+    now: Instant,
+  ): Promise<
+    | { readonly duplicated: false; readonly expense: Expense }
+    | (ShortcutExpenseRecord & { readonly duplicated: true })
+  >;
 }
+
+export type ShortcutExpenseRecord = {
+  readonly expense: Expense;
+  readonly categoryName: Category["name"];
+};
 
 /** ダッシュボードの集計（要件 §5.1）。サイクルの合計はサイクルで、今日・今週は発生日で集計する */
 export type DashboardTotals = {

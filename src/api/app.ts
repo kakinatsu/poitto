@@ -1,5 +1,5 @@
 // API の入口（coding-guide §4.6）。ハンドラーは「検証 → ユースケースの呼び出し → 応答への対応づけ」だけを行う。
-import { type Context, Hono } from "hono";
+import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type {
   CategoryRepository,
@@ -18,6 +18,8 @@ import { expenseRoutes } from "./routes/expenses";
 import { recurringCostRoutes } from "./routes/recurring-costs";
 import { settingsRoutes } from "./routes/settings";
 import { setupRoutes } from "./routes/setup";
+import { shortcutExpensePath, shortcutExpenseRoutes } from "./routes/shortcut-expenses";
+import { shortcutAuth } from "./shortcut-auth";
 
 export type ApiDeps = {
   readonly setup: SetupRepository;
@@ -27,16 +29,28 @@ export type ApiDeps = {
   readonly settings: SettingsRepository;
   readonly dashboard: DashboardRepository;
   readonly clock: Clock;
-  /** null は Secrets の設定漏れ。すべてのリクエストを 401 で拒む */
+  /** null は Secrets の設定漏れ。Access が必要なリクエストを 401 で拒む */
   readonly access: AccessAuthConfig | null;
+  readonly shortcutToken?: string;
+};
+
+const apiPath = "/api";
+
+const apiAuth = (deps: ApiDeps): MiddlewareHandler => {
+  const jwt = accessAuth(deps.access);
+  const bearer = shortcutAuth(deps.shortcutToken);
+  // パスだけでなくメソッドも絞り、他の API では専用トークンを認証に使わない。
+  return (c, next) =>
+    c.req.method === "POST" && c.req.path === `${apiPath}${shortcutExpensePath}`
+      ? bearer(c, next)
+      : jwt(c, next);
 };
 
 export const createApp = (deps: ApiDeps) =>
   new Hono()
-    .basePath("/api")
-    // ショートカット用（/api/shortcut/*）だけは、段階 4 で Bearer トークンの検証に分ける（architecture §4.1）。
-    // それまでは、/api のすべてで Access の JWT を求める
-    .use(accessAuth(deps.access))
+    .basePath(apiPath)
+    .use(apiAuth(deps))
+    .route("/", shortcutExpenseRoutes(deps))
     .route("/", setupRoutes(deps))
     .route("/", categoryRoutes(deps))
     .route("/", expenseRoutes(deps))
