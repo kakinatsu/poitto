@@ -14,6 +14,7 @@
 6. [開発方針（AGENTS.md）](AGENTS.md) — 開発・レビュー・変更範囲のルール
 7. 役割ごとの手順（`.agents/`）— 役割の全体像は AGENTS.md §5
    - [コーディネーター（coordinator.md）](.agents/coordinator.md) — Issue の作成、担当の振り分け、マージ時期の見張り
+   - [実装担当（implementer.md）](.agents/implementer.md) — 実装 PR の作り方と、事実メモによる文書への引き渡し
    - [レビュー担当（verifier.md）](.agents/verifier.md) — 実装 PR のレビュー基準
    - [文書担当（writer.md）](.agents/writer.md) — 実装と Issue をもとに正式な日本語の文書を書く方針
    - [文書レビュー担当（doc-verifier.md）](.agents/doc-verifier.md) — 文書 PR の網羅と正しさのレビュー基準

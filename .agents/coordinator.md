@@ -26,7 +26,7 @@ PR のレビューは、その PR を作ったセッションの続きではな�
 
 実装を伴う作業は、次の順に担当へ渡す。
 
-1. Issue を実装担当に渡す。
+1. Issue を実装担当（[.agents/implementer.md](implementer.md)）に渡す。
 2. 実装 PR ができたら、レビュー担当（[.agents/verifier.md](verifier.md)）に渡す。
 3. 実装 PR の本文に事実メモが書かれたら、文書担当（[.agents/writer.md](writer.md)）に渡す。Issue と実装 PR の番号を伝える。事実メモの 2 つの欄がどちらも「なし」なら、文書担当には渡さない。
 4. 次の 2 つがそろったら、文書 PR を文書レビュー担当（[.agents/doc-verifier.md](doc-verifier.md)）に渡す。
