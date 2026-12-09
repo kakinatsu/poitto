@@ -65,7 +65,7 @@ PR のレビューは、その PR を作ったセッションの続きではな�
 
 - **仕様・規約・設計方針**：正本（`docs/` 配下）の仕様・要件・規約・設計方針を、追加・変更・削除する変更。実装から上がった仕様の変更だけでなく、文書だけの Issue による変更も含む。合意済みの仕様の範囲で細部を書き足す変更や、実装の事実を反映するだけの変更は、外枠に当たらない。
 - **ロールと指示ファイル**：`AGENTS.md`、`.agents/` 配下、`CLAUDE.md`、`GEMINI.md`。
-- **機械検査の構成**：`.github/workflows/`、`.github/scripts/`、`biome.json`、`biome-plugins/`、`tsconfig.json`、`vitest.config.ts`、`stryker.config.json`。外枠の中を AI に任せられるのは、これらの検査が外枠を守っているからである。
+- **機械検査の構成**：`.github/workflows/`、`.github/scripts/`、`biome.json`、`biome-plugins/`、すべての `tsconfig.json`（`src/web/`・`test/integration/` 配下を含む）、`vitest.config.ts`、`vitest.mutation.config.ts`、`stryker.config.json`、および `package.json` の `scripts`。外枠の中を AI に任せられるのは、これらの検査が外枠を守っているからである。
 - **デプロイ・認証・秘密情報**：`wrangler.toml.example` などのデプロイ構成と、認証・認可・秘密情報を扱うコード（`src/api/access-auth.ts`、`src/runtime/access-keys.ts` など）。
 - **本番データベースの構造**：`migrations/` の変更。`main` へのマージで本番 D1 に適用され、元に戻せないからである。
 - **依存パッケージの追加と削除**：`package.json` で依存を足す・外す変更。既存の依存のバージョンを上げるだけの変更は、外枠に当たらない。
