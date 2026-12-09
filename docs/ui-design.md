@@ -98,9 +98,9 @@
 | | クイック記録シート | モーダル（全タブ共通） | シート | 要件 §5.2 | `expense.ts`（`POST`）, `top-up.ts`（`POST`） |
 | | 明細一覧 | `/records` | 通常 | 要件 §5.2 | `expense.ts`（`GET`/`PATCH`/`DELETE`）, `top-up.ts`（`GET`/`PATCH`/`DELETE`） |
 | | 明細出力（Markdown） | `/statement`（またはモーダル） | 集中／モーダル | 要件 §5.7 | 未作成（§9） |
-| **精算** | 精算ハブ＆履歴一覧 | `/settlements` | 通常 | 要件 §5.3・§5.6 | `settlement-draft.ts`（`GET`）, `settlement.ts`（`GET`/`PATCH`） |
-| | 精算詳細・取り消し | `/settlements/:id` | 集中 | 要件 §5.3-6・§5.6 | `settlement.ts`（`GET`/`PATCH`/`POST .../undo`） |
-| | 月次精算ウィザード（Step 1〜6） | `/settlement/wizard` | 集中 | 要件 §5.3・§5.9 | `settlement-draft.ts`, `cost-line.ts`, `settlement-result.ts` |
+| **精算** | 精算ハブ＆履歴一覧 | `/settlements` | 通常 | 要件 §5.3・§5.6 | `settlement-draft.ts`（`GET`）, `settlement.ts`（`GET`/`PATCH`/`POST .../latest/undo`） |
+| | 精算詳細 | `/settlements/:id` | 集中 | 要件 §5.6 | `settlement.ts`（`GET`/`PATCH`） |
+| | 月次精算ウィザード（Step 1〜6） | `/settlement/wizard` | 集中 | 要件 §5.3・§5.9 | `settlement-draft.ts`, `cost-line.ts`, `settlement-result.ts`, `settlement.ts`（確定・チェック・`POST .../latest/undo`） |
 | **設定** | 設定ハブ | `/settings` | 通常 | 要件 §5.4 | 画面遷移のみ |
 | | 定期支出マスタ | `/settings/recurring-costs` | 集中 | 要件 §5.4 | `recurring-cost.ts`（`GET`/`PUT`） |
 | | カテゴリ管理 | `/settings/categories` | 集中 | 要件 §5.4 | `category.ts`（`GET`/`PUT`） |
@@ -307,18 +307,17 @@ MVP 全画面で必要なアイコンはナビゲーション 5 種・矢印・�
     1. 修正が必要な理由（入力不足・`stale`・上限超過・`CycleMismatch`）が 1 件でも含まれる場合は、該当理由をすべてまとめて提示して該当ステップへ戻す（または再読込を促す）。
     2. 確認が必要な理由（`LowVariableNotAcknowledged`［`warnings` 一覧付き］・`SamePayPeriodNotAcknowledged`）のみが残っている場合（両方が同時に返る場合を含む）は、確認ダイアログでそれぞれ明示的に同意させ、**すでに同意済みのフラグも保持したまま** `acknowledged` を更新して再送する。なお、Step 2 へ戻って毎月変動の金額を編集した場合は `acknowledged.lowVariable` を `false` に戻して再確認させる。
 - **Step 6（完了＆振替チェックリスト）**：
-  - 完了バナーとサマリ（総スイープ額・来月変動費枠）を表示。
-  - タップでチェックできる銀行振替チェックリスト（`PATCH /api/settlements/:id/transfers/:transferId` で即時保存）。銀行アプリと往復しても状態が保持される旨を 1 行添える。
+  - 完了バナーとサマリ（総スイープ額・来月変動費枠）、および銀行振替リストを表示する（振替チェックの永続化 `PATCH /api/settlements/:id/transfers/:transferId` は該当 API のバックエンド実装後に接続する。§7.3）。接続済みの状態では、銀行アプリと往復してもチェック状態が保持される旨を 1 行添える。
+  - **「直近の精算を取り消す」導線**：Step 6 完了直後画面の下部にも独立した取り消し入口を置く。押下時は確認ダイアログ（「実行時点の直近の精算を取り消して下書きへ戻します。すでに銀行アプリで振替済みの場合は手動調整が必要です」）を表示し、同意後に `POST /api/settlements/latest/undo`（本文 `{}`）を実行する。成功時は返却された下書き（`UndoLastSettlementResponse`）でそのまま `/settlement/wizard` を再開する。`NextCycleNotEmpty`（409）時は「次のサイクルにすでに支出または途中補充があるため取り消せません。今月の臨時収入・臨時固定費で調整してください」と案内し、`UndoConflict`（409）時は最新状態を再読込して再試行を促す。
 
 ### 6.7 精算ハブ＆履歴・詳細（`/settlements`, `/settlements/:id`）［要件 §5.3-6・§5.6］
 
 - **精算ハブ（`/settlements`）**：通常シェル。
   1. **今月の精算カード**：下書き状態に応じて「下書きから再開する（Step X / 6）」または「今月の精算をはじめる」ボタンを表示（精算時期ならバッジ付き）。
-  2. **最新の振替チェックリストカード**（直近完了済み精算がある場合）：未完了件数を表示し、その場でチェック状態を更新できる。
+  2. **最新の振替チェックリストカード**（直近完了済み精算がある場合）：未完了件数を表示し、その場でチェック状態を更新できる。また、この領域に Step 6 と同仕様の **「直近の精算を取り消す」** 操作（特定 ID ではなく実行時点の直近の精算を対象とする操作、確認ダイアログ・成功時の `/settlement/wizard` 再開・`NextCycleNotEmpty` / `UndoConflict` 案内）を置く。
   3. **過去の精算履歴一覧**：新しい順にサイクル・確定日・総スイープ額・振替完了状況を並べる。タップで精算詳細（`/settlements/:id`）へ遷移する。
 - **精算詳細（`/settlements/:id`）**：集中シェル。
-  - 確定時の入力スナップショット（給料・臨時収入・確定済み定期支出/臨時固定費一覧・デビット実残高・外部払い実績・来月枠）、計算結果、振替チェックリスト（チェック更新可）を表示。
-  - **直近 1 回のみ取り消しボタン**：一覧の先頭（最新）の精算詳細にのみ「この精算を取り消す」を配置する。押下時は確認ダイアログ（「すでに銀行アプリで振替済みの場合は手動調整が必要」の注意文付き）を表示し、`NextCycleNotEmpty`（409）が返った場合は「次のサイクルにすでに支出または途中補充があるため取り消せません。今月の臨時収入・臨時固定費で調整してください」と案内する。
+  - 確定時の入力スナップショット（給料・臨時収入・確定済み定期支出/臨時固定費一覧・デビット実残高・外部払い実績・来月枠）、計算結果、振替チェックリスト（チェック更新可）の閲覧・消化に専念させ、**個別 ID 画面には取り消しボタンを置かない**（`POST /api/settlements/latest/undo` が対象 ID を受け取らない契約［[settlement.ts](../src/contract/settlement.ts)］のため、別タブ等での別精算確定直後に古い詳細画面から誤って別の最新精算を取り消す事故を防ぐ）。
 
 ### 6.8 設定ハブと 4 つのマスタ管理画面（`/settings` 配下）［要件 §5.4・§5.8］
 
@@ -353,23 +352,22 @@ MVP 全画面で必要なアイコンはナビゲーション 5 種・矢印・�
 - **禁止**：業務金額計算（総スイープ額、来月補充、残り額、年払い月割り `ceil(年額 ÷ 12)` のクライアント再計算）や業務判定（超過フラグ、精算時期判定、低い変動費判定）を `src/web/` に書くこと。
 - **許容**：表示専用の視覚補助（プログレスバーの `0〜100%` 幅算出、日付グルーピング、リスト内の未完了件数表示、負数に対する色付け、`format/` での表記変換）に限定する。個別枠プログレスバーは `remaining` と `cycleLimit` から描画用の残量／消化幅（`0〜100%` クランプ）のみを計算し、消費額の金額表示は行わない。Step 2 で固定費や合計をリアルタイムに表示したくなった場合も、業務値としての確定やプレビューは必ず `PUT /api/settlement/draft/steps/:step` の応答 `preview` を正とする。
 
-### 7.3 段階 5 の推奨 PR 分割順とバックエンド着手条件
+### 7.3 画面機能とバックエンド API の着手条件
 
-段階 4（Issues #38〜#41）で実装されるのは、定期支出マスタ・設定（#38）、精算下書き・ステップ 1〜4（#39）、ショートカット連携（#40）、精算確定・直近取り消し（#41）に限られる。**支出の一覧／修正／削除、途中補充 CRUD、精算履歴一覧と振替チェック保存、Web Push 購読／配信、および契約未作成の明細出力（`GET /api/statement`）は段階 4 の対象外**である。`src/contract/` にスキーマが定義済みであってもバックエンドの実装（`usecase`・`db`・`api`）が無ければ画面は動作しないため、対象 API の先行実装を条件として以下の順に分割・接続する。
+具体的な作業順や PR の切り方は本書に固定せず、段階 5 の着手時に GitHub Issue で都度決める（[コード構成・コーディング規約](coding-guide.md) §7 の大枠のみに従う）。
 
-1. **PR 1：基盤・デザインシステム・lint 強化**（着手条件：段階 3 完了時点で着手可）
-   - ルーター／データ取得ライブラリ導入（§9）、`theme.css` トークン更新、`format/` 拡張とテスト、§7.1 の Biome/GritQL ルール、共通部品（`AppShell`・`FocusShell`・`BottomNav`・入力・ダイアログ等）。
-2. **PR 2：ホーム・クイック記録・明細一覧・途中補充・明細出力**（バックエンドの準備状況に応じて 2a〜2c に分離する）
-   - **PR 2a**（段階 3 完了時点で接続可）：ホームの 3 層刷新（`GET /api/dashboard`）＋クイック記録ボトムシートからの支出登録（`POST /api/expenses`）。
-   - **PR 2b**（先行バックエンド必須：`GET /api/expenses`、`PATCH`・`DELETE /api/expenses/:id`、`GET`・`POST /api/top-ups`、`PATCH`・`DELETE /api/top-ups/:id`）：明細一覧、編集・削除シート、途中補充の記録。
-   - **PR 2c**（先行バックエンド必須：契約策定を含む `GET /api/statement`）：明細出力（Markdown）。
-3. **PR 3：初回導入補完と設定・マスタ管理**（先行条件：段階 4 の #38［`GET`・`PUT /api/recurring-costs`、`GET`・`PUT /api/settings`］完了。カテゴリは段階 3 実装済み）
-   - 初回定期支出案内画面、設定ハブ、定期支出マスタ、カテゴリ管理、基本設定・配分ルール。
-4. **PR 4：月次精算ウィザード・精算ハブ・履歴詳細**（バックエンドの準備状況に応じて 4a〜4b に分離する）
-   - **PR 4a**（先行条件：段階 4 の #38・#39・#41 完了）：月次精算ウィザード Step 1〜5・確定（`POST /api/settlement/draft/complete`）・確定直後の振替内容閲覧・直近取り消し（`POST /api/settlements/latest/undo`）。
-   - **PR 4b**（先行バックエンド必須：`GET /api/settlements`、`PATCH /api/settlements/:id/transfers/:transferId`）：精算ハブの履歴一覧・詳細画面、および Step 6／履歴画面からの振替チェック永続化。
-5. **PR 5：PWA・Web Push・実機調整**
-   - `manifest.webmanifest` や「ホーム画面に追加」のガイド表示のみなら先行可。`/settings/notifications` の購読・通知動作は、Web Push 購読 API（`POST`・`DELETE /api/push-subscriptions`）および通知配信（`sendReminders`・VAPID 鍵設定）のバックエンド実装を先行条件とする。
+一方、`src/contract/` に契約が定義済みであっても、バックエンドの実装（`usecase`・`db`・`api`）が無ければ画面は動作しない。段階 4（Issues #38〜#41）で実装される API と段階 4 対象外の未実装 API の区別は次のとおりとし、各画面は対応する API が揃った単位から接続する。
+
+| 画面・機能単位 | 接続に必要なバックエンド API | バックエンド実装状況（段階 4 時点の目安） |
+| :--- | :--- | :--- |
+| 基盤・共通部品・`theme.css`・lint 強化 | なし | 段階 3 完了時点で着手可 |
+| ホーム（3 層刷新）・クイック支出登録 | `GET /api/dashboard`、`POST /api/expenses` | 段階 3 で実装済み |
+| 初回定期支出案内・設定（定期支出／カテゴリ／基本設定） | `GET`・`PUT /api/categories`、`GET`・`PUT /api/recurring-costs`、`GET`・`PUT /api/settings` | カテゴリは段階 3 済み、定期支出・設定は段階 4（#38） |
+| 月次精算ウィザード（Step 1〜5・確定・Step 6 直後の振替表示と直近取り消し） | `GET`・`POST /api/settlement/draft`、`PUT .../steps/:step`、`POST .../complete`、`POST /api/settlements/latest/undo` | 段階 4（#38・#39・#41） |
+| 明細一覧・編集削除・途中補充 | `GET /api/expenses`、`PATCH`・`DELETE /api/expenses/:id`、`GET`・`POST /api/top-ups`、`PATCH`・`DELETE /api/top-ups/:id` | **段階 4 対象外**（先行実装が必要） |
+| 精算ハブの履歴一覧・詳細・振替チェック永続化（Step 6 含む） | `GET /api/settlements`、`PATCH /api/settlements/:id/transfers/:transferId` | **段階 4 対象外**（先行実装が必要） |
+| 明細出力（Markdown） | `GET /api/statement` | **段階 4 対象外**（契約策定＋先行実装が必要） |
+| 通知・Web Push 購読／配信 | `POST`・`DELETE /api/push-subscriptions`、`sendReminders`（Cron・VAPID 設定） | **段階 4 対象外**（先行実装が必要。PWA のホーム画面追加案内のみなら先行可） |
 
 ## 8. 確認・検証の方法
 
@@ -381,9 +379,10 @@ MVP 全画面で必要なアイコンはナビゲーション 5 種・矢印・�
 
 ## 9. 未確定・段階 5 着手時に決める事項
 
-- **段階 4 対象外の未実装バックエンド API**：支出の一覧／修正／削除（`GET`・`PATCH`・`DELETE /api/expenses`）、途中補充 CRUD（`/api/top-ups`）、精算履歴と振替チェック（`GET /api/settlements`、`PATCH /api/settlements/:id/transfers/:transferId`）、Web Push 購読／配信（`/api/push-subscriptions`・`sendReminders`）、および契約未策定の明細出力（`GET /api/statement`）は段階 4 の対象外であり、それぞれ §7.3（PR 2b/2c・PR 4b・PR 5）の先行実装が揃ってから画面を接続する（契約策定時に §6.5 等も最終同期する）。
+- **段階 4 対象外の未実装バックエンド API**：支出の一覧／修正／削除（`GET`・`PATCH`・`DELETE /api/expenses`）、途中補充 CRUD（`/api/top-ups`）、精算履歴と振替チェック（`GET /api/settlements`、`PATCH /api/settlements/:id/transfers/:transferId`）、Web Push 購読／配信（`/api/push-subscriptions`・`sendReminders`）、および契約未策定の明細出力（`GET /api/statement`）は段階 4 の対象外であり、それぞれ §7.3 の先行実装が揃ってから対象画面を接続する（契約策定時に §6.5 等も最終同期する）。
 - **Step 3 の未記録分即時表示（契約拡張の要否）**：将来 Step 3 のその場で未記録分を表示する場合は、画面側で引き算を重複実装せず、精算全体の準備状態に依存しないサーバー計算済み項目を `SettlementDraftResponse.step3` へ追加する契約拡張を前提とする。
-- **ルーターとデータ取得ライブラリ**：URL 遷移とキャッシュ再取得（支出記録・チェック更新・ウィザード再開時の同期）に何を採用するかは、段階 5 の PR 1 着手時に比較・選定し、[コード構成・コーディング規約](coding-guide.md) §2.5・§3.1 および `biome.json` に反映する。
-- **`ui/`・`state/`・`screens/` のテスト手段とカタログ**：コンポーネントカタログ（Storybook 等）や React コンポーネントテスト（Testing Library 等）を導入するかどうかは、段階 5 の PR 1 で決める（[コード構成・コーディング規約](coding-guide.md) §2.5）。
-- **マスタ編集の固有エラー**：定期支出・基本設定の API（段階 4）で `src/contract/error.ts` に追加されるエラー種別を、段階 5 実装時に `src/web/state/error-message.ts` および §5.2 の表示パターンへ漏れなく反映する。
-- **PWA メタ情報**：アプリアイコン画像、短縮名、テーマカラー、`manifest.webmanifest` の配置は PR 5（または段階 5 着手時）に決める。
+- **特定 ID 指定での精算取り消し（契約拡張の要否）**：特定 ID の精算詳細画面から取り消せる動線が必要になった場合は、`POST /api/settlements/latest/undo` に対象 ID の照合を追加する契約拡張を先行条件とする（現行契約では実行時点の直近精算のみを取り消す設計とする。§6.6・§6.7）。
+- **ルーターとデータ取得ライブラリ**：URL 遷移とキャッシュ再取得（支出記録・チェック更新・ウィザード再開時の同期）に何を採用するかは、段階 5 の着手時に比較・選定し、[コード構成・コーディング規約](coding-guide.md) §2.5・§3.1 および `biome.json` に反映する。
+- **`ui/`・`state/`・`screens/` のテスト手段とカタログ**：コンポーネントカタログ（Storybook 等）や React コンポーネントテスト（Testing Library 等）を導入するかどうかは、段階 5 の着手時に決める（[コード構成・コーディング規約](coding-guide.md) §2.5）。
+- **マスタ編集の固有エラー**：定期支出・基本設定の API（段階 4）で `src/contract/error.ts` に追加されるエラー種別を、対象画面の実装時に `src/web/state/error-message.ts` および §5.2 の表示パターンへ漏れなく反映する。
+- **PWA メタ情報**：アプリアイコン画像、短縮名、テーマカラー、`manifest.webmanifest` の配置は通知・PWA 実装時に決める。
