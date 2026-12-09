@@ -52,7 +52,7 @@
 | :--- | :--- | :--- |
 | **画面幅と横はみ出し** | 最小幅 **320px** で横スクロールが発生しないこと。標準確認幅は **375px**。PC 等の広い画面では中央カラム（`max-w-md` 相当）に収めること | 全画面（特に 50 文字名・8〜13 桁金額入力時） |
 | **タップ領域と余白** | 押下可能なボタン・トグル・リスト行・チェック行は高さ **44px 以上**、隣接する押下要素の間隔は **8px 以上** を確保する | ボトムバー、チップ群、チェックリスト、入力行 |
-| **コントラストと文字サイズ** | 通常テキストは背景とのコントラスト比 **4.5:1 以上**（WCAG 2.1 AA）、大見出し・入力枠線・アイコンは **3:1 以上**。文字サイズは最小 **12px**（`text-xs`）以上とする | 本文、補助文（`muted`）、色付きボタン、バッジ |
+| **コントラストと文字サイズ** | 通常テキストは背景とのコントラスト比 **4.5:1 以上**（WCAG 2.1 AA）、大見出し・アイコンおよび入力欄／操作要素の境界識別（WCAG 2.1 1.4.11）は隣接背景との間で **3:1 以上** を満たすトークン（`--color-border-strong`・`--color-warning-border` 等）を用いる。文字サイズは最小 **12px**（`text-xs`）以上とする | 本文、補助文（`muted`）、色付きボタン、バッジ、入力枠線 |
 | **金額の表示と入力** | 表示金額はすべて等幅数字（`tabular-nums`）とし、[`formatYen`](../src/web/format/yen.ts) で `12,345円`／`-12,345円` に統一する（`-0` は `0円`）。金額入力欄は `inputMode="numeric"` とし、末尾に「円」などの単位を添える | 全画面の金額表示・入力フォーム |
 | **エッジケース耐性** | 0 件（空状態）、負の残高・赤字月、個別枠超過、1 億円上限・1 兆円合計上限、`stale` 状態、長いカテゴリ名（50 文字）・長いメモ（200 文字）を破綻なく表示・案内できる | ホーム、明細、精算、マスタ設定 |
 | **設計規約・lint 適合** | [コード構成・コーディング規約](coding-guide.md)（§2.5・§6）の層分離・トークン外生の値禁止・`style` 属性禁止・CSS 単一ファイル制約をすべて満たす | `src/web/**` 全体 |
@@ -133,32 +133,34 @@ flowchart TD
 
 ### 4.1 `src/web/theme.css` の `@theme` トークン仕様
 
-`src/web/theme.css` では `--color-*: initial;` を先頭に維持したまま（[コード構成・コーディング規約](coding-guide.md) §2.5）、段階 3 で導入済みの 12 色を AA コントラスト基準に合わせて調整し、警告・入れ子背景・オーバーレイ用のトークンを追加する。
+`src/web/theme.css` では `--color-*: initial;` を先頭に維持したまま（[コード構成・コーディング規約](coding-guide.md) §2.5）、段階 3 で導入済みの 12 色を CSS Color 4 の線形 sRGB 変換および WCAG 2.1 コントラスト基準（通常文字 4.5:1 以上、UI 境界 3:1 以上、全色 sRGB 色域内）に合わせて調整し、警告・入れ子背景・オーバーレイ用のトークンを追加する。
 
 | トークン名 | 値（`oklch` / 寸法） | 段階 3 からの変更 | 主な用途 |
 | :--- | :--- | :--- | :--- |
 | `--color-background` | `oklch(0.975 0.004 250)` | 微調整（0.98 → 0.975） | ページ全体背景（カードとの境界を明確化） |
 | `--color-surface` | `oklch(1 0 0)` | 維持 | カード、ヘッダー、ボトムバー、シート背景 |
 | `--color-surface-subtle` | `oklch(0.955 0.006 250)` | **追加** | 折りたたみ内部、内訳帯、期間トグル背景 |
-| `--color-border` | `oklch(0.885 0.01 250)` | 微調整（0.90 → 0.885） | カード枠線、区切り線 |
-| `--color-border-strong` | `oklch(0.76 0.015 250)` | **追加** | 入力欄・副ボタン・未チェック行の枠線（3:1 以上） |
+| `--color-border` | `oklch(0.885 0.01 250)` | 微調整（0.90 → 0.885） | カード外枠・リスト区切り線（装飾・補助線専用） |
+| `--color-border-strong` | `oklch(0.62 0.015 250)` | **追加** | 入力欄・副ボタン・未チェック行の枠線（`surface` 3.64:1、`background` 3.38:1、`surface-subtle` 3.19:1） |
 | `--color-text` | `oklch(0.22 0.02 250)` | 微調整（0.25 → 0.22） | 見出し、本文、金額 |
-| `--color-muted` | `oklch(0.47 0.02 250)` | 調整（0.50 → 0.47） | 補助文、ラベル、プレースホルダー（4.5:1 以上） |
-| `--color-primary` | `oklch(0.50 0.16 250)` | 調整（0.55 → 0.50） | 主ボタン、選択中状態、アクティブタブ（白文字 4.5:1 以上） |
+| `--color-muted` | `oklch(0.47 0.02 250)` | 調整（0.50 → 0.47） | 補助文、ラベル、プレースホルダー（`surface` 6.81:1、`surface-subtle` 5.98:1） |
+| `--color-primary` | `oklch(0.50 0.14 250)` | 調整（0.55 → 0.50） | 主ボタン、選択中状態、アクティブタブ（白文字 6.01:1、`primary-soft` 5.12:1） |
 | `--color-on-primary` | `oklch(1 0 0)` | 維持 | `primary`・`danger`・`success` 上の文字色 |
 | `--color-primary-soft` | `oklch(0.945 0.025 250)` | 微調整（0.94 → 0.945） | 途中補充バッジ、ジャンプボタン背景 |
-| `--color-danger` | `oklch(0.50 0.19 25)` | 調整（0.55 → 0.50） | 負の残高、予算超過、赤字補填、削除 |
-| `--color-danger-soft` | `oklch(0.955 0.028 25)` | 微調整（0.95 → 0.955） | 超過バッジ、確定不可一括エラー、削除確認背景 |
-| `--color-warning` | `oklch(0.46 0.13 65)` | **追加** | 精算時期、`stale` 警告、未確定強調、更新月リマインド |
-| `--color-warning-soft` | `oklch(0.955 0.045 80)` | **追加** | 注意バナー・要入力カード背景 |
-| `--color-warning-border` | `oklch(0.82 0.10 75)` | **追加** | 注意バナー・要入力カード枠線 |
-| `--color-success` | `oklch(0.46 0.13 152)` | 調整（0.55 → 0.46） | 確定済み、総スイーププラス、チェック完了 |
-| `--color-success-soft` | `oklch(0.95 0.035 152)` | 維持 | 記録成功、精算完了サマリ背景 |
+| `--color-danger` | `oklch(0.50 0.19 25)` | 調整（0.55 → 0.50） | 負の残高、予算超過、赤字補填、削除（白文字 6.63:1、`danger-soft` 5.78:1） |
+| `--color-danger-soft` | `oklch(0.955 0.02 25)` | 微調整（0.95 → 0.955） | 超過バッジ、確定不可一括エラー、削除確認背景 |
+| `--color-warning` | `oklch(0.46 0.10 65)` | **追加** | 精算時期、`stale` 警告、未確定強調、更新月リマインド（`surface` 7.32:1、`warning-soft` 6.41:1） |
+| `--color-warning-soft` | `oklch(0.955 0.03 80)` | **追加** | 注意バナー・要入力カード背景 |
+| `--color-warning-border` | `oklch(0.62 0.11 75)` | **追加** | 注意バナー・要入力カード枠線（`warning-soft` 3.25:1、`surface` 3.70:1、`background` 3.45:1） |
+| `--color-success` | `oklch(0.46 0.11 152)` | 調整（0.55 → 0.46） | 確定済み、総スイーププラス、チェック完了（白文字 6.76:1、`success-soft` 5.90:1） |
+| `--color-success-soft` | `oklch(0.95 0.03 152)` | 維持 | 記録成功、精算完了サマリ背景 |
 | `--color-overlay` | `oklch(0.2 0.02 250 / 0.45)` | **追加** | モーダル・ボトムシート背面の暗幕 |
 | `--radius-card` | `0.875rem` | 調整（0.75 → 0.875） | カード・モーダル角丸 |
 | `--radius-control` | `0.625rem` | 調整（0.50 → 0.625） | 入力欄・ボタン角丸 |
 | `--radius-pill` | `9999px` | **追加** | クイック記録ボタン、チップ、バッジ |
 | `--text-hero` | `2.25rem`（line-height `1.1`） | 調整（2.5 → 2.25） | ホーム主数値・総スイープ額（大桁でもはみ出し抑制） |
+
+- **境界線の使い分け**：`--color-border`（`oklch(0.885 0.01 250)`）はカードの背景差を補う外枠やリスト区切り線など装飾・補助線専用とし、入力欄・チェックボックス・副ボタンなど操作要素の境界識別（WCAG 2.1 1.4.11 の 3:1 対象）には必ず `--color-border-strong`（または注意枠の `--color-warning-border`）を用いる。
 
 ### 4.2 タイポグラフィと `src/web/format/` 拡張
 
@@ -200,8 +202,8 @@ MVP 全画面で必要なアイコンはナビゲーション 5 種・矢印・�
 | :--- | :--- | :--- |
 | **1. 項目インラインエラー** | クライアント入力検証、`InvalidRequest`（400）、`OccurredOnOutOfRange`（422：`earliest`〜`latest` 明示） | 該当入力欄の直下またはフォーム内アラートに具体例・許容範囲付きで表示する |
 | **2. フォーム／画面上部バナー** | `AboveTotalLimit`（422：`scope` 別に具体対象を表示）、`CategoryNameDuplicated`、`ShortcutDefaultCategoryArchived`、`CategoryArchived`、`ActiveCategoryMissing`、`CategoriesChanged`、`ExternalTotalChanged`（409）、`NotLatest`、`NextCycleNotEmpty` | 画面またはシートの上部バナーで理由と対処（例：最新化のため再読み込み、既定カテゴリ変更）を提示する |
-| **3. 確定不可の一括リスト** | `SettlementNotReady`（409 / 422）内の `CompletionError` 配列、`preview.kind === "not_ready"` | Step 5 で理由を**すべてまとめて**表示し、各行に `[Step X へ]` ジャンプボタンを付ける（`CycleMismatch` 等は再読込案内） |
-| **4. 確認ダイアログ** | `LowVariableNotAcknowledged`（409）、`SamePayPeriodNotAcknowledged`（409）、削除確認、直近精算取り消し確認 | モーダルダイアログで影響と一覧を示し、利用者が明示的に同意した操作のみ再送・実行する |
+| **3. 確定不可の一括リスト** | `SettlementNotReady`（409 / 422）内の `errors: CompletionError[]`、`preview.kind === "not_ready"` | `errors` 配列全体を確認し、修正が必要な理由（入力不足・`stale`・上限超過・`CycleMismatch`）を**すべてまとめて**表示して該当ステップへ戻す（または再読込を促す）。`LowVariableNotAcknowledged`・`SamePayPeriodNotAcknowledged` も同じ `errors[]` 内に混在して返り得る |
+| **4. 確認ダイアログ** | `SettlementNotReady.errors[]` 内の `LowVariableNotAcknowledged`・`SamePayPeriodNotAcknowledged`、精算開始時の `samePayPeriod === true`、削除確認、直近精算取り消し確認 | モーダルダイアログで影響と一覧を示し、確認理由が複数同時に返った場合も含めてそれぞれ明示的に同意させ、**すでに同意済みのフラグも保持したまま** `acknowledged` を再送・実行する |
 | **5. 画面切替・回復** | `NotSetUp`（409）、`AlreadySetUp`（409）、`Unauthorized`（401）、`InternalError`（500）、`unreachable`（Access セッション切れ含む） | `NotSetUp` は `/setup` へ、`AlreadySetUp` は `/` へ遷移。`Unauthorized`・`InternalError`・`unreachable` は `UnavailableView` で再読み込みを促す |
 
 ### 5.3 ローディング・多重送信・アクセシビリティ規約
@@ -278,7 +280,7 @@ MVP 全画面で必要なアイコンはナビゲーション 5 種・矢印・�
 
 - **シェル**：集中シェル（ボトムバー完全非表示）。
 - **上部固定ヘッダー**：左「中断」（変更中のステップを保存・下書き維持したまま `/settlements` へ戻る）、中央「現在のステップ名」、右「Step X / 6」、直下に 6 分割ステップバー（現在までの到達・任意ステップ移動に利用）。
-- **開始時確認**：`POST /api/settlement/draft` の応答で `samePayPeriod === true` の場合、Step 1 に入る前に確認ダイアログ「前回の精算から給料日を迎えていません」を表示し、同意（「理解して精算を続ける」）または中止（「やめる」→ `/settlements`）を選択させる。
+- **開始時確認**：`POST /api/settlement/draft` の応答で `samePayPeriod === true` の場合、Step 1 に入る前に確認ダイアログ「前回の精算から給料日を迎えていません」を表示し、同意（「理解して精算を続ける」）または中止（「やめる」→ `/settlements`）を選択させる。ここで得た同意はウィザード状態に保持し、Step 5 の確定リクエスト（`CompleteSettlementRequest.acknowledged.samePayPeriod`）へ引き継ぐ。
 - **Step 1（収入の確認）**：
   - 今月の給料（`salary === null` のときは `defaultSalary` を初期表示、0〜1 億円）。
   - 「臨時収入を追加する（任意）」折りたたみセクション（金額 0〜1 億円＋任意メモ 200 文字）。
@@ -293,15 +295,17 @@ MVP 全画面で必要なアイコンはナビゲーション 5 種・矢印・�
 - **Step 3（デビット口座の精算時実残高）**：
   - `actualBalance?.stale === true` のとき、上部に `warning` バナー（「実残高の入力後にデビット支出または途中補充が変更されました。入れ直してください」）を表示する。
   - 参考内訳カード（開始残高・＋途中補充合計・−デビット日次入力合計・＝デビット理論残高）を表示。
-  - 銀行アプリの現在残高入力（0〜1 億円）。保存後の API 応答（`preview.result.unrecordedAmount`）により、未記録分（負の値＝調整分を含む）を確認できる。
+  - 銀行アプリの現在残高入力（0〜1 億円）。現行の `SettlementDraftResponse.step3` 契約には未記録分フィールドがなく、Step 4 未確認の間は `preview` も `not_ready`（`result` なし）となるため、**現行契約では Step 3 上で未記録分をその場表示しない**（「入力した実残高との差額（未記録分・調整分）は自動で計算され、Step 5 の見込み確認で確認できます」と案内する）。将来 Step 3 のその場で未記録分を表示する場合は、画面側で引き算を重複実装せず、精算全体の準備状態に依存しないサーバー計算済み項目を `step3` 応答へ追加する契約拡張を前提とする（§9）。
 - **Step 4（外部払い実績の確定）**：
   - `confirmed?.stale === true` のとき、`warning` バナーで再確認を促す。
   - `{external.label}` の日次入力合計とカテゴリ別内訳（`byCategory`）を表示。
   - ワンタップ「この金額（`XX円`）で確定」ボタン（現在の `recordedTotal` とともに送信）と、例外修正用の折りたたみ「実際の利用額とズレがある場合は修正」（0〜1 兆円入力可）を備える。
 - **Step 5（見込み確認・確定）**：
   - `preview.kind === "not_ready"` のとき、`danger-soft` の**確定できない理由一括リスト**を表示し、各エラーに対応するステップへのジャンプボタン `[Step X へ]` を配置する（`SalaryMissing` → Step 1、`CostLineUnconfirmed` / `CostTotalOutOfRange` → Step 2、`DebitBalanceMissing` / `DebitBalanceStale` → Step 3、`ExternalMissing` / `ExternalTotalChanged` → Step 4）。「精算を確定する」ボタンは無効化する。
-  - `preview.kind === "ready"` のとき、総スイープ額 Hero カード（0 以上は余剰配分、負は `赤字補填` バッジ＋「来月枠は削らず貯金口座から補填します」注記）、メイン・変動費の余り内訳、および銀行振替リスト（0 円省略。余剰回収や補填も種類別ラベルで明示）を表示する。
-  - 「精算を確定する」押下後、`POST /api/settlement/draft/complete` が `LowVariableNotAcknowledged`（または `SamePayPeriodNotAcknowledged`）を返した場合は確認ダイアログを表示し、同意後に該当フラグを `true` にして再送信する。
+  - `preview.kind === "ready"` のとき、総スイープ額 Hero カード（0 以上は余剰配分、負は `赤字補填` バッジ＋「来月枠は削らず貯金口座から補填します」注記）、メイン・変動費の余り、未記録分（`result.unrecordedAmount`、負の調整分を含む）、および銀行振替リスト（0 円省略。余剰回収や補填も種類別ラベルで明示）を表示する。
+  - 「精算を確定する」押下時は、ウィザード状態で保持している `acknowledged`（開始時の `samePayPeriod` 同意等）を送信する。`POST /api/settlement/draft/complete` が `SettlementNotReady`（`errors: CompletionError[]`）を返した場合は `errors` 配列全体を見て、次の順で処理する：
+    1. 修正が必要な理由（入力不足・`stale`・上限超過・`CycleMismatch`）が 1 件でも含まれる場合は、該当理由をすべてまとめて提示して該当ステップへ戻す（または再読込を促す）。
+    2. 確認が必要な理由（`LowVariableNotAcknowledged`［`warnings` 一覧付き］・`SamePayPeriodNotAcknowledged`）のみが残っている場合（両方が同時に返る場合を含む）は、確認ダイアログでそれぞれ明示的に同意させ、**すでに同意済みのフラグも保持したまま** `acknowledged` を更新して再送する。なお、Step 2 へ戻って毎月変動の金額を編集した場合は `acknowledged.lowVariable` を `false` に戻して再確認させる。
 - **Step 6（完了＆振替チェックリスト）**：
   - 完了バナーとサマリ（総スイープ額・来月変動費枠）を表示。
   - タップでチェックできる銀行振替チェックリスト（`PATCH /api/settlements/:id/transfers/:transferId` で即時保存）。銀行アプリと往復しても状態が保持される旨を 1 行添える。
@@ -349,15 +353,23 @@ MVP 全画面で必要なアイコンはナビゲーション 5 種・矢印・�
 - **禁止**：業務金額計算（総スイープ額、来月補充、残り額、年払い月割り `ceil(年額 ÷ 12)` のクライアント再計算）や業務判定（超過フラグ、精算時期判定、低い変動費判定）を `src/web/` に書くこと。
 - **許容**：表示専用の視覚補助（プログレスバーの `0〜100%` 幅算出、日付グルーピング、リスト内の未完了件数表示、負数に対する色付け、`format/` での表記変換）に限定する。個別枠プログレスバーは `remaining` と `cycleLimit` から描画用の残量／消化幅（`0〜100%` クランプ）のみを計算し、消費額の金額表示は行わない。Step 2 で固定費や合計をリアルタイムに表示したくなった場合も、業務値としての確定やプレビューは必ず `PUT /api/settlement/draft/steps/:step` の応答 `preview` を正とする。
 
-### 7.3 段階 5 の推奨 PR 分割順
+### 7.3 段階 5 の推奨 PR 分割順とバックエンド着手条件
 
-段階 5 を 1 つの巨大な PR にせず、以下の順で分割して安全にレビュー・マージする。
+段階 4（Issues #38〜#41）で実装されるのは、定期支出マスタ・設定（#38）、精算下書き・ステップ 1〜4（#39）、ショートカット連携（#40）、精算確定・直近取り消し（#41）に限られる。**支出の一覧／修正／削除、途中補充 CRUD、精算履歴一覧と振替チェック保存、Web Push 購読／配信、および契約未作成の明細出力（`GET /api/statement`）は段階 4 の対象外**である。`src/contract/` にスキーマが定義済みであってもバックエンドの実装（`usecase`・`db`・`api`）が無ければ画面は動作しないため、対象 API の先行実装を条件として以下の順に分割・接続する。
 
-1. **PR 1：基盤・デザインシステム・lint 強化**：ルーター／データ取得ライブラリ導入（§9）、`theme.css` トークン更新、`format/` 拡張とテスト、§7.1 の Biome/GritQL ルール、共通部品（`AppShell`・`FocusShell`・`BottomNav`・入力・ダイアログ等）。
-2. **PR 2：ホーム・クイック記録・明細一覧**：ダッシュボード 3 層、支出／途中補充ボトムシート、明細一覧・編集削除シート（※明細出力は `GET /api/statement` 契約実装と合わせる）。
-3. **PR 3：初回導入補完と設定・マスタ管理**：初回定期支出案内画面、設定ハブ、定期支出マスタ、カテゴリ管理、基本設定・配分ルール。
-4. **PR 4：月次精算ウィザード・精算ハブ・履歴詳細**：Step 1〜6 ウィザード、確認ダイアログ各種、精算ハブ、詳細、振替チェックリスト、直近取り消し。
-5. **PR 5：PWA・Web Push・実機調整**：`manifest.webmanifest`、Service Worker、`/settings/notifications`、iPhone 実機 Safari 検証に基づく最終調整。
+1. **PR 1：基盤・デザインシステム・lint 強化**（着手条件：段階 3 完了時点で着手可）
+   - ルーター／データ取得ライブラリ導入（§9）、`theme.css` トークン更新、`format/` 拡張とテスト、§7.1 の Biome/GritQL ルール、共通部品（`AppShell`・`FocusShell`・`BottomNav`・入力・ダイアログ等）。
+2. **PR 2：ホーム・クイック記録・明細一覧・途中補充・明細出力**（バックエンドの準備状況に応じて 2a〜2c に分離する）
+   - **PR 2a**（段階 3 完了時点で接続可）：ホームの 3 層刷新（`GET /api/dashboard`）＋クイック記録ボトムシートからの支出登録（`POST /api/expenses`）。
+   - **PR 2b**（先行バックエンド必須：`GET /api/expenses`、`PATCH`・`DELETE /api/expenses/:id`、`GET`・`POST /api/top-ups`、`PATCH`・`DELETE /api/top-ups/:id`）：明細一覧、編集・削除シート、途中補充の記録。
+   - **PR 2c**（先行バックエンド必須：契約策定を含む `GET /api/statement`）：明細出力（Markdown）。
+3. **PR 3：初回導入補完と設定・マスタ管理**（先行条件：段階 4 の #38［`GET`・`PUT /api/recurring-costs`、`GET`・`PUT /api/settings`］完了。カテゴリは段階 3 実装済み）
+   - 初回定期支出案内画面、設定ハブ、定期支出マスタ、カテゴリ管理、基本設定・配分ルール。
+4. **PR 4：月次精算ウィザード・精算ハブ・履歴詳細**（バックエンドの準備状況に応じて 4a〜4b に分離する）
+   - **PR 4a**（先行条件：段階 4 の #38・#39・#41 完了）：月次精算ウィザード Step 1〜5・確定（`POST /api/settlement/draft/complete`）・確定直後の振替内容閲覧・直近取り消し（`POST /api/settlements/latest/undo`）。
+   - **PR 4b**（先行バックエンド必須：`GET /api/settlements`、`PATCH /api/settlements/:id/transfers/:transferId`）：精算ハブの履歴一覧・詳細画面、および Step 6／履歴画面からの振替チェック永続化。
+5. **PR 5：PWA・Web Push・実機調整**
+   - `manifest.webmanifest` や「ホーム画面に追加」のガイド表示のみなら先行可。`/settings/notifications` の購読・通知動作は、Web Push 購読 API（`POST`・`DELETE /api/push-subscriptions`）および通知配信（`sendReminders`・VAPID 鍵設定）のバックエンド実装を先行条件とする。
 
 ## 8. 確認・検証の方法
 
@@ -369,8 +381,9 @@ MVP 全画面で必要なアイコンはナビゲーション 5 種・矢印・�
 
 ## 9. 未確定・段階 5 着手時に決める事項
 
+- **段階 4 対象外の未実装バックエンド API**：支出の一覧／修正／削除（`GET`・`PATCH`・`DELETE /api/expenses`）、途中補充 CRUD（`/api/top-ups`）、精算履歴と振替チェック（`GET /api/settlements`、`PATCH /api/settlements/:id/transfers/:transferId`）、Web Push 購読／配信（`/api/push-subscriptions`・`sendReminders`）、および契約未策定の明細出力（`GET /api/statement`）は段階 4 の対象外であり、それぞれ §7.3（PR 2b/2c・PR 4b・PR 5）の先行実装が揃ってから画面を接続する（契約策定時に §6.5 等も最終同期する）。
+- **Step 3 の未記録分即時表示（契約拡張の要否）**：将来 Step 3 のその場で未記録分を表示する場合は、画面側で引き算を重複実装せず、精算全体の準備状態に依存しないサーバー計算済み項目を `SettlementDraftResponse.step3` へ追加する契約拡張を前提とする。
 - **ルーターとデータ取得ライブラリ**：URL 遷移とキャッシュ再取得（支出記録・チェック更新・ウィザード再開時の同期）に何を採用するかは、段階 5 の PR 1 着手時に比較・選定し、[コード構成・コーディング規約](coding-guide.md) §2.5・§3.1 および `biome.json` に反映する。
 - **`ui/`・`state/`・`screens/` のテスト手段とカタログ**：コンポーネントカタログ（Storybook 等）や React コンポーネントテスト（Testing Library 等）を導入するかどうかは、段階 5 の PR 1 で決める（[コード構成・コーディング規約](coding-guide.md) §2.5）。
-- **明細出力（`GET /api/statement`）の API 契約**：段階 4 以降で契約（任意期間の調整分仕様を含む）が確定した時点で、§6.5 の UI 仕様をその契約に合わせて最終確定する。
 - **マスタ編集の固有エラー**：定期支出・基本設定の API（段階 4）で `src/contract/error.ts` に追加されるエラー種別を、段階 5 実装時に `src/web/state/error-message.ts` および §5.2 の表示パターンへ漏れなく反映する。
 - **PWA メタ情報**：アプリアイコン画像、短縮名、テーマカラー、`manifest.webmanifest` の配置は PR 5（または段階 5 着手時）に決める。
