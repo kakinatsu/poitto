@@ -12,7 +12,12 @@
 4. [ドメイン設計](docs/domain-design.md) — 型・状態遷移・計算関数・ユースケース・API・失敗の対応
 5. [UI 設計書](docs/ui-design.md) — デザイン原則、情報設計、デザインシステム、画面仕様、レビュー基準
 6. [開発方針（AGENTS.md）](AGENTS.md) — 開発・レビュー・変更範囲のルール
-7. [レビュー手順（.agents/verifier.md）](.agents/verifier.md) — 別セッションによる PR レビュー基準
+7. 役割ごとの手順（`.agents/`）— 役割の全体像は AGENTS.md §5
+   - [コーディネーター（coordinator.md）](.agents/coordinator.md) — Issue の作成、担当の振り分け、マージ時期の見張り
+   - [実装担当（implementer.md）](.agents/implementer.md) — 実装 PR の作り方と、事実メモによる文書への引き渡し
+   - [レビュー担当（verifier.md）](.agents/verifier.md) — 実装 PR のレビュー基準
+   - [文書担当（writer.md）](.agents/writer.md) — 実装と Issue をもとに正式な日本語の文書を書く方針
+   - [文書レビュー担当（doc-verifier.md）](.agents/doc-verifier.md) — 文書 PR の網羅と正しさのレビュー基準
 8. [自動デプロイ手順書](docs/deployment.md) — main へのマージで本番に出すしくみと、最初に一度だけ行う準備
 
 ## 技術スタック
