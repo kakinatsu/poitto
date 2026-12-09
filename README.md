@@ -13,7 +13,8 @@
 5. [UI 設計書](docs/ui-design.md) — デザイン原則、情報設計、デザインシステム、画面仕様、レビュー基準
 6. [開発方針（AGENTS.md）](AGENTS.md) — 開発・レビュー・変更範囲のルール
 7. [レビュー手順（.agents/verifier.md）](.agents/verifier.md) — 別セッションによる PR レビュー基準
-8. [自動デプロイ手順書](docs/deployment.md) — main へのマージで本番に出すしくみと、最初に一度だけ行う準備
+8. [文書担当の手順（.agents/writer.md）](.agents/writer.md) — 下書きから正式な日本語の文書を書くときの方針
+9. [自動デプロイ手順書](docs/deployment.md) — main へのマージで本番に出すしくみと、最初に一度だけ行う準備
 
 ## 技術スタック
 
