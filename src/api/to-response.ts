@@ -3,12 +3,17 @@
 import type { Category as CategoryResponse } from "../contract/category";
 import type { GetDashboardResponse } from "../contract/dashboard";
 import type { Expense as ExpenseResponse } from "../contract/expense";
+import type { RecurringCost as RecurringCostResponse } from "../contract/recurring-cost";
 import type { GetSettingsResponse } from "../contract/settings";
 import type { SetUpResponse } from "../contract/setup";
 import type { Instant } from "../domain/calendar/instant";
 import { PlainDate } from "../domain/calendar/plain-date";
 import type { Category } from "../domain/category/category";
 import type { Expense } from "../domain/expense/expense";
+import {
+  annualReserveInstallment,
+  type RecurringCostEntry,
+} from "../domain/recurring-cost/recurring-cost";
 import type { Settings } from "../domain/settings/settings";
 import type { SweepRule } from "../domain/settlement/sweep-rule";
 import type { Dashboard } from "../usecase/dashboard/get-dashboard";
@@ -96,4 +101,28 @@ export const dashboardResponse = (d: Dashboard): GetDashboardResponse => {
           },
     pace: d.view.pace,
   };
+};
+
+export const recurringCostResponse = (cost: RecurringCostEntry): RecurringCostResponse => {
+  const common = {
+    id: cost.id,
+    name: cost.name,
+    costGroup: cost.costGroup,
+    archived: cost.archivedAt !== null,
+  };
+  switch (cost.kind) {
+    case "fixed":
+      return { ...common, kind: cost.kind, amount: cost.amount };
+    case "annual_reserve":
+      return {
+        ...common,
+        kind: cost.kind,
+        annualAmount: cost.annualAmount,
+        renewalMonth: cost.renewalMonth,
+        installment: annualReserveInstallment(cost.annualAmount),
+      };
+    case "variable":
+    case "occasional":
+      return { ...common, kind: cost.kind, referenceAmount: cost.referenceAmount };
+  }
 };

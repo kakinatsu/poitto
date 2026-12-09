@@ -61,6 +61,7 @@ export const settings = sqliteTable(
      * 確かめた一覧と書き込むときの一覧が同じかを、トリガー（migrations/0001_triggers.sql）で照合する
      */
     categoryRevision: integer("category_revision").notNull().default(0),
+    recurringCostRevision: integer("recurring_cost_revision").notNull().default(0),
     updatedAt: text("updated_at").notNull(),
   },
   (t) => [
@@ -164,5 +165,42 @@ export const debitTopUps = sqliteTable(
   (t) => [
     check("debit_top_ups_amount_check", sql`${t.amount} BETWEEN 1 AND 100000000`),
     index("debit_top_ups_cycle").on(t.cycleId),
+  ],
+);
+
+export const recurringCosts = sqliteTable(
+  "recurring_costs",
+  {
+    id: integer("id").primaryKey(),
+    name: text("name").notNull(),
+    costGroup: text("cost_group", {
+      enum: ["living", "subscription", "debt_minimum", "other"],
+    }).notNull(),
+    kind: text("kind", { enum: ["fixed", "annual_reserve", "variable", "occasional"] }).notNull(),
+    amount: integer("amount"),
+    renewalMonth: integer("renewal_month"),
+    sortOrder: integer("sort_order").notNull(),
+    archivedAt: text("archived_at"),
+  },
+  (t) => [
+    check("recurring_costs_name_check", sql`length(CAST(trim(${t.name}) AS BLOB)) > 0`),
+    check(
+      "recurring_costs_group_check",
+      sql`${t.costGroup} IN ('living','subscription','debt_minimum','other')`,
+    ),
+    check(
+      "recurring_costs_amount_check",
+      sql`${t.amount} IS NULL OR (typeof(${t.amount}) = 'integer' AND ${t.amount} BETWEEN 0 AND 100000000)`,
+    ),
+    check(
+      "recurring_costs_renewal_month_check",
+      sql`${t.renewalMonth} IS NULL OR (typeof(${t.renewalMonth}) = 'integer' AND ${t.renewalMonth} BETWEEN 1 AND 12)`,
+    ),
+    check(
+      "recurring_costs_kind_columns_check",
+      sql`(${t.kind} = 'fixed' AND ${t.amount} IS NOT NULL AND ${t.renewalMonth} IS NULL)
+        OR (${t.kind} = 'annual_reserve' AND ${t.amount} IS NOT NULL AND ${t.amount} >= 1 AND ${t.renewalMonth} IS NOT NULL)
+        OR (${t.kind} IN ('variable','occasional') AND ${t.renewalMonth} IS NULL)`,
+    ),
   ],
 );

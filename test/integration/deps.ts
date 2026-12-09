@@ -7,6 +7,8 @@ import { database } from "../../src/db/client";
 import { categoryRepository } from "../../src/db/repositories/category-repository";
 import { dashboardRepository } from "../../src/db/repositories/dashboard-repository";
 import { expenseRepository } from "../../src/db/repositories/expense-repository";
+import { recurringCostRepository } from "../../src/db/repositories/recurring-cost-repository";
+import { settingsRepository } from "../../src/db/repositories/settings-repository";
 import { setupRepository } from "../../src/db/repositories/setup-repository";
 import { Instant } from "../../src/domain/calendar/instant";
 import type { Clock } from "../../src/usecase/ports";
@@ -43,6 +45,8 @@ export const buildDeps = (start: Instant) => {
     setup: setupRepository(db),
     categories: categoryRepository(db),
     expenses: expenseRepository(db),
+    recurringCosts: recurringCostRepository(db),
+    settings: settingsRepository(db),
     dashboard: dashboardRepository(db),
   };
 };

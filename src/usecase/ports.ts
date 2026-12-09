@@ -9,6 +9,10 @@ import type { Category, CategoryWrite } from "../domain/category/category";
 import type { OpenCycle } from "../domain/cycle/cycle";
 import type { Expense, NewExpense } from "../domain/expense/expense";
 import type { CategoryId, CycleId } from "../domain/ids";
+import type {
+  RecurringCostEntry,
+  RecurringCostWrite,
+} from "../domain/recurring-cost/recurring-cost";
 import type { InitialSetup, Settings } from "../domain/settings/settings";
 
 export interface Clock {
@@ -40,7 +44,7 @@ export interface CategoryRepository {
   save(
     writes: readonly CategoryWrite[],
     revision: number,
-  ): Promise<Result<readonly Category[], CategoriesChanged>>;
+  ): Promise<Result<readonly Category[], CategoriesChanged | ShortcutDefaultCategoryArchived>>;
 }
 
 export type CategorySnapshot = {
@@ -51,6 +55,7 @@ export type CategorySnapshot = {
 
 /** 一覧を読んで書き込みを決めた後に、別の書き込みで一覧が変わった。読み直してからやり直す */
 export type CategoriesChanged = { readonly type: "CategoriesChanged" };
+export type ShortcutDefaultCategoryArchived = { readonly type: "ShortcutDefaultCategoryArchived" };
 
 export interface ExpenseRepository {
   /** サイクルの日次支出の合計（デビット払いと外部払いを合わせる） */
@@ -74,4 +79,25 @@ export type DashboardTotals = {
 
 export interface DashboardRepository {
   loadTotals(cycleId: CycleId, today: PlainDate, weekStart: PlainDate): Promise<DashboardTotals>;
+}
+
+export type RecurringCostsChanged = { readonly type: "RecurringCostsChanged" };
+
+export interface RecurringCostRepository {
+  /** アーカイブ済みを含む全件。下書きに使うときは archivedAt が null の項目だけを選ぶ */
+  list(): Promise<readonly RecurringCostEntry[]>;
+  snapshot(): Promise<{ readonly costs: readonly RecurringCostEntry[]; readonly revision: number }>;
+  save(
+    writes: readonly RecurringCostWrite[],
+    revision: number,
+  ): Promise<Result<readonly RecurringCostEntry[], RecurringCostsChanged>>;
+}
+
+export type SettingsUpdateError =
+  | { readonly type: "CategoryNotFound" }
+  | { readonly type: "CategoryArchived" };
+
+export interface SettingsRepository {
+  /** 既定カテゴリが存在し使用中であることを、書き込み時点で確かめる */
+  save(settings: Settings, now: Instant): Promise<Result<Settings, SettingsUpdateError>>;
 }
