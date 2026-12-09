@@ -614,7 +614,7 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 
 ### 7.3 精算下書きとステップ保存の動作（作成・再開・マスタ反映・整合性保護）
 
-PR #45（#39）で扱うのは精算下書きの作成・取得・再開（`GET`・`POST /api/settlement/draft`）とステップ 1〜4 の保存（`PUT /api/settlement/draft/steps/:step`）までであり、精算の確定・取り消し・`settlement_transfers`・完了時の DB 照合トリガーは #41 で扱う。初回セットアップが完了するまでは、これらすべてのエンドポイントが **409**（`NotSetUp`）を返す。
+PR #45（#39）で扱うのは精算下書きの作成・取得・再開（`GET`・`POST /api/settlement/draft`）とステップ 1〜4 の保存（`PUT /api/settlement/draft/steps/:step`）までであり、精算の確定・取り消し・`settlement_transfers`・完了時の DB 照合トリガーは #41 で扱う。初回セットアップが完了するまでは、認証と入力検証（パス・本文の契約チェック）を通った要求に対して **409**（`NotSetUp`）を返す（未認証は先に **401** `Unauthorized`、パス・本文の検証失敗は先に **400** `InvalidRequest` になる）。
 
 #### 7.3.1 下書きの作成・取得・再開と初回精算の判定（`GET`・`POST /api/settlement/draft`）
 
@@ -652,7 +652,8 @@ PR #45（#39）で扱うのは精算下書きの作成・取得・再開（`GET`
 
 - 下書きは `currentStep = 1` で開始する。ステップ 1〜4（`N`）の保存に成功するたび、DB 上で `max(current_step, N + 1)` へ更新する。
 - 後ろのステップへ進んだあとに手前のステップをやり直しても、再開位置は戻らない（例：ステップ 4 まで保存して `currentStep = 5` になったあとにステップ 2 を修正保存しても、`currentStep` は `5` のまま）。反対に、ステップ 1 から直接ステップ 3 を保存した場合は他のステップの入力を変えずに `currentStep = 4` へ進む。
-- `currentStep` はウィザードの再開位置の目安であり、精算を確定できること（全入力の充足や最新性）は保証しない。確定可否と戻すべき不備は、常に `preview`（`ready`／`not_ready`）と `step3.actualBalance.stale`・`step4.confirmed.stale` で判断する。
+- `currentStep` はウィザードの再開位置の目安であり、全入力の充足や最新性は保証しない。確認ダイアログの同意を除く入力不足・上限超過・陳腐化（`stale`）の判断には、`preview`（`ready`／`not_ready`）と `step3.actualBalance.stale`・`step4.confirmed.stale` を使う。
+- 一方で `preview.kind === "ready"` は 2 種の確認ダイアログ（低い変動費・同一給料期間）を同意済みとみなした見込み計算の結果であり、実際の確定可否そのものには使えない（たとえば給料日前に必要な金額をすべて入力した状態では、未同意でも `samePayPeriod: true` と `preview.kind === "ready"` が両立する）。実際の確定では、開始時の `samePayPeriod` や低い変動費の警告を踏まえて確定要求の `acknowledged` を送り、未同意があれば確定 API（#41）が返す **409** `SettlementNotReady` の `errors[]` で判断する［要件 §5.3］。
 
 #### 7.3.4 ステップ 1〜4 の保存時の検証と整合性保護（`PUT /api/settlement/draft/steps/:step`）
 

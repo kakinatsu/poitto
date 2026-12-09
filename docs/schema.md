@@ -263,14 +263,14 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 | `cycle_id` | INTEGER | FK, UNIQUE, NOT NULL | 締めるサイクル |
 | `status` | TEXT | `IN ('draft','completed')` | |
 | `current_step` | INTEGER | `BETWEEN 1 AND 6` | 再開位置［要件 §5.3］ |
-| `salary` | INTEGER | NULL 可, `>= 0` | ステップ1 |
-| `extra_income` | INTEGER | `>= 0`, 既定 0 | 臨時収入［要件 §5.3-1］ |
+| `salary` | INTEGER | NULL 可, `BETWEEN 0 AND 100000000` | ステップ1 |
+| `extra_income` | INTEGER | `BETWEEN 0 AND 100000000`, 既定 0 | 臨時収入［要件 §5.3-1］ |
 | `extra_income_memo` | TEXT | NULL 可 | |
-| `debit_actual_balance` | INTEGER | NULL 可, `>= 0` | ステップ3 のデビット精算時実残高 |
+| `debit_actual_balance` | INTEGER | NULL 可, `BETWEEN 0 AND 100000000` | ステップ3 のデビット精算時実残高 |
 | `debit_balance_change_count` | INTEGER | NULL 可, `>= 0` | 実残高を入れた時点の変更回数（本書 §4.4） |
 | `external_recorded_total` | INTEGER | NULL 可, `BETWEEN 0 AND 1000000000000` | ステップ4 で確認した時点の、外部払いの日次入力合計の写し |
 | `external_actual` | INTEGER | NULL 可, `BETWEEN 0 AND 1000000000000` | ステップ4 で確定した外部払い実績［要件 §5.3-4］ |
-| `next_variable_budget` | INTEGER | NULL 可, `>= 0` | 次のサイクルの変動費枠（確定時の写し） |
+| `next_variable_budget` | INTEGER | NULL 可, `BETWEEN 0 AND 100000000` | 次のサイクルの変動費枠（確定時の写し） |
 | `debit_spent` | INTEGER | NULL 可 | 計算結果：デビット支払い実績 |
 | `unrecorded_amount` | INTEGER | NULL 可 | 計算結果：未記録分（負も許す）［要件 §6］ |
 | `main_surplus` | INTEGER | NULL 可 | 計算結果：メイン口座の余り |
@@ -308,7 +308,7 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 | `rule_kind` | TEXT | NULL 可, `IN ('fixed','annual_reserve','variable','occasional')` | 発生パターンの写し |
 | `cost_group` | TEXT | NULL 可, `IN ('living','subscription','debt_minimum','other')` | 区分の写し |
 | `name` | TEXT | NOT NULL, 空文字不可 | 名称の写し |
-| `amount` | INTEGER | NULL 可, `>= 0` | このサイクルの実績額。未確定の `variable`・`pre_start` は NULL |
+| `amount` | INTEGER | NULL 可, `BETWEEN 0 AND 100000000` | このサイクルの実績額。未確定の `variable`・`pre_start` は NULL |
 | `confirmed` | INTEGER | `IN (0,1)` | 確定済みか［要件 §5.3-2］ |
 | `edited` | INTEGER | `IN (0,1)`, 既定 0 | 利用者が手動で金額を上書き・入力したか。下書き再開時にマスタ変更を反映するかの判定に使う［要件 §5.3］ |
 | `sort_order` | INTEGER | NOT NULL | |
@@ -316,7 +316,7 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 表全体の `CHECK` で、次の 2 点を強制する。
 
 - `source = 'recurring_cost'` なら `recurring_cost_id`・`rule_kind`・`cost_group` が非 NULL、`adhoc`・`pre_start` ならすべて NULL
-- `confirmed = 1` なら `amount` が非 NULL（0〜1億円の整数）、`confirmed = 0` なら `amount` が NULL・`edited = 0` かつ `source = 'pre_start'` または `rule_kind = 'variable'`
+- `confirmed = 1` なら `amount` が 0〜1億円の整数（`BETWEEN 0 AND 100000000`）、`confirmed = 0` なら `amount IS NULL` かつ `edited = 0` かつ（`source = 'pre_start'` または `rule_kind = 'variable'`）
 
 あわせて `UNIQUE (settlement_id, recurring_cost_id)` を張り、同じ精算に同じ定期支出の行が 2 つできるのを防ぐ。SQLite の `UNIQUE` は NULL どうしを重複とみなさないので、`recurring_cost_id` が NULL の臨時固定費は何行でも作れる。一方、`pre_start` の行は部分ユニークインデックス（`settlement_id` に対し `WHERE source = 'pre_start'`）によって 1 精算あたり最大 1 行に制限する。
 
