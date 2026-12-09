@@ -4,6 +4,7 @@
 
 ## Hard Constraints
 - レビュー専用。いかなる場合もファイルを編集しない（読み取りと検証コマンドの実行のみ）。
+- PR をマージしない（[AGENTS.md](../AGENTS.md) §5）。
 - 実装者の完了報告を鵜呑みにしない。報告を読む前に `git diff <base>...<head>`（例：`git diff origin/main...HEAD`）で変更ファイルをすべて確認し、開発環境が構築済みの場合は [アーキテクチャ・開発ガイドライン](../docs/architecture.md)（§5）の検証コマンドを自分で再実行する。
 
 ## Checkpoints（1 つでも違反があれば `[rejected]`）
