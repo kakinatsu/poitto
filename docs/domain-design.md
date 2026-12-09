@@ -3,6 +3,7 @@
 作成：2026-12-04（提案）
 改訂：2026-12-06（初回セットアップ、発生日の許容範囲、同一給料期間内での再精算確認、D1 での照合方式、および PR #24 の実装に合わせた調整を反映）
 改訂：2026-12-07（PR #28 の API 契約の細部、失敗応答の形、および上限超過の状態コードの分け方を反映）
+改訂：2026-12-08（PR #42 の定期支出マスタ・設定 API における同時更新・反映時期・既定カテゴリの保護・失敗応答、および段階 3 のカテゴリ更新 API の失敗応答を反映）
 
 本書は、[コード構成・コーディング規約](coding-guide.md) の層ごとに、型・計算関数・ユースケース・API の形を決める。業務要件と計算式の正本は [要件定義書](requirements.md)、テーブル定義の正本は [DBスキーマ](schema.md) である。計算式は転記せず、節番号で参照する。
 
@@ -130,11 +131,13 @@ type ShortcutError =
 type RecurringCost =
   | { readonly kind: "fixed";          readonly id: RecurringCostId; readonly name: NonEmptyText; readonly costGroup: CostGroup; readonly amount: BoundedYen }
   | { readonly kind: "annual_reserve"; readonly id: RecurringCostId; readonly name: NonEmptyText; readonly costGroup: CostGroup; readonly annualAmount: PositiveBoundedYen; readonly renewalMonth: Month }
-  | { readonly kind: "variable";       readonly id: RecurringCostId; readonly name: NonEmptyText; readonly costGroup: CostGroup }
-  | { readonly kind: "occasional";     readonly id: RecurringCostId; readonly name: NonEmptyText; readonly costGroup: CostGroup };
+  | { readonly kind: "variable";       readonly id: RecurringCostId; readonly name: NonEmptyText; readonly costGroup: CostGroup; readonly referenceAmount: BoundedYen | null }
+  | { readonly kind: "occasional";     readonly id: RecurringCostId; readonly name: NonEmptyText; readonly costGroup: CostGroup; readonly referenceAmount: BoundedYen | null };
 
 type CostGroup = "living" | "subscription" | "debt_minimum" | "other";
 ```
+
+`variable` と `occasional` の `referenceAmount` はマスタ上の任意の目安額であり、精算の自動確定額や合計上限（`AboveTotalLimit` の `master`）には含めない［schema §3.3、要件 §6 合計の上限］。
 
 精算の下書き行は「確定」と「未確定」を別の型として表す。未確定になり得るのは、`variable` と初回精算時のみ表示される「使い始める前の利用分」（`pre_start`）だけである［要件 §5.9、schema §5.2］。
 
@@ -546,9 +549,10 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 
 - **初回セットアップ（`POST /api/setup`）**：`debitOpeningBalance`（今のデビット口座残高）は省略できる。省略時は `variableBudget` と同額として扱う［要件 §5.4・§5.9］。
 - **マスタの更新（`PUT /api/categories`・`PUT /api/recurring-costs`・`PUT /api/settings`）**：
-  - `PUT /api/categories`・`PUT /api/recurring-costs` は、使っている（アーカイブしていない）項目の一覧を送る。配列の順が並び順になる。新規は `id: null`、アーカイブするときは `archived: true`、アーカイブ済みを戻すときは `archived: false` で送る。送らなかったアーカイブ済みの項目は変えない（物理削除はしない［schema §1.6］）。一方、使っている項目を送り忘れた場合は並び順が決まらないためユースケースで拒む。1 回の送信上限は **100 件**（アーカイブ済みは送らなくてよいため、この枠を使わない）。
+  - `PUT /api/categories`・`PUT /api/recurring-costs` は、使っている（アーカイブしていない）項目の一覧を送る。配列の順が並び順になる。新規は `id: null`、アーカイブするときは `archived: true`、アーカイブ済みを戻すときは `archived: false` で送る。送らなかったアーカイブ済みの項目は変えない（物理削除はしない［schema §1.6］）。一方、使っている項目を送り忘れた場合は並び順が決まらないため 409 で拒み、同じ既存 ID を 2 回送った場合は 400（`InvalidRequest`）で拒む。1 回の送信上限は **100 件**（アーカイブ済みは送らなくてよいため、この枠を使わない）。
   - `GET` および `PUT` の応答はアーカイブ済みを含めて全件を並び順で返し、件数の上限は設けない。`GET`・`PUT /api/recurring-costs` の応答では、`annual_reserve` に計算済みの 1 サイクルあたり積立額 `installment`（`ceil(年額 ÷ 12)`）を含める。
   - `PUT /api/settings` はすべての項目を送る（部分更新はしない）。
+  - 同時更新の扱い、設定変更が反映されるタイミング、およびショートカット既定カテゴリとアーカイブの競合対策は、次の **§7.2** にまとめる。
 - **部分更新の `PATCH`（`PATCH /api/expenses/:id`・`PATCH /api/top-ups/:id`）**：送った項目だけを変更し、項目が 1 つもない空の本文（`{}`）は拒む。`memo` に `null` または空文字を送るとメモを消去する。支出の `PATCH` でカテゴリだけを変更しても、`paymentKind` を送らなければ支払方法は変えない。
 - **ショートカット（`POST /api/shortcut/expenses`）**：必須は `amount` のみ。発生日（`occurredOn`）のキーは受け付けない（常に登録日［要件 §5.2］）。iOS ショートカットは変数が空でもキーを空文字で送るため、前後の空白を除いて空になる文字列を「省略（`null`）」として扱う（`category: ""` は既定カテゴリ、`memo`・`clientRequestId` の空文字は `null`）。応答は `{ expense, categoryName, duplicated }` とし、通知に出すカテゴリ名と、同一 `clientRequestId` による二重送信かどうか（`duplicated`）を返す。
 - **精算の下書きと `preview`（`GET`・`POST /api/settlement/draft`、`PUT /api/settlement/draft/steps/:step`、`POST /api/settlements/latest/undo`）**：下書きの応答（`SettlementDraftResponse`）にステップ 5 の見込み表示用の `preview`（`{ kind: "ready", result }` または `{ kind: "not_ready", errors }`）を持たせる。`preview` の計算では確認ダイアログ（低い変動費・同一給料期間）は同意済みとみなす。実際の同意は確定（`POST /api/settlement/draft/complete`）の要求 `{ acknowledged: { lowVariable, samePayPeriod } }` で改めて求める。`POST /api/settlement/draft` と `POST /api/settlements/latest/undo` の要求本文は空のオブジェクト `{}` とする。
@@ -561,6 +565,49 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 - **文字数・件数の上限と文字列の扱い**：文字列は前後の空白を除いた（`trim`）うえで長さを数え（UTF-16 単位）、メモ・`clientRequestId` などの任意項目は空文字を `null` にそろえる。名前（カテゴリ名・定期支出名・返済先名・外部払い表示名）は最大 **50 文字**、メモ・`clientRequestId` は最大 **200 文字**とする。Web Push 購読の `endpoint` は `https` のみで最大 **2,048 文字**、`keys.p256dh`・`keys.auth`（base64url）は最大 **200 文字**とする。配列の件数は、カテゴリ更新・定期支出更新が **100 件**、精算ステップ 2 の行が **200 件**を上限とする（家計の実運用で届かない値とし、巨大な入力だけを入口で拒む）。
 - **未対応の契約**：`GET /api/statement`（明細の出力）は任意期間の調整分が未決のため段階 2 の対象外とし、段階 4 以降で契約を追加する。
 
+### 7.2 マスタ更新の動作（同時更新・反映時期・既定カテゴリの保護）
+
+#### 7.2.1 一覧の同時更新（`PUT /api/categories`・`PUT /api/recurring-costs`）
+
+カテゴリと定期支出マスタは、どちらも「使用中の項目を一覧でまとめて保存する」仕組みのため、**一覧を実際に書き換える場合**は同じ方法で同時更新の衝突を防ぐ。
+
+- **防ぐ事故**：2 つの更新リクエストが同時に走ったときに、変更が半端に混ざったり並び順が重複したりすること。
+- **仕組み**：サーバーは 1 回のバッチで「現在の一覧」と「版番号（`settings.category_revision`・`settings.recurring_cost_revision`）」を同じ時点で読み取る。検証を通したあとの保存バッチの先頭で版番号を `+1` し、読み取りから保存までの間に別の更新が割り込んで版が進んでいれば、DB トリガー（schema §4.5）がバッチ全体を取り消す。この場合は何も書き込まず、**409**（`CategoriesChanged`・`RecurringCostsChanged`）を返す。
+  - **保存対象が 0 件のときの扱い**：`PUT /api/categories` は書き込む項目が 0 件なら DB の版を照合・更新せず最新の一覧を返す。`PUT /api/recurring-costs` にはこの分岐がなく、0 件の更新でも版を照合・更新する。
+- **どこまで防げて、何は防げないか**：
+  - **防げること**：サーバー上で並行した 2 つの保存の衝突。また、別タブで**使用中（アーカイブされていない）の新しい項目**が追加されたあとに古い画面から保存した場合も、使用中の項目の送り忘れとして **409**（`ActiveCategoryMissing`・`ActiveRecurringCostMissing`）で止まる。
+  - **防げないこと（既知の限界）**：API の要求本文には「画面が一覧を読み込んだ時点の版番号」を含めていない。そのため、**リクエストがサーバーに届く前にすでに完了していた既存項目への変更**（例：別タブで家賃の金額だけを変えて保存したあとに、古い画面から同じ ID 一覧を保存する）や、アーカイブ済み項目の追加は衝突にならず、後から送った内容で保存される。個人利用のアプリであり契約を単純に保つため、この範囲は許容する。
+
+#### 7.2.2 設定の更新と反映のタイミング（`PUT /api/settings`）
+
+`PUT /api/settings` は全項目を `settings` へ保存する（部分更新はしない）。単一行の全置換であり版番号は持たないため、2 つの更新が同時に届いた場合は、後から確定した 1 回分が有効になる。
+
+なお、設定を保存できることと、その値を参照する後続機能が動くことは分けて扱う。PR #42 時点で保存後にすぐ動作へ効くのは、ダッシュボード（`GET /api/dashboard`）の再取得への反映と、カテゴリ更新（`PUT /api/categories`）での既定カテゴリ保護である。ショートカット・精算・通知で参照する項目は、対応する後続機能の実装後に効く。
+
+| 設定項目 | 反映されるタイミング（仕様） | 振る舞いと理由 | 参照する機能の状態 |
+| :--- | :--- | :--- | :--- |
+| `payday`（給料日）<br/>`reminderOffsetDays`（精算目安日までの日数） | **即時**（ダッシュボード再取得に反映） | 今のサイクルの開始日（`cycles.started_at`）は変えず、最新の値から精算目安日と 1 日あたりペースを計算し直す［schema §3.1.1］ | ダッシュボードは実装済み（精算の同一給料期間確認は #39・#41 で実装） |
+| `dailyCapAmount`（1 日キャップ上限額）<br/>`externalPaymentLabel`（外部払いの表示名） | **即時**（ダッシュボード再取得に反映） | 精算計算には影響しないため、設定をそのまま表示に反映する［要件 §5.4］ | 実装済み（ダッシュボード） |
+| `shortcutDefaultCategoryId`（ショートカット既定カテゴリ） | **即時**（次のショートカット登録から） | カテゴリ省略時の補完で最新の設定を参照する。アーカイブ禁止の保護（§7.2.3）は保存直後から効く | 既定カテゴリの保護は実装済み／ショートカット登録は **#40 実装後** |
+| `pushEnabled`（プッシュ通知の有効／無効） | **即時**（次の通知判定から） | 通知の要否を判定するときに最新の設定を参照する［schema §6.1］ | **通知機能の実装後**（段階 4 の対象外） |
+| `defaultSalary`（給料の目安） | **精算ステップ 1 の初期値** | 精算ウィザードのステップ 1 の初期値として参照する。確定済みの精算履歴は変わらない［schema §1.1・§3.1］ | **#39 実装後** |
+| `sweepRule`（配分ルール） | **精算確定時点の設定** | 下書き作成後に変更した場合も、精算を確定する時点の設定で配分と振替を計算する。確定済みの精算履歴は当時の結果を保つため変わらない［schema §1.1・§5.1］ | 確定への適用は **#41 実装後**（下書き見込みは #39） |
+| `variableBudget`（変動費の月枠） | **精算確定時点の設定 → 次のサイクルから** | `settings` だけを更新し、今のサイクルの `cycles.variable_budget` は変えない。精算確定時点の設定値が、次のサイクルの変動費枠（`next_variable_budget`）として使われる［要件 §5.4、schema §3.1・§5.1］ | 現サイクルの据え置きは実装済み／次サイクルへの適用は **#41 実装後** |
+
+たとえば、今のサイクルの途中で変動費の月枠を 50,000円から 60,000円に変えても、ダッシュボードの「実質あと使える額」は今のサイクルの枠のまま変わらない。一方、給料日や精算目安日までの日数を変えると、今のサイクルの開始日は据え置いたまま、ダッシュボードの目安日とペースだけがすぐに再計算される。
+
+#### 7.2.3 ショートカット既定カテゴリとアーカイブの整合性
+
+ショートカットの既定カテゴリ（`shortcutDefaultCategoryId`）に指定できるのは、存在して使用中（アーカイブされていない）のカテゴリか、`null`（未設定）だけとする。また、既定カテゴリに設定中のカテゴリはアーカイブできない［schema §8 Q5］。
+
+「設定で既定に選ぶ更新」と「そのカテゴリをアーカイブする更新」が同時に届いても、アーカイブ済みのカテゴリが既定に残らないよう、書き込み時に DB トリガーでも双方から照合する［schema §4.5］。
+
+| 操作と状況 | 失敗（`ApiError`） | 状態コード |
+| :--- | :--- | :---: |
+| `PUT /api/settings` で存在しないカテゴリ ID を指定した | `NotFound`（`resource: "category"`） | 404 |
+| `PUT /api/settings` でアーカイブ済みのカテゴリ ID を指定した | `CategoryArchived` | 422 |
+| `PUT /api/categories` で既定に設定中のカテゴリをアーカイブしようとした | `ShortcutDefaultCategoryArchived` | 422 |
+
 ## 8. 失敗から HTTP 応答への対応
 
 `api` は、失敗の種類ごとに HTTP の状態コードと、画面が戻るべきステップを決める。対応は `default` なしの `switch` で書き、失敗の種類を足したときに書き漏れが lint エラーになるようにする。失敗の応答の本文はすべて `{ error: { type, ... } }`（`ErrorResponse`）の形にそろえる。
@@ -570,22 +617,28 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 - **1 つの項目の値だけで決まる上限**（入力の上限 1億円、精算ステップ 4 の外部払い実績の上限 1兆円、文字数・件数の上限など）は、`contract` の Zod 検証で拒んで **400（`InvalidRequest`）** にする［coding-guide §4.6］。
 - **すでに記録した値との合計で決まる上限**（1 サイクルの日次支出 `cycle_expenses`、サイクルをまたぐ暦週［月〜日、発生日で数える］の日次支出 `week_expenses`、1 サイクルの途中補充 `cycle_top_ups`、予算マスタの確定額 `master`、精算ステップ 2 の行 `step2`）は、**422（`AboveTotalLimit`、`scope` に `TotalLimitScope` を入れる。精算確定時の行合計超過は `SettlementNotReady` 内の `CostTotalOutOfRange`）** に限る。`TotalLimitScope` に外部払い実績は含めない。
 
-| 失敗（`ApiError`） | 状態コード | 画面の扱い |
-| :--- | :--- | :--- |
-| `InvalidRequest`（`issues` 付き。Zod の検証に失敗。1 項目だけで決まる金額上限［1億円・外部払い実績 1兆円］や文字数・件数の上限超過を含む） | 400 | 入力欄にエラーを出す |
-| `Unauthorized`（Access の JWT、またはショートカットのトークンが無い・誤り） | 401 | ― |
-| `NotFound`（`resource` で対象の種類を示す：`expense`・`top_up`・`category`・`recurring_cost`・`settlement_draft`・`settlement`・`transfer`・`push_subscription`） | 404 | ― |
-| `OccurredOnOutOfRange`（`earliest`・`latest` 付き） | 422 | 指定可能な日付範囲を表示する |
-| `NotSetUp` | 409 | 初回セットアップ画面へ遷移させる |
-| `AlreadySetUp` | 409 | ― |
-| `DefaultCategoryNotSet` | 422 | 初期設定で既定カテゴリを選ぶよう促す |
-| `CategoryArchived` | 422 | アーカイブ済みのカテゴリは指定できないことを示す |
-| `AboveTotalLimit`（`scope`：`cycle_expenses`・`week_expenses`・`cycle_top_ups`・`master`・`step2`。すでに記録した値との合計が 1兆円を超える） | 422 | どの上限を超えたか（サイクルの日次支出・暦週の日次支出・途中補充・マスタ・ステップ 2）を示し、その入力を受け付けない。すでに受け付けた入力は変えない［要件 §6 合計の上限］ |
-| `ExternalTotalChanged`（`latest` 付き。ステップ 4 の保存で、送信した `recordedTotal` が今の合計と一致しない） | 409 | ステップ 4 に留まり、最新の合計を示す |
-| `SettlementNotReady`（`errors` に `CompletionError` を 1 件以上入れてすべて返す。状態コードは下の内訳で決める） | 409 ／ 422 | 含まれる理由に応じて該当ステップへ戻す・確認ダイアログを出す（下の内訳を参照） |
-| `NotLatest`・`NextCycleNotEmpty` | 409 | 取り消せない理由を表示する |
-| `CompleteConflict`・`UndoConflict`（バッチ中の割り込み） | 409 | 最新の状態を読み直して、もう一度試すよう促す |
-| `InternalError`（想定外の例外） | 500 | ― |
+| 失敗（`ApiError`） | 状態コード | 起きる場面（主な原因） | 画面の扱い |
+| :--- | :---: | :--- | :--- |
+| `InvalidRequest`（`issues` 付き） | 400 | 入力の形や項目の範囲が契約に合わない（Zod 検証失敗、JSON として読めない本文、1 項目だけで決まる金額上限［1億円・外部払い実績 1兆円］や文字数・件数の上限超過、マスタ更新での既存 ID の重複） | 入力欄にエラーを出す |
+| `Unauthorized` | 401 | Access の JWT、またはショートカットのトークンが無い・誤り | 再読み込み・再認証を促す |
+| `NotFound`（`resource` 付き） | 404 | 対象が存在しない（`expense`・`top_up`・`category`・`recurring_cost`・`settlement_draft`・`settlement`・`transfer`・`push_subscription`。定期支出マスタの不明な ID や、設定の既定カテゴリに存在しない ID を指定した場合を含む） | 対象が見つからない旨を示し、最新の一覧を読み直す |
+| `OccurredOnOutOfRange`（`earliest`・`latest` 付き） | 422 | 発生日が現サイクルの開始日〜当日の外 | 指定可能な日付範囲を表示する |
+| `NotSetUp` | 409 | 初回セットアップが未完了 | 初回セットアップ画面へ遷移させる |
+| `AlreadySetUp` | 409 | 初回セットアップがすでに完了している | 通常画面へ戻す（再読み込み） |
+| `DefaultCategoryNotSet` | 422 | ショートカットでカテゴリを省略したが、既定カテゴリが未設定 | 初期設定で既定カテゴリを選ぶよう促す |
+| `CategoryArchived` | 422 | アーカイブ済みのカテゴリを指定した（支出の記録、ショートカットの既定カテゴリの設定を含む） | アーカイブ済みのカテゴリは指定できないことを示す |
+| `CategoryNameDuplicated`（`name` 付き） | 422 | カテゴリ名が他のカテゴリ（送らなかったアーカイブ済みを含む）と重複している | 重複した名前を示し、別の名前に変更してもらう |
+| `ActiveCategoryMissing`（`categoryId` 付き） | 409 | カテゴリ更新で、使用中のカテゴリが送られていない（画面の一覧が古い） | 最新の一覧を読み直すよう促す |
+| `CategoriesChanged` | 409 | カテゴリ更新の検証後に、別の更新が先に確定した | 最新の一覧を読み直すよう促す |
+| `ActiveRecurringCostMissing`（`recurringCostId` 付き） | 409 | 定期支出更新で、使用中の項目が送られていない（画面の一覧が古い） | 最新の一覧を読み直すよう促す |
+| `RecurringCostsChanged` | 409 | 定期支出更新の検証後に、別の更新が先に確定した | 最新の一覧を読み直すよう促す |
+| `ShortcutDefaultCategoryArchived` | 422 | ショートカットの既定カテゴリに設定中のカテゴリをアーカイブしようとした［schema §8 Q5］ | 先に設定画面で既定カテゴリを変更または解除するよう促す |
+| `AboveTotalLimit`（`scope` 付き） | 422 | 既存データとの合計が 1兆円を超える（`scope`：`cycle_expenses`・`week_expenses`・`cycle_top_ups`・`master`・`step2`） | どの上限を超えたかを示し、その入力を受け付けない（既存データは変えない［要件 §6 合計の上限］） |
+| `ExternalTotalChanged`（`latest` 付き） | 409 | 精算ステップ 4 の保存で、送信した `recordedTotal` が今の合計と一致しない | ステップ 4 に留まり、最新の合計を示す |
+| `SettlementNotReady`（`errors` に `CompletionError` を 1 件以上） | 409 ／ 422 | 精算の確定条件を満たしていない（理由はすべて返す） | 含まれる理由に応じて該当ステップへ戻す・確認ダイアログを出す（下の内訳を参照） |
+| `NotLatest`・`NextCycleNotEmpty` | 409 | 直近の精算でない、または次のサイクルに支出・途中補充がある | 取り消せない理由を表示する |
+| `CompleteConflict`・`UndoConflict` | 409 | 精算の確定・取り消しバッチの途中で別の書き込みが割り込んだ | 最新の状態を読み直して、もう一度試すよう促す |
+| `InternalError` | 500 | 想定外の例外 | 少し待ってやり直すよう促す |
 
 `SettlementNotReady` の状態コードは、`errors` に下の表で 409 の種類が 1 つでも含まれれば 409、含まれなければ（422 の種類だけなら）422 とする。たとえば `SalaryMissing`（422）と `DebitBalanceStale`（409）が同時にあれば 409 を返す。今の状態と食い違っていると、足りない入力を埋めても確定できないため、状態の食い違いを優先して知らせる。どちらの場合も、本文の `errors` には理由をすべて入れる（§9）。
 
@@ -600,9 +653,11 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 | `ExternalTotalChanged`（`latest` 付き） | 409 | ステップ 4 へ戻し、最新の合計を示す |
 | `CycleMismatch` | 409 | 最新の状態を読み直して、もう一度試すよう促す |
 
-なお、マスタの編集に固有の失敗（名前の重複、既定カテゴリのアーカイブなど）は、そのユースケースを作るときに `ApiError` へ追加する。
+状態コードは、次の基準で使い分ける。
 
-400 は「1 項目の形や範囲が契約に合わない」、409 は「今の状態と食い違う」、422 は「入力が足りない・既存データとの業務制約に合わない」に使い分ける。
+- **400（要求の誤り）**：入力の形や項目の範囲が契約に合わない（Zod 検証の失敗、JSON として読めない本文、1 項目だけで決まる上限超過、マスタ更新での既存 ID の重複）。
+- **409（状態の食い違い）**：サーバーの今の状態と食い違っている（未セットアップ／セットアップ済み、マスタ一覧の送り忘れや同時更新の衝突、精算中のデータ変更や確認待ち）。
+- **422（業務制約の違反）**：形は正しいが、入力が足りない・既存データとの業務制約に合わない（発生日の範囲外、アーカイブ済みカテゴリの指定、カテゴリ名の重複、既定カテゴリのアーカイブ、合計上限の超過など）。
 
 ## 9. 要件で決まっていなかったため、決めたこと
 
