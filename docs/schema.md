@@ -3,6 +3,7 @@
 作成：2026-12-04（草案。決定事項は本書 §8 を参照）
 改訂：2026-12-06（外部払い実績の上限を 1兆円へ変更、合計上限の扱い、初回セットアップと初回精算、下書き再開時のマスタ反映、およびトリガーによる整合性保護を反映）
 改訂：2026-12-08（マスタ一覧の同時更新検知用の版列とトリガー、およびショートカット既定カテゴリとアーカイブの整合性保護トリガーを反映）
+改訂：2026-12-09（PR #45 の `settlements`・`settlement_cost_lines` 実装に合わせて CHECK 制約と下書き再開時の反映タイミングを反映）
 
 本ドキュメントは、Cloudflare D1（SQLite）上のテーブル定義と、それぞれが要件のどこに対応するかを定める。業務要件と計算式の正本は [要件定義書](requirements.md)、技術構成と型規約の正本は [アーキテクチャ・開発ガイドライン](architecture.md) であり、ここでは転記せず節番号で参照する。前提とする要件は、2026-12-06 時点の要件定義書である。
 
@@ -266,7 +267,7 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 | `extra_income` | INTEGER | `>= 0`, 既定 0 | 臨時収入［要件 §5.3-1］ |
 | `extra_income_memo` | TEXT | NULL 可 | |
 | `debit_actual_balance` | INTEGER | NULL 可, `>= 0` | ステップ3 のデビット精算時実残高 |
-| `debit_balance_change_count` | INTEGER | NULL 可 | 実残高を入れた時点の変更回数（本書 §4.4） |
+| `debit_balance_change_count` | INTEGER | NULL 可, `>= 0` | 実残高を入れた時点の変更回数（本書 §4.4） |
 | `external_recorded_total` | INTEGER | NULL 可, `BETWEEN 0 AND 1000000000000` | ステップ4 で確認した時点の、外部払いの日次入力合計の写し |
 | `external_actual` | INTEGER | NULL 可, `BETWEEN 0 AND 1000000000000` | ステップ4 で確定した外部払い実績［要件 §5.3-4］ |
 | `next_variable_budget` | INTEGER | NULL 可, `>= 0` | 次のサイクルの変動費枠（確定時の写し） |
@@ -289,7 +290,7 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 完了するときは、ステップ3・4 で確認した値が現在も有効かを API 層で確認したうえで、DB 側でもトリガーにより再検証する（本書 §4.5）。下書きを中断している間に、ショートカットなどから支出が追加される可能性があるためである。
 
 - `debit_balance_change_count` がサイクルの `debit_change_count` と一致しなければ、ステップ3 に戻して実残高を入れ直させる（本書 §4.4）。
-- `external_recorded_total` が、今のサイクルの外部払いの最新の合計と一致しなければ、ステップ4 に戻して外部払い実績を確認し直させる。外部払いは実残高と違って合計額そのものを比べられるので、変更回数は要らない。たとえばステップ4 で合計 8,000円を確認して中断し、その間に 500円が追加されたら、完了時に 8,500円との不一致で気づける。これを見逃すと、明細出力の合計（8,500円）と精算の外部払い実績（8,000円）が食い違ったまま確定する。
+- `external_recorded_total` が、今のサイクルの外部払いの最新の合計と一致しなければ、ステップ4 に戻して外部払い実績を確認し直させる。ステップ 4 を保存する `UPDATE` でも `WHERE` 句で現在の外部払い合計との一致を照合し、検証と書き込みの間に外部払いが入っていた場合は何も書かずに 409 で拒む［domain-design §7.3.4］。外部払いは実残高と違って合計額そのものを比べられるので、変更回数は要らない。たとえばステップ4 で合計 8,000円を確認して中断し、その間に 500円が追加されたら、完了時に 8,500円との不一致で気づける。これを見逃すと、明細出力の合計（8,500円）と精算の外部払い実績（8,000円）が食い違ったまま確定する。
 - 外部払いの修正差額（`external_actual − external_recorded_total`）は列にせず、計算で出す。明細出力の末尾に併記する調整分に使う［要件 §5.7］。カテゴリ別の内訳は参考表示なので、写さない［要件 §5.3-4］。
 - 計算結果を保存するのは、履歴（要件 §5.6）を「当時の計算」のまま残すためである。入力から毎回再計算する方式だと、将来計算式を直したときに過去の履歴まで変わる。代わりに、入力と結果が食い違う余地が生まれる。これは、結果を書くのを完了時の 1 回だけにし、完了後は更新しないことで抑える。
 - `extra_repayment` と `savings` を持つのは、0円の振替をチェックリストから省いても、サマリには 0円と表示するためである［要件 §5.3-5］。
@@ -306,8 +307,8 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 | `recurring_cost_id` | INTEGER | NULL 可, FK | `recurring_cost` のとき必須、`adhoc`・`pre_start` のとき NULL |
 | `rule_kind` | TEXT | NULL 可, `IN ('fixed','annual_reserve','variable','occasional')` | 発生パターンの写し |
 | `cost_group` | TEXT | NULL 可, `IN ('living','subscription','debt_minimum','other')` | 区分の写し |
-| `name` | TEXT | NOT NULL | 名称の写し |
-| `amount` | INTEGER | NULL 可, `>= 0` | このサイクルの実績額。未確定の `variable` は NULL |
+| `name` | TEXT | NOT NULL, 空文字不可 | 名称の写し |
+| `amount` | INTEGER | NULL 可, `>= 0` | このサイクルの実績額。未確定の `variable`・`pre_start` は NULL |
 | `confirmed` | INTEGER | `IN (0,1)` | 確定済みか［要件 §5.3-2］ |
 | `edited` | INTEGER | `IN (0,1)`, 既定 0 | 利用者が手動で金額を上書き・入力したか。下書き再開時にマスタ変更を反映するかの判定に使う［要件 §5.3］ |
 | `sort_order` | INTEGER | NOT NULL | |
@@ -315,7 +316,7 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 表全体の `CHECK` で、次の 2 点を強制する。
 
 - `source = 'recurring_cost'` なら `recurring_cost_id`・`rule_kind`・`cost_group` が非 NULL、`adhoc`・`pre_start` ならすべて NULL
-- `confirmed = 1` なら `amount` が非 NULL
+- `confirmed = 1` なら `amount` が非 NULL（0〜1億円の整数）、`confirmed = 0` なら `amount` が NULL・`edited = 0` かつ `source = 'pre_start'` または `rule_kind = 'variable'`
 
 あわせて `UNIQUE (settlement_id, recurring_cost_id)` を張り、同じ精算に同じ定期支出の行が 2 つできるのを防ぐ。SQLite の `UNIQUE` は NULL どうしを重複とみなさないので、`recurring_cost_id` が NULL の臨時固定費は何行でも作れる。一方、`pre_start` の行は部分ユニークインデックス（`settlement_id` に対し `WHERE source = 'pre_start'`）によって 1 精算あたり最大 1 行に制限する。
 
@@ -328,7 +329,7 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 - `adhoc`：追加時に金額を必須とし、`confirmed = 1` で作る
 - `pre_start`：初回精算（完了済みの精算がまだ 1 件もない場合）の下書きにのみ、`amount = NULL`・`confirmed = 0` で 1 行作成する。金額（0円を含む）を入力すると `confirmed = 1` になる［要件 §5.9］
 
-下書きの再開時は、予算マスタにおける定期支出の変更を行データへ反映する［要件 §5.3］。`edited = 0` の `recurring_cost` 行は最新のマスタ値で再生成し、アーカイブされた定期支出の行は削除、下書きに存在しない新規の定期支出は行を追加する。`edited = 1` の行、`adhoc`、および `pre_start` はそのまま維持する。
+下書きの再開時は、予算マスタにおける定期支出の変更を応答と見込み計算へ反映する［要件 §5.3］。未確定の行と `edited = 0` の `recurring_cost` 行は最新のマスタ値で再生成し、アーカイブされた定期支出の行は除外、下書きに存在しない使用中の新規定期支出は末尾へ追加する。`confirmed = 1` かつ `edited = 1` の行（アーカイブ済みを含む）、`adhoc`、および `pre_start` はそのまま維持する。`GET` および既存下書きへの `POST` ではこの再反映結果を DB へ書き込まず、ステップ 2 を保存したときに送信された行の並びで `settlement_cost_lines` を置き換える［domain-design §7.3.2］。
 
 次の 2 つは、直前の完了済み精算の行を `recurring_cost_id` で引いて求める。専用の列は持たない［要件 §5.3-2］。
 
