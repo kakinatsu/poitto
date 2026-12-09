@@ -3,6 +3,7 @@
 作成：2026-12-04（構成案）
 改訂：2026-12-07（Cloudflare ダッシュボード中心の手順へ整理、カスタムドメインのダッシュボード管理方針を明記）
 改訂：2026-12-08（段階 3 の本番実機確認の結果を §6 と手順 6・7 に反映）
+改訂：2026-12-09（段階 4 の iPhone ショートカット連携に必要な Access と Secrets の手順を追記）
 
 本書は、main ブランチへのマージで Cloudflare Workers と D1 に自動デプロイするしくみについて、次の 3 点を定める。
 
@@ -116,10 +117,16 @@ Cloudflare ダッシュボードを開いたときの URL（`dash.cloudflare.com
 1. Cloudflare ダッシュボードで、手順 5 で作成された Worker（`poitto`）の「Settings → Domains & Routes → Add → Custom Domain」から未使用のサブドメインを割り当てる。ステータスが `Active` になり、対象ドメインの DNS 一覧に `Worker` タイプのレコードが自動生成されることを確かめる。
 2. カスタムドメインはダッシュボード側だけで管理し、`wrangler.toml` には `workers_dev = false` と `preview_urls = false` のみを置き、**`route` / `routes` キーは書かない**。
    - **この方針にする理由（防ぎたい失敗）**：①公開リポジトリおよび GitHub Actions の公開ログに独自ドメイン名が露出するのを防ぐ、②CI 用 API トークンに対象ゾーン側の権限を渡さずに済ませる、③`wrangler.toml` に `route` / `routes` を書いてダッシュボードの Custom Domain 設定を上書き・削除してしまうのを防ぐ（`route` / `routes` を置かず `workers_dev = false` とした構成で、再デプロイ後もダッシュボード設定が維持されることを本リポジトリの本番環境で確認済み。本書 §6。[Wrangler Configuration](https://developers.cloudflare.com/workers/wrangler/configuration/) の仕様とも整合する）。トレードオフとして、Worker を作り直す場合のみダッシュボードで再割り当てが必要になる。
-3. カスタムドメインを対象に Cloudflare Access のアプリケーションを作成し、本人のアカウントのみアクセスを許可する（Access はホスト名単位で設定できるため、同じ親ドメインで運用中の他サイトには影響しない。念のため親ドメインにワイルドカードルールがないかだけ確認する）。なお、iPhone ショートカット用エンドポイントの Access バイパス設定は、ショートカット連携 API を追加する**段階 4（coding-guide §7）で設定する**（段階 3 の時点では不要なバイパス例外を作らない）。
+3. カスタムドメインを対象に Cloudflare Access のアプリケーションを作成し、本人のアカウントのみアクセスを許可する（Access はホスト名単位で設定できるため、同じ親ドメインで運用中の他サイトには影響しない。念のため親ドメインにワイルドカードルールがないかだけ確認する）。
 4. 作成した Access アプリケーションの **チームドメイン**（`https://` と末尾 `/` なしのホスト名。チーム名だけでなく `.cloudflareaccess.com` まで含める。例：`myteam.cloudflareaccess.com`）と **AUD タグ** を控えておく。これらは続けて手順 7 で Worker の Secrets として登録する。
 
 公開リポジトリでは、デプロイのログに Worker の URL が出る可能性がある。手順 6（Access 設定）と手順 7（Secrets 登録と公開前チェック）が終わるまで、実際の家計の数値を登録しない。
+
+#### ショートカット専用の Access 例外（#40 のデプロイ・Secret 登録後）
+
+1. 手順 7 で `SHORTCUT_TOKEN` を登録し、ショートカット API を含む Worker のデプロイが完了してから設定する。既存のホスト全体の Access アプリと Allow ポリシーは変更しない。
+2. Zero Trust の「Access controls → Applications」で Self-hosted アプリを追加する。公開ホスト名は poitto と同じ、Path は `/api/shortcut/expenses` とし、この別アプリにだけ `Bypass` → `Include: Everyone` を設定する（[特定パスの Bypass](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/common-policies/#bypass-a-public-endpoint)）。`/api/*` やホスト全体、`/api/shortcut/*` を指定せず、現時点の 1 本だけに絞る。
+3. Access の設定はパス単位。より具体的なルールが優先され、子パスが設定を継承することもある（[Application paths](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/)）。Worker は **`POST /api/shortcut/expenses` のみ**専用トークンを使い、それ以外の API には既存の Access JWT を要求する。ショートカット用パスの子に API を足す場合は、先に Access の設定範囲を見直す。
 
 ### 手順 7：Workers の Secrets を登録し、公開前チェックを行う
 
@@ -129,9 +136,10 @@ Cloudflare Access の JWT 検証に使う設定値や、ショートカット用
 | :--- | :--- | :--- |
 | `ACCESS_TEAM_DOMAIN` | 手順 6 で控えた Access のチームドメイン（**`https://`・末尾 `/` なし、`.cloudflareaccess.com` まで含める**。例：`myteam.cloudflareaccess.com`） | 段階 3（必須） |
 | `ACCESS_AUD` | 手順 6 で控えた Access アプリケーションの AUD タグ | 段階 3（必須） |
-| ショートカット用 API トークン・VAPID 鍵など | 該当機能の実装時に名前と値を決定 | 段階 4 以降 |
+| `SHORTCUT_TOKEN` | ショートカット専用。例：信頼できる端末上の `openssl rand -hex 32` で生成した 32 バイトの乱数（64 桁の16進文字列） | #40（この連携を使う場合。未設定ならショートカットに 401） |
+| VAPID 鍵など | 該当機能の実装時に名前と値を決定 | 通知機能の追加時 |
 
-`ACCESS_TEAM_DOMAIN` または `ACCESS_AUD` が未設定（または `ACCESS_AUD` の値違い）だと、Cloudflare Access のログインを通過しても Worker 側の JWT 検証（`src/worker.ts`・`src/api/access-auth.ts`）がすべての API リクエストを `401` で拒否する。一方、`ACCESS_TEAM_DOMAIN` にチーム名だけを入れた（`.cloudflareaccess.com` 抜け）り、先頭に `https://` を含めたりすると、公開鍵の取得（`https://<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/certs`）が失敗して `500`（画面には「サーバーで問題が起きました〜」）になる。末尾に `/` を含めた場合も、公開鍵 URL（`//cdn-cgi/access/certs`）への応答と `iss` 照合の結果により `401` か `500` で失敗する。登録前にブラウザで `https://<チームドメイン>/cdn-cgi/access/certs` を開き、`{"keys":[...` が返ることを確かめておくと切り分けしやすい。
+`ACCESS_TEAM_DOMAIN` または `ACCESS_AUD` が未設定（または `ACCESS_AUD` の値違い）だと、Cloudflare Access のログインを通過しても Worker 側の JWT 検証（`src/worker.ts`・`src/api/access-auth.ts`）がショートカット登録以外の API リクエストを `401` で拒否する。一方、`ACCESS_TEAM_DOMAIN` にチーム名だけを入れた（`.cloudflareaccess.com` 抜け）り、先頭に `https://` を含めたりすると、公開鍵の取得（`https://<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/certs`）が失敗して `500`（画面には「サーバーで問題が起きました〜」）になる。末尾に `/` を含めた場合も、公開鍵 URL（`//cdn-cgi/access/certs`）への応答と `iss` 照合の結果により `401` か `500` で失敗する。登録前にブラウザで `https://<チームドメイン>/cdn-cgi/access/certs` を開き、`{"keys":[...` が返ることを確かめておくと切り分けしやすい。
 
 - **基本手順（Cloudflare ダッシュボード）**：
   1. Worker の「Settings → Variables and Secrets → Add」を開く（[Cloudflare Workers Secrets](https://developers.cloudflare.com/workers/configuration/secrets/)）。
@@ -147,6 +155,20 @@ npx wrangler secret put <SECRET_NAME>
 
 1. GitHub Actions から Deploy を再実行し、①Custom Domain が `Active` のまま消えていないこと、②`workers.dev` とプレビュー URL が無効であること、③公開 Actions ログに意図しない URL や機密情報が出ていないことを確かめる。
 2. カスタムドメインへアクセスし、①未認証アクセスが Cloudflare Access で遮断されること、②本人のアカウントでログインしたあと、API を呼ぶ画面操作（初回セットアップなど）が `401` や `500` にならず通ることを確かめる。
+
+#### iPhone ショートカットの設定と動作確認
+
+1. ショートカットの「URL の内容を取得」で、URL を `https://poitto.example.com/api/shortcut/expenses`（実際の専用ホスト名へ置換）、方法を **POST**、要求本文を **JSON** に設定する。`Authorization` ヘッダーに `Bearer <SHORTCUT_TOKEN の値>` を設定する。値は Worker の Secret に登録したものと同じにし、実値を書いたショートカットを共有・公開しない。
+2. JSON の `amount` は円単位の正の整数を「数値」で送る。カテゴリは名前で渡すか省略して既定カテゴリを使う。`paymentKind` を設定する場合は `debit` または `external`。発生日は送らない（登録時の JST の日付）。ダミーの本文例:
+
+   ```json
+   { "amount": 120, "category": "交通費", "paymentKind": "external", "memo": "サンプル", "clientRequestId": "demo-01" }
+   ```
+
+   自動化で同じ操作を再送する可能性があるときは、その操作に固有の `clientRequestId` を最初に 1 回だけ決め、再送時も同じ値を使う。別の支出には別の ID を使う。省略した場合は毎回別件として登録される。新規は 201。再送は 200 で、最初に記録した支出とそのカテゴリの現在の名前を返し、本文の `duplicated` が `true` になる。
+3. **書き込まない確認**：Access 未ログインでショートカットへ POST。トークンなし・誤りなら Worker から JSON の `401 Unauthorized`、正しいトークンと不正な本文（例：`{"amount":0}`）なら JSON の `400 InvalidRequest` を期待する。Access のログイン画面へ遷移するなら専用アプリのパスを確認する。別の API（例：`GET /api/dashboard`）にはショートカットのトークンしかない状態で接続し、Access のログイン要求または拒否になることも確かめる。別の API が Access を経ずに Worker へ届いた場合、Worker も JSON の `401 Unauthorized` で拒む。Access の保護範囲を確認する際は、Worker の 401 だけで前段も保護されているとは判断しない。
+4. **実機確認**：セットアップ後に、登録したい支出を iPhone から 1 件送る。ダッシュボードに反映されることと、同一 ID を再送しても件数・金額が増えないことを確認する。Secret の登録と実機操作は管理者が行う。
+
 
 ## 3. マイグレーションを書くときの約束
 

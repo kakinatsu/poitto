@@ -123,6 +123,8 @@ type ShortcutError =
   | { readonly type: "CategoryArchived" };
 ```
 
+`CategoryNotFound` はドメイン内の名前で、HTTP では `404 NotFound`（`resource: "category"`）に変換する。アーカイブ済みと一致すれば `422 CategoryArchived`、名前省略時に既定カテゴリが未設定なら `422 DefaultCategoryNotSet` とする。支払方法の既定値・サイクルと暦週の合計上限は Web の支出登録と同じ判定を使う。
+
 ### 3.3 定期支出と、精算の定期支出の行
 
 マスタの定期支出は、発生パターンごとに持つ値が違う［要件 §4 用語、schema §3.3］。
@@ -611,6 +613,8 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 ## 8. 失敗から HTTP 応答への対応
 
 `api` は、失敗の種類ごとに HTTP の状態コードと、画面が戻るべきステップを決める。対応は `default` なしの `switch` で書き、失敗の種類を足したときに書き漏れが lint エラーになるようにする。失敗の応答の本文はすべて `{ error: { type, ... } }`（`ErrorResponse`）の形にそろえる。
+
+ショートカットで指定されたカテゴリ名が存在しない場合、ドメインの `CategoryNotFound` はこの表の `404 NotFound`（`resource: "category"`）に対応する。他のカテゴリへの置き換えは行わない。
 
 金額や件数などの上限超過は、判定できる場所によって状態コードを分ける。
 
