@@ -69,7 +69,7 @@ const viewOf = (context: DraftContext, stored: StoredDraft, today: PlainDate) =>
 
 export type DraftView = ReturnType<typeof viewOf>;
 
-const load = async (deps: SettlementDeps): Promise<Result<DraftContext, NotSetUp>> => {
+export const load = async (deps: SettlementDeps): Promise<Result<DraftContext, NotSetUp>> => {
   const context = await deps.settlements.loadDraftContext();
   return context === null ? Result.err({ type: "NotSetUp" }) : Result.ok(context);
 };

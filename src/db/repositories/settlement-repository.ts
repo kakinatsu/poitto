@@ -15,6 +15,7 @@ import { readSettings } from "../settings-row";
 import { readCostLine, readDraft, writeCostLines } from "../settlement-draft-row";
 import { amountTotal } from "./expense-repository";
 import { readRecurringCostEntry } from "./recurring-cost-repository";
+import { settlementCompletionRepository } from "./settlement-completion-repository";
 import { readOpenCycle } from "./setup-repository";
 
 export const settlementRepository = (db: Database): SettlementRepository => {
@@ -44,6 +45,7 @@ export const settlementRepository = (db: Database): SettlementRepository => {
       FROM settlements AS s CROSS JOIN json_each(${writeCostLines(lines)}) AS j WHERE s.id = (${target})`);
 
   return {
+    ...settlementCompletionRepository(db),
     async loadDraftContext() {
       const [
         settingsRows,
@@ -123,6 +125,7 @@ export const settlementRepository = (db: Database): SettlementRepository => {
         cycle,
         settings: readSettings(onlyRow(settingsRows, "settings")),
         draft: draft === undefined ? null : readDraft(draft, lines.map(readCostLine)),
+        recurringCostRevision: onlyRow(settingsRows, "settings").recurringCostRevision,
         activeCosts: master.map(readRecurringCostEntry),
         previous,
         totals: {

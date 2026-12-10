@@ -12,6 +12,7 @@ import {
   settings,
   settlementCostLines,
   settlements,
+  settlementTransfers,
 } from "../../../src/db/schema";
 
 const migrationSql = env.TEST_MIGRATIONS.flatMap((m) => m.queries).join("\n");
@@ -26,6 +27,7 @@ describe("schema.ts と migrations/ の対応", () => {
     recurringCosts,
     settlements,
     settlementCostLines,
+    settlementTransfers,
   ]) {
     const config = getTableConfig(table);
     it(`${config.name}：テーブル・列・CHECK・インデックスが、マイグレーションにある`, () => {

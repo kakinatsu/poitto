@@ -29,6 +29,13 @@
       "when": 1796776413964,
       "tag": "0003_settlement_drafts",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1796902256193,
+      "tag": "0004_settlement_completion",
+      "breakpoints": true
     }
   ]
 }

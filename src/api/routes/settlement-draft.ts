@@ -2,7 +2,9 @@ import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { CostLineInput as LineRequest } from "../../contract/cost-line";
+import { CompleteSettlementResponse, UndoLastSettlementRequest } from "../../contract/settlement";
 import {
+  CompleteSettlementRequest,
   SettlementStepParams,
   StartSettlementRequest,
   UpdateSettlementStep1Request,
@@ -10,6 +12,10 @@ import {
   UpdateSettlementStep3Request,
   UpdateSettlementStep4Request,
 } from "../../contract/settlement-draft";
+import {
+  completeSettlement,
+  undoLastSettlement,
+} from "../../usecase/settlement/settlement-completion";
 import {
   getSettlementDraft,
   type SettlementDeps,
@@ -19,7 +25,7 @@ import {
 import type { CostLineInput, DraftStepInput } from "../../usecase/settlement/settlement-step";
 import { invalidRequest, toFailure } from "../error-response";
 import { fail } from "../respond";
-import { settlementDraftResponse } from "../settlement-response";
+import { costLine, settlementDraftResponse } from "../settlement-response";
 import { toAmount, toBoundedAmount, toId, toText } from "../to-domain";
 
 const lineInput = (input: LineRequest): CostLineInput => {
@@ -101,6 +107,59 @@ const stepInput = (step: SettlementStepParams["step"], raw: unknown) => {
 
 export const settlementDraftRoutes = (deps: SettlementDeps) =>
   new Hono()
+    .post(
+      "/settlement/draft/complete",
+      zValidator("json", CompleteSettlementRequest, (r, c) =>
+        r.success ? undefined : fail(c, invalidRequest(r.error)),
+      ),
+      async (c) => {
+        const completed = await completeSettlement(deps, c.req.valid("json").acknowledged);
+        if (completed.isErr()) return fail(c, toFailure(completed.error));
+        const { draft, ready, result, transferIds, now, recordedTotal } = completed.value;
+        const { transfers, ...summary } = result;
+        return c.json(
+          CompleteSettlementResponse.parse({
+            id: draft.id,
+            cycleId: draft.cycleId,
+            completedAt: new Date(now).toISOString(),
+            input: {
+              salary: ready.salary,
+              extraIncome: ready.extraIncome,
+              extraIncomeMemo: draft.extraIncomeMemo,
+              costLines: draft.costLines
+                .map(costLine)
+                .flatMap((line) =>
+                  line.state === "confirmed"
+                    ? [{ source: line.source, name: line.name, amount: line.amount }]
+                    : [],
+                ),
+              debitActualBalance: ready.debitActualBalance,
+              external: { recordedTotal, actual: ready.externalActual },
+              nextVariableBudget: ready.nextVariableBudget,
+            },
+            result: summary,
+            transfers: transfers.map((transfer, i) => ({
+              ...transfer,
+              id: transferIds[i],
+              checkedAt: null,
+            })),
+          }),
+          200,
+        );
+      },
+    )
+    .post(
+      "/settlements/latest/undo",
+      zValidator("json", UndoLastSettlementRequest, (r, c) =>
+        r.success ? undefined : fail(c, invalidRequest(r.error)),
+      ),
+      async (c) => {
+        const result = await undoLastSettlement(deps);
+        return result.isOk()
+          ? c.json(settlementDraftResponse(result.value), 200)
+          : fail(c, toFailure(result.error));
+      },
+    )
     .get("/settlement/draft", async (c) => {
       const result = await getSettlementDraft(deps);
       return result.isOk()
