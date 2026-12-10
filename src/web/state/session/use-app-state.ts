@@ -1,5 +1,6 @@
 // 画面全体の状態：セットアップ前か、カテゴリの登録待ちか、ふだんの画面か（要件 §5.9）
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import useSWR from "swr";
 import { type Category, ListCategoriesResponse } from "../../../contract/category";
 import { GetDashboardResponse } from "../../../contract/dashboard";
 import { api } from "../api-client";
@@ -51,23 +52,18 @@ const load = async (): Promise<Loaded> => {
  * 読み込み中の表示に戻すと、入力欄が一瞬消えて操作が途切れるため
  */
 export const useAppState = () => {
-  const [loaded, setLoaded] = useState<Loaded>({ kind: "loading" });
-  /** auto：カテゴリが 0 件なら登録を出す。skipped：利用者が「あとで」を選んだ。open：利用者が登録を開いた */
-  const [categorySetup, setCategorySetup] = useState<"auto" | "skipped" | "open">("auto");
-  const refresh = useCallback(async () => {
-    setLoaded(await load());
-  }, []);
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+  const { data: loaded = { kind: "loading" }, mutate } = useSWR<Loaded>("home", load);
+  /** auto：カテゴリが 0 件なら登録を出す。skipped：利用者が「あとで」を選んだ */
+  const [categorySetup, setCategorySetup] = useState<"auto" | "skipped">("auto");
+  const refresh = async () => {
+    await mutate();
+  };
 
   const state: AppState =
     loaded.kind === "ready"
       ? {
           ...loaded,
-          categorySetup:
-            categorySetup === "open" ||
-            (categorySetup === "auto" && loaded.categories.length === 0),
+          categorySetup: categorySetup === "auto" && loaded.categories.length === 0,
         }
       : loaded;
 
@@ -80,6 +76,5 @@ export const useAppState = () => {
       setCategorySetup("skipped");
     },
     skipCategorySetup: () => setCategorySetup("skipped"),
-    openCategorySetup: () => setCategorySetup("open"),
   };
 };

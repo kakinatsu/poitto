@@ -9,7 +9,9 @@
     "includes": ["**", "!**/package-lock.json", "!**/*.md", "!migrations/meta"]
   },
   "css": {
-    "parser": { "tailwindDirectives": true }
+    "parser": {
+      "tailwindDirectives": true
+    }
   },
   "formatter": {
     "enabled": true,
@@ -342,7 +344,11 @@
     },
     {
       "includes": ["src/web/**"],
-      "linter": { "domains": { "react": "recommended" } }
+      "linter": {
+        "domains": {
+          "react": "recommended"
+        }
+      }
     },
     {
       "includes": ["src/web/**", "!**/*.test.ts"],
@@ -521,6 +527,413 @@
           }
         }
       }
+    },
+    {
+      "includes": ["src/web/state/**", "!**/*.test.ts", "!**/*.test.tsx"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**", "!react", "!hono/client", "!swr", "!./**", "!../**"],
+                    "message": "web が import してよい外部ライブラリは決まっている（coding-guide §2.3）"
+                  },
+                  {
+                    "group": [
+                      "**/domain/**",
+                      "**/usecase/**",
+                      "**/db/**",
+                      "**/runtime/**",
+                      "**/api/**",
+                      "!**/api/app-type",
+                      "**/worker",
+                      "**/ui/**",
+                      "**/screens/**"
+                    ],
+                    "message": "web から import してよい層は決まっている（coding-guide §2.3）"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/web/ui/**", "!**/*.test.ts", "!**/*.test.tsx"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**", "!react", "!./**", "!../**"],
+                    "message": "web が import してよい外部ライブラリは決まっている（coding-guide §2.3）"
+                  },
+                  {
+                    "group": [
+                      "**/domain/**",
+                      "**/usecase/**",
+                      "**/db/**",
+                      "**/runtime/**",
+                      "**/api/**",
+                      "!**/api/app-type",
+                      "**/worker",
+                      "**/state/**",
+                      "**/screens/**",
+                      "**/contract/**",
+                      "**/api/**"
+                    ],
+                    "message": "web から import してよい層は決まっている（coding-guide §2.3）"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/web/screens/**", "!**/*.test.ts", "!**/*.test.tsx"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**", "!react", "!./**", "!../**"],
+                    "message": "web が import してよい外部ライブラリは決まっている（coding-guide §2.3）"
+                  },
+                  {
+                    "group": [
+                      "**/domain/**",
+                      "**/usecase/**",
+                      "**/db/**",
+                      "**/runtime/**",
+                      "**/api/**",
+                      "!**/api/app-type",
+                      "**/worker",
+                      "**/format/**",
+                      "**/contract/**",
+                      "**/api/**"
+                    ],
+                    "message": "web から import してよい層は決まっている（coding-guide §2.3）"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/web/format/**", "!**/*.test.ts", "!**/*.test.tsx"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**", "!./**", "!../**"],
+                    "message": "web が import してよい外部ライブラリは決まっている（coding-guide §2.3）"
+                  },
+                  {
+                    "group": [
+                      "**/domain/**",
+                      "**/usecase/**",
+                      "**/db/**",
+                      "**/runtime/**",
+                      "**/api/**",
+                      "!**/api/app-type",
+                      "**/worker",
+                      "**/screens/**",
+                      "**/ui/**",
+                      "**/state/**",
+                      "**/contract/**",
+                      "**/api/**"
+                    ],
+                    "message": "web から import してよい層は決まっている（coding-guide §2.3）"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/web/app.tsx", "!**/*.test.ts", "!**/*.test.tsx"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**", "!react", "!wouter", "!./**", "!../**"],
+                    "message": "web が import してよい外部ライブラリは決まっている（coding-guide §2.3）"
+                  },
+                  {
+                    "group": [
+                      "**/domain/**",
+                      "**/usecase/**",
+                      "**/db/**",
+                      "**/runtime/**",
+                      "**/api/**",
+                      "!**/api/app-type",
+                      "**/worker",
+                      "**/format/**",
+                      "**/ui/**",
+                      "**/state/**",
+                      "**/contract/**",
+                      "**/api/**"
+                    ],
+                    "message": "web から import してよい層は決まっている（coding-guide §2.3）"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/web/main.tsx", "!**/*.test.ts", "!**/*.test.tsx"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**", "!react", "!react-dom/client", "!./**", "!../**"],
+                    "message": "web が import してよい外部ライブラリは決まっている（coding-guide §2.3）"
+                  },
+                  {
+                    "group": [
+                      "**/domain/**",
+                      "**/usecase/**",
+                      "**/db/**",
+                      "**/runtime/**",
+                      "**/api/**",
+                      "!**/api/app-type",
+                      "**/worker",
+                      "**/format/**",
+                      "**/ui/**",
+                      "**/state/**",
+                      "**/screens/**",
+                      "**/contract/**",
+                      "**/api/**"
+                    ],
+                    "message": "web から import してよい層は決まっている（coding-guide §2.3）"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/web/ui/**/*.test.ts", "src/web/ui/**/*.test.tsx"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**",
+                      "!vitest",
+                      "!@testing-library/react",
+                      "!react",
+                      "!./**",
+                      "!../**"
+                    ],
+                    "message": "web が import してよい外部ライブラリは決まっている（coding-guide §2.3）"
+                  },
+                  {
+                    "group": [
+                      "**/domain/**",
+                      "**/usecase/**",
+                      "**/db/**",
+                      "**/runtime/**",
+                      "**/api/**",
+                      "!**/api/app-type",
+                      "**/worker",
+                      "**/state/**",
+                      "**/screens/**",
+                      "**/contract/**",
+                      "**/api/**"
+                    ],
+                    "message": "web から import してよい層は決まっている（coding-guide §2.3）"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/web/state/**/*.test.ts", "src/web/state/**/*.test.tsx"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**",
+                      "!vitest",
+                      "!@testing-library/react",
+                      "!react",
+                      "!hono/client",
+                      "!swr",
+                      "!./**",
+                      "!../**"
+                    ],
+                    "message": "web が import してよい外部ライブラリは決まっている（coding-guide §2.3）"
+                  },
+                  {
+                    "group": [
+                      "**/domain/**",
+                      "**/usecase/**",
+                      "**/db/**",
+                      "**/runtime/**",
+                      "**/api/**",
+                      "!**/api/app-type",
+                      "**/worker",
+                      "**/ui/**",
+                      "**/screens/**"
+                    ],
+                    "message": "web から import してよい層は決まっている（coding-guide §2.3）"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/web/screens/**/*.test.ts", "src/web/screens/**/*.test.tsx"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": [
+                      "**",
+                      "!vitest",
+                      "!@testing-library/react",
+                      "!react",
+                      "!./**",
+                      "!../**"
+                    ],
+                    "message": "web が import してよい外部ライブラリは決まっている（coding-guide §2.3）"
+                  },
+                  {
+                    "group": [
+                      "**/domain/**",
+                      "**/usecase/**",
+                      "**/db/**",
+                      "**/runtime/**",
+                      "**/api/**",
+                      "!**/api/app-type",
+                      "**/worker",
+                      "**/format/**",
+                      "**/contract/**",
+                      "**/api/**"
+                    ],
+                    "message": "web から import してよい層は決まっている（coding-guide §2.3）"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/web/format/**/*.test.ts", "src/web/format/**/*.test.tsx"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedImports": {
+              "level": "error",
+              "options": {
+                "patterns": [
+                  {
+                    "group": ["**", "!vitest", "!./**", "!../**"],
+                    "message": "web が import してよい外部ライブラリは決まっている（coding-guide §2.3）"
+                  },
+                  {
+                    "group": [
+                      "**/domain/**",
+                      "**/usecase/**",
+                      "**/db/**",
+                      "**/runtime/**",
+                      "**/api/**",
+                      "!**/api/app-type",
+                      "**/worker",
+                      "**/screens/**",
+                      "**/ui/**",
+                      "**/state/**",
+                      "**/contract/**",
+                      "**/api/**"
+                    ],
+                    "message": "web から import してよい層は決まっている（coding-guide §2.3）"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/web/**", "!**/format/date.ts"],
+      "linter": {
+        "rules": {
+          "style": {
+            "noRestrictedGlobals": {
+              "level": "error",
+              "options": {
+                "deniedGlobals": {
+                  "Date": "暦日は format/date.ts にまとめる"
+                }
+              }
+            }
+          }
+        }
+      }
+    },
+    {
+      "includes": ["src/web/**", "!**/*.test.ts", "!**/*.test.tsx"],
+      "plugins": ["./biome-plugins/web-design-values.grit"]
+    },
+    {
+      "includes": ["src/web/screens/**", "src/web/app.tsx", "src/web/main.tsx", "!**/*.test.tsx"],
+      "plugins": ["./biome-plugins/web-screen.grit"]
     }
   ]
 }

@@ -1,0 +1,19 @@
+language js
+
+or {
+  JsxAttribute(name=$n) as $x where {
+    $n <: or {
+      `className`,
+      `style`
+    },
+    register_diagnostic(span=$x, message="screens に見た目を書かない。ui の部品に渡す（coding-guide §2.5）")
+  },
+  JsxOpeningElement(name=$n) as $x where {
+    $n <: r"[a-z][\s\S]*",
+    register_diagnostic(span=$x, message="screens に HTML の要素を書かない。ui の部品を使う（coding-guide §2.5）")
+  },
+  JsxSelfClosingElement(name=$n) as $x where {
+    $n <: r"[a-z][\s\S]*",
+    register_diagnostic(span=$x, message="screens に HTML の要素を書かない。ui の部品を使う（coding-guide §2.5）")
+  }
+}

@@ -1,0 +1,20 @@
+language js
+
+or {
+  JsxAttribute(name=$n) as $x where {
+    $n <: `style`,
+    register_diagnostic(span=$x, message="style を書かず、theme.css の値のクラスを使う（coding-guide §2.5）")
+  },
+  JsStringLiteralExpression() as $x where {
+    $x <: r"[\s\S]*(?:#[0-9a-fA-F]{3,8}\b|-\[|\[[a-z-]+:|rgba?\(|hsla?\(|oklch\(|-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b|-(?:black|white)\b)[\s\S]*",
+    register_diagnostic(span=$x, message="生の値を書かず、theme.css の値のクラスを使う（coding-guide §2.5）")
+  },
+  JsxString() as $x where {
+    $x <: r"[\s\S]*(?:#[0-9a-fA-F]{3,8}\b|-\[|\[[a-z-]+:|rgba?\(|hsla?\(|oklch\(|-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b|-(?:black|white)\b)[\s\S]*",
+    register_diagnostic(span=$x, message="生の値を書かず、theme.css の値のクラスを使う（coding-guide §2.5）")
+  },
+  JsTemplateChunkElement() as $x where {
+    $x <: r"[\s\S]*(?:#[0-9a-fA-F]{3,8}\b|-\[|\[[a-z-]+:|rgba?\(|hsla?\(|oklch\(|-(?:slate|gray|zinc|neutral|stone|red|orange|amber|yellow|lime|green|emerald|teal|cyan|sky|blue|indigo|violet|purple|fuchsia|pink|rose)-\d{2,3}\b|-(?:black|white)\b)[\s\S]*",
+    register_diagnostic(span=$x, message="生の値を書かず、theme.css の値のクラスを使う（coding-guide §2.5）")
+  }
+}

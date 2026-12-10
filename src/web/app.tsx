@@ -1,4 +1,14 @@
-// 画面の切り替え（coding-guide §2.5）。ルーターとデータ取得のライブラリは段階 5 で決めるので、今は screens を置くだけ
-import { RootScreen } from "./screens/root-screen";
+import { useLocation } from "wouter";
+import { NotFoundScreen, RootScreen } from "./screens/root-screen";
 
-export const App = () => <RootScreen />;
+export const App = () => {
+  const [path, navigate] = useLocation();
+  if (path !== "/" && path !== "/settings/categories") return <NotFoundScreen />;
+  return (
+    <RootScreen
+      categoryRoute={path === "/settings/categories"}
+      onCategoryRoute={() => navigate("/settings/categories")}
+      onHome={() => navigate("/")}
+    />
+  );
+};

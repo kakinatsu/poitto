@@ -55,7 +55,7 @@ export const Button = ({
     className={
       variant === "primary"
         ? "flex-1 whitespace-nowrap rounded-control bg-primary px-4 py-3 font-bold text-on-primary disabled:opacity-50"
-        : "flex-1 whitespace-nowrap rounded-control border border-border bg-surface px-4 py-3 disabled:opacity-50"
+        : "flex-1 whitespace-nowrap rounded-control border border-border-strong bg-surface px-4 py-3 disabled:opacity-50"
     }
   >
     {children}
@@ -70,6 +70,7 @@ type TextFieldProps = {
   /** numeric は数字のキーボードを出す（iPhone） */
   readonly inputMode?: "numeric" | "text";
   readonly suffix?: string;
+  readonly maxLength?: number;
 };
 
 export const TextField = ({
@@ -79,14 +80,16 @@ export const TextField = ({
   placeholder,
   inputMode = "text",
   suffix,
+  maxLength,
 }: TextFieldProps) => (
   <label className="flex flex-col gap-1">
     <span className="text-sm">{label}</span>
     <span className="flex items-center gap-2">
       <input
-        className="w-full rounded-control border border-border bg-surface px-3 py-3 text-lg"
+        className="w-full rounded-control border border-border-strong bg-surface px-3 py-3 text-lg"
         value={value}
         placeholder={placeholder}
+        maxLength={maxLength}
         inputMode={inputMode}
         onChange={(event) => onChange(event.target.value)}
       />
@@ -105,7 +108,7 @@ export const Toggle = <T extends string>({
   readonly value: T;
   readonly onChange: (value: T) => void;
 }) => (
-  <span className="flex shrink-0 gap-1 rounded-control bg-primary-soft p-1">
+  <span className="flex flex-wrap gap-2 rounded-control bg-primary-soft p-1">
     {options.map((option) => (
       <button
         key={option.value}
@@ -114,8 +117,8 @@ export const Toggle = <T extends string>({
         onClick={() => onChange(option.value)}
         className={
           option.value === value
-            ? "flex-1 whitespace-nowrap rounded-control bg-primary px-3 py-1 text-on-primary text-sm"
-            : "flex-1 whitespace-nowrap rounded-control px-3 py-1 text-sm"
+            ? "min-h-11 flex-1 rounded-control bg-primary px-3 py-1 text-on-primary text-sm"
+            : "min-h-11 flex-1 rounded-control px-3 py-1 text-sm"
         }
       >
         {option.label}

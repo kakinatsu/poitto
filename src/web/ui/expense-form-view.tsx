@@ -1,7 +1,7 @@
 // 支出の記録欄（要件 §5.2）。金額とカテゴリだけで記録できる
-import { formatYen } from "../format/yen";
+
 import type { PaymentKindOption } from "./category-setup-view";
-import { Button, Card, ErrorText, SuccessText, TextField, Toggle } from "./parts";
+import { Button, Card, ErrorText, TextField, Toggle } from "./parts";
 
 type Props = {
   readonly amountText: string;
@@ -11,7 +11,10 @@ type Props = {
   readonly externalLabel: string;
   readonly memo: string;
   readonly error: string | null;
-  readonly recorded: { readonly amount: number; readonly categoryName: string } | null;
+  readonly occurredOn: string;
+  readonly today: string;
+  readonly startedOn: string;
+  readonly onDate: (date: string) => void;
   readonly submitting: boolean;
   readonly onAmount: (text: string) => void;
   readonly onCategory: (id: number) => void;
@@ -30,7 +33,6 @@ export const ExpenseFormView = (props: Props) => (
     {/* 送信中は入力欄をすべて止める。送信の成功で入力を空にするので、送信中に打った次の入力が消えないようにする */}
     <fieldset disabled={props.submitting} className="contents">
       <Card>
-        <h2 className="font-bold">支出を記録する</h2>
         <TextField
           label="金額"
           placeholder="例：1,200"
@@ -50,8 +52,8 @@ export const ExpenseFormView = (props: Props) => (
                 onClick={() => props.onCategory(category.id)}
                 className={
                   category.id === props.categoryId
-                    ? "rounded-control bg-primary px-3 py-2 text-on-primary"
-                    : "rounded-control border border-border bg-surface px-3 py-2"
+                    ? "min-h-11 max-w-full rounded-pill bg-primary px-3 py-2 text-on-primary"
+                    : "min-h-11 max-w-full rounded-pill border border-border-strong bg-surface px-3 py-2"
                 }
               >
                 {category.name}
@@ -59,26 +61,45 @@ export const ExpenseFormView = (props: Props) => (
             ))}
           </span>
         </fieldset>
-        <span className="flex items-center justify-between gap-2">
-          <span className="text-sm">払い方</span>
-          <Toggle
-            options={[
-              { value: "debit", label: "デビット" },
-              { value: "external", label: props.externalLabel },
-            ]}
-            value={props.paymentKind}
-            onChange={props.onPaymentKind}
-          />
-        </span>
-        <TextField label="メモ（なくてもよい）" value={props.memo} onChange={props.onMemo} />
+        <details className="rounded-control bg-surface-subtle p-3">
+          <summary className="min-h-11 cursor-pointer py-2">
+            {props.paymentKind === "debit" ? "デビット" : props.externalLabel} ・{" "}
+            {props.occurredOn === props.today ? "今日" : props.occurredOn} ・{" "}
+            {props.memo || "メモなし"}　変更
+          </summary>
+          <div className="flex flex-col gap-3">
+            <span className="flex flex-col gap-2">
+              <span className="text-sm">払い方</span>
+              <Toggle
+                options={[
+                  { value: "debit", label: "デビット" },
+                  { value: "external", label: props.externalLabel },
+                ]}
+                value={props.paymentKind}
+                onChange={props.onPaymentKind}
+              />
+            </span>
+            <TextField
+              label="メモ（なくてもよい）"
+              maxLength={200}
+              value={props.memo}
+              onChange={props.onMemo}
+            />
+            <label className="flex flex-col gap-2">
+              発生日
+              <input
+                required
+                type="date"
+                className="min-h-11 rounded-control border border-border-strong bg-surface px-3"
+                min={props.startedOn}
+                max={props.today}
+                value={props.occurredOn}
+                onChange={(event) => props.onDate(event.target.value)}
+              />
+            </label>
+          </div>
+        </details>
         <ErrorText message={props.error} />
-        <SuccessText
-          message={
-            props.recorded === null
-              ? null
-              : `${formatYen(props.recorded.amount)}（${props.recorded.categoryName}）を記録しました。`
-          }
-        />
         <span className="flex">
           <Button type="submit" disabled={props.submitting}>
             {props.submitting ? "記録しています…" : "記録する"}

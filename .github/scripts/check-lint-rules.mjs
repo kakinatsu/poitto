@@ -18,7 +18,37 @@ const EXT = "import してよい外部ライブラリ";
 const LAYER = "import してよい層";
 
 // expect: 出るべき診断（カテゴリかメッセージの一部）。空の配列なら、診断が 1 つも出ないこと
+const cssFiles = execFileSync(
+  "git",
+  ["ls-files", "--cached", "--others", "--exclude-standard", "src/web"],
+  { cwd: root, encoding: "utf8" },
+)
+  .split("\n")
+  .filter((path) => path.endsWith(".css"));
+if (cssFiles.length !== 1 || cssFiles[0] !== "src/web/theme.css")
+  throw Error("src/web の CSS は theme.css のみ");
 const cases = [
+  {
+    path: "src/web/ui/invalid-style.tsx",
+    code: 'export const X=()=> <p style={{color:"red"}}/>;',
+    expect: ["style を書かず"],
+  },
+  {
+    path: "src/web/screens/invalid-tag.tsx",
+    code: "export const X=()=> <main/>;",
+    expect: ["HTML の要素"],
+  },
+  {
+    path: "src/web/ui/from-state.ts",
+    code: 'import {x} from "../state/x"; export const y=x;',
+    expect: [LAYER],
+  },
+  {
+    path: "src/web/state/invalid-date.ts",
+    code: "export const x=Date.UTC(2000,0);",
+    expect: ["noRestrictedGlobals"],
+  },
+
   // 層ごとの外部ライブラリ（ホワイトリスト）
   {
     path: "src/domain/a/ok.ts",
