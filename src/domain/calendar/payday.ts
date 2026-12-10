@@ -69,6 +69,13 @@ export const nextPaydayAfter = (
     : PlainMonthOps.next(month).map((next) => paydayIn(next, payday));
 };
 
+/** サイクル開始日の翌日から今日までに給料日がない（要件 §5.3）。 */
+export const samePayPeriod = (start: PlainDate, today: PlainDate, payday: DayOfMonth): boolean => {
+  const next = nextPaydayAfter(start, payday);
+  // 9999 年 12 月の最終給料日以降も、範囲内の今日までには次の給料日が来ない。
+  return next.isErr() || next.value > today;
+};
+
 /**
  * 精算目安日：サイクルの開始日より後で最初に来る給料日に、N 日を足した日（要件 §5.4、schema §3.1.1）。
  * 例：給料日 25 日・N=3 で 12 月 27 日に精算を終えたら、次の目安日は 1 月 28 日。

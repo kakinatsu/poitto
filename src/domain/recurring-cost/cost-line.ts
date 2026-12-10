@@ -1,7 +1,7 @@
 import type { PlainMonth } from "../calendar/month";
 import type { RecurringCostId } from "../ids";
 import { type BoundedYen, type NonNegativeYen, Yen } from "../money/yen";
-import type { NonEmptyText } from "../non-empty-text";
+import { NonEmptyText } from "../non-empty-text";
 import {
   annualReserveInstallment,
   type CostGroup,
@@ -19,15 +19,16 @@ export type RecurringCostRef = {
 /** 確定した行。臨時固定費（adhoc）も、ここに入る */
 export type ConfirmedCostLine = {
   readonly state: "confirmed";
-  readonly source: RecurringCostRef | "adhoc";
+  readonly source: RecurringCostRef | "adhoc" | "pre_start";
   readonly name: NonEmptyText;
   readonly amount: BoundedYen;
+  readonly edited: boolean;
 };
 
 /** 未確定の行。未確定にできるのは毎月変動（variable）だけ（schema §5.2） */
 export type UnconfirmedCostLine = {
   readonly state: "unconfirmed";
-  readonly source: RecurringCostRef & { readonly kind: "variable" };
+  readonly source: (RecurringCostRef & { readonly kind: "variable" }) | "pre_start";
   readonly name: NonEmptyText;
 };
 
@@ -73,14 +74,53 @@ const confirmed = (cost: RecurringCost, amount: BoundedYen): ConfirmedCostLine =
   source: { id: cost.id, kind: cost.kind, costGroup: cost.costGroup },
   name: cost.name,
   amount,
+  edited: false,
 });
 
-/** 行の出どころの発生パターン。臨時固定費は "adhoc" */
-export const sourceKind = (source: RecurringCostRef | "adhoc"): RecurringCostKind | "adhoc" =>
-  source === "adhoc" ? "adhoc" : source.kind;
+const preStartName = NonEmptyText.preStartCostLineName;
+
+export const preStartLine = (amount: BoundedYen | null): CostLine =>
+  amount === null
+    ? { state: "unconfirmed", source: "pre_start", name: preStartName }
+    : { state: "confirmed", source: "pre_start", name: preStartName, amount, edited: true };
+
+/** 初回だけ、回答を必須とする導入前の利用分を末尾に置く。 */
+export const initialCostLines = (
+  costs: readonly RecurringCost[],
+  isFirstSettlement: boolean,
+): readonly CostLine[] => [
+  ...costs.map(initialCostLine),
+  ...(isFirstSettlement ? [preStartLine(null)] : []),
+];
+
+/** 手入力・臨時行を保存し、未編集行だけを使用中のマスタから作り直す（schema §5.2）。 */
+export const refreshCostLines = (
+  lines: readonly CostLine[],
+  costs: readonly RecurringCost[],
+): readonly CostLine[] => {
+  const master = new Map(costs.map((cost) => [cost.id, cost]));
+  const seen = new Set<RecurringCostId>();
+  const refreshed = lines.flatMap((line): readonly CostLine[] => {
+    if (typeof line.source === "string") {
+      return [line];
+    }
+    seen.add(line.source.id);
+    if (line.state === "confirmed" && line.edited) {
+      return [line];
+    }
+    const latest = master.get(line.source.id);
+    return latest === undefined ? [] : [initialCostLine(latest)];
+  });
+  return [...refreshed, ...costs.filter((cost) => !seen.has(cost.id)).map(initialCostLine)];
+};
+
+/** 行の出どころの発生パターン。臨時固定費と導入前の利用分はそれぞれの種別。 */
+export const sourceKind = (
+  source: ConfirmedCostLine["source"],
+): RecurringCostKind | "adhoc" | "pre_start" => (typeof source === "string" ? source : source.kind);
 
 const isVariableRef = (
-  source: RecurringCostRef | "adhoc",
+  source: RecurringCostRef | "adhoc" | "pre_start",
 ): source is RecurringCostRef & { readonly kind: "variable" } => sourceKind(source) === "variable";
 
 /**

@@ -10,12 +10,23 @@ import {
   expenses,
   recurringCosts,
   settings,
+  settlementCostLines,
+  settlements,
 } from "../../../src/db/schema";
 
 const migrationSql = env.TEST_MIGRATIONS.flatMap((m) => m.queries).join("\n");
 
 describe("schema.ts と migrations/ の対応", () => {
-  for (const table of [categories, settings, cycles, expenses, debitTopUps, recurringCosts]) {
+  for (const table of [
+    categories,
+    settings,
+    cycles,
+    expenses,
+    debitTopUps,
+    recurringCosts,
+    settlements,
+    settlementCostLines,
+  ]) {
     const config = getTableConfig(table);
     it(`${config.name}：テーブル・列・CHECK・インデックスが、マイグレーションにある`, () => {
       expect(migrationSql).toContain(`CREATE TABLE \`${config.name}\``);

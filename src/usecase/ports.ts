@@ -8,12 +8,17 @@ import type { PlainDate } from "../domain/calendar/plain-date";
 import type { Category, CategoryWrite } from "../domain/category/category";
 import type { OpenCycle } from "../domain/cycle/cycle";
 import type { Expense, NewExpense } from "../domain/expense/expense";
-import type { CategoryId, CycleId } from "../domain/ids";
+import type { CategoryId, CycleId, SettlementId } from "../domain/ids";
+import type { BoundedYen } from "../domain/money/yen";
+import type { NonEmptyText } from "../domain/non-empty-text";
+import type { CostLine, PreviousActuals } from "../domain/recurring-cost/cost-line";
 import type {
+  RecurringCost,
   RecurringCostEntry,
   RecurringCostWrite,
 } from "../domain/recurring-cost/recurring-cost";
 import type { InitialSetup, Settings } from "../domain/settings/settings";
+import type { CurrentCycleTotals, SettlementDraft } from "../domain/settlement/settlement-draft";
 
 export interface Clock {
   now(): Instant;
@@ -100,4 +105,41 @@ export type SettingsUpdateError =
 export interface SettingsRepository {
   /** 既定カテゴリが存在し使用中であることを、書き込み時点で確かめる */
   save(settings: Settings, now: Instant): Promise<Result<Settings, SettingsUpdateError>>;
+}
+
+export type DraftContext = SetupState & {
+  readonly draft: StoredDraft | null;
+  readonly activeCosts: readonly RecurringCost[];
+  /** null は完了済みの精算がまだ無い。完了済みの明細が 0 件の場合は空の Map。 */
+  readonly previous: PreviousActuals | null;
+  readonly totals: CurrentCycleTotals;
+  readonly externalByCategory: readonly {
+    readonly categoryId: CategoryId;
+    readonly total: BoundedYen;
+  }[];
+};
+
+export type StoredDraft = SettlementDraft & {
+  readonly id: SettlementId;
+  readonly extraIncomeMemo: NonEmptyText | null;
+};
+
+export type DraftStepWrite =
+  | {
+      readonly step: 1;
+      readonly salary: BoundedYen;
+      readonly extraIncome: BoundedYen;
+      readonly extraIncomeMemo: NonEmptyText | null;
+    }
+  | { readonly step: 2; readonly lines: readonly CostLine[] }
+  | { readonly step: 3; readonly balance: BoundedYen }
+  | { readonly step: 4; readonly recordedTotal: BoundedYen; readonly actual: BoundedYen };
+
+export interface SettlementRepository {
+  /** 下書き・マスタ・日次の合計を 1 つの読み取り時点として組み立てる。 */
+  loadDraftContext(): Promise<DraftContext | null>;
+  /** 新規下書きと初期行を原子的に作る。別リクエストが先に作成済みなら何もしない。 */
+  startDraft(cycleId: CycleId, lines: readonly CostLine[], now: Instant): Promise<void>;
+  /** 対象のステップだけを更新する。対象が消えたか Step 4 の合計が変わった場合は何も書かない。 */
+  saveDraft(id: SettlementId, cycleId: CycleId, write: DraftStepWrite): Promise<boolean>;
 }

@@ -30,6 +30,8 @@ const converted = <T, E>(result: Result<T, E>, what: string): T => {
 export const toId = <K extends string>(n: number): Id<K> => converted(IdOps.of<K>(n), "id");
 
 export const toAmount = (n: number): BoundedYen => converted(Yen.input.nonNegative(n), "amount");
+export const toBoundedAmount = (n: number): BoundedYen =>
+  converted(Yen.bounded(n), "bounded amount");
 
 export const toPositiveAmount = (n: number): PositiveBoundedYen =>
   converted(Yen.input.positive(n), "amount");

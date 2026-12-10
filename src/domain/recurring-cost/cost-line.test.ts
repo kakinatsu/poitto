@@ -7,9 +7,12 @@ import { NonEmptyText } from "../non-empty-text";
 import {
   type CostLine,
   initialCostLine,
+  initialCostLines,
   lowVariableWarnings,
   occasionalHints,
   type PreviousActuals,
+  preStartLine,
+  refreshCostLines,
   renewalReminders,
   sourceKind,
 } from "./cost-line";
@@ -50,8 +53,12 @@ const water: RecurringCost = {
   costGroup: "living",
 };
 
-const variableLine = (amount: number, costId = electricity.id): CostLine => ({
+const variableLine = (
+  amount: number,
+  costId = electricity.id,
+): Extract<CostLine, { state: "confirmed" }> => ({
   state: "confirmed",
+  edited: false,
   source: { id: costId, kind: "variable", costGroup: "living" },
   name: text("電気代"),
   amount: yen(amount),
@@ -79,12 +86,14 @@ describe("initialCostLine（下書きの行の初期状態。要件 §5.3-2、sc
   it("毎月定額は既定額、年払い積立は月割り、不定期は 0 円で確定。毎月変動だけが未確定", () => {
     expect(initialCostLine(rent)).toEqual({
       state: "confirmed",
+      edited: false,
       source: { id: 1, kind: "fixed", costGroup: "living" },
       name: "家賃",
       amount: 80_000,
     });
     expect(initialCostLine(serviceA)).toEqual({
       state: "confirmed",
+      edited: false,
       source: { id: 2, kind: "annual_reserve", costGroup: "subscription" },
       name: "サービスA",
       amount: 417,
@@ -96,6 +105,7 @@ describe("initialCostLine（下書きの行の初期状態。要件 §5.3-2、sc
     });
     expect(initialCostLine(water)).toEqual({
       state: "confirmed",
+      edited: false,
       source: { id: 4, kind: "occasional", costGroup: "living" },
       name: "水道代",
       amount: 0,
@@ -132,9 +142,10 @@ describe("lowVariableWarnings（低い変動費の確認。要件 §5.3-2）", (
         source: { id: electricity.id, kind: "variable", costGroup: "living" },
         name: text("電気代"),
       },
-      { state: "confirmed", source: "adhoc", name: text("臨時"), amount: yen(0) },
+      { state: "confirmed", edited: false, source: "adhoc", name: text("臨時"), amount: yen(0) },
       {
         state: "confirmed",
+        edited: false,
         source: { id: electricity.id, kind: "occasional", costGroup: "living" },
         name: text("水道代"),
         amount: yen(0),
@@ -173,6 +184,7 @@ describe("lowVariableWarnings（低い変動費の確認。要件 §5.3-2）", (
 describe("sourceKind（行の出どころの発生パターン）", () => {
   it("臨時固定費は adhoc、定期支出の行はその発生パターン", () => {
     expect(sourceKind("adhoc")).toBe("adhoc");
+    expect(sourceKind("pre_start")).toBe("pre_start");
     expect(sourceKind({ id: electricity.id, kind: "variable", costGroup: "living" })).toBe(
       "variable",
     );
@@ -207,5 +219,99 @@ describe("renewalReminders（更新月のリマインド。要件 §5.3-2）", (
     const withStrayMonth = { ...rent, renewalMonth: month(11) };
     const costs: readonly RecurringCost[] = [withStrayMonth, serviceA];
     expect(renewalReminders(costs, payMonth(11))).toEqual([2]);
+  });
+});
+
+describe("下書きの初期化とマスタ再反映（要件 §5.3・§5.9）", () => {
+  it("初回だけ未確定の pre_start を末尾に 1 行作り、0 円も明示回答として扱う", () => {
+    fc.assert(
+      fc.property(
+        fc.shuffledSubarray([rent, serviceA, electricity, water]),
+        fc.boolean(),
+        (costs, first) => {
+          expect(initialCostLines(costs, first)).toEqual([
+            ...costs.map(initialCostLine),
+            ...(first
+              ? [{ state: "unconfirmed", source: "pre_start", name: "使い始める前の利用分" }]
+              : []),
+          ]);
+        },
+      ),
+    );
+    for (const amount of [0, 12_345]) {
+      expect(preStartLine(yen(amount))).toEqual({
+        state: "confirmed",
+        source: "pre_start",
+        name: "使い始める前の利用分",
+        amount,
+        edited: true,
+      });
+    }
+  });
+
+  it("未確定の行に古い edited フラグが余分にあっても手入力として扱わない", () => {
+    const stray = {
+      state: "unconfirmed",
+      source: { id: electricity.id, kind: "variable", costGroup: "living" },
+      name: electricity.name,
+      edited: true,
+    } as const;
+    const now = { ...rent, id: electricity.id };
+    expect(refreshCostLines([stray], [now])).toEqual([initialCostLine(now)]);
+  });
+
+  it("手入力と臨時行を保つ。古い既定値・アーカイブ・未確定・新規追加を処理し、再適用しても同じ", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 100_000_000 }),
+        fc.boolean(),
+        (amount, keepEditedActive) => {
+          const updated = {
+            ...rent,
+            amount: yen(amount),
+            name: text("新家賃"),
+          } satisfies RecurringCost;
+          const changedElectricity = {
+            ...rent,
+            id: electricity.id,
+            amount: yen(24),
+          } satisfies RecurringCost;
+          const edited = { ...variableLine(amount, id(7)), edited: true } satisfies CostLine;
+          const adhoc = {
+            state: "confirmed",
+            source: "adhoc",
+            name: text("臨時"),
+            amount: yen(901),
+            edited: true,
+          } satisfies CostLine;
+          const preStart = preStartLine(null);
+          const newCost = { ...water, id: id(9) };
+          const newMaster = [
+            updated,
+            changedElectricity,
+            ...(keepEditedActive ? [{ ...rent, id: id(7) }] : []),
+            newCost,
+          ];
+          const lines = [
+            initialCostLine(rent),
+            edited,
+            initialCostLine(electricity),
+            initialCostLine(serviceA),
+            preStart,
+            adhoc,
+          ];
+          const refreshed = refreshCostLines(lines, newMaster);
+          expect(refreshed).toEqual([
+            initialCostLine(updated),
+            edited,
+            initialCostLine(changedElectricity),
+            preStart,
+            adhoc,
+            initialCostLine(newCost),
+          ]);
+          expect(refreshCostLines(refreshed, newMaster)).toEqual(refreshed);
+        },
+      ),
+    );
   });
 });

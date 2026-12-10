@@ -8,6 +8,7 @@ import {
   OffsetDays,
   paydayIn,
   payMonth,
+  samePayPeriod,
   settlementTargetDate,
 } from "./payday";
 import { PlainDate } from "./plain-date";
@@ -187,5 +188,14 @@ describe("settlementTargetDate（精算目安日。要件 §5.4、schema §3.1.1
         expect(PlainDate.daysBetween(firstPayday, target)).toBe(n);
       }),
     );
+  });
+});
+
+describe("samePayPeriod（開始日当日は数えず、次の給料日は当日を含む）", () => {
+  it("月末丸め・開始日と同じ給料日・暦の上限", () => {
+    expect(samePayPeriod(date(2026, 1, 31), date(2026, 2, 27), payday(31))).toBe(true);
+    expect(samePayPeriod(date(2026, 1, 31), date(2026, 2, 28), payday(31))).toBe(false);
+    expect(samePayPeriod(date(9999, 12, 30), date(9999, 12, 31), payday(31))).toBe(false);
+    expect(samePayPeriod(date(9999, 12, 31), date(9999, 12, 31), payday(31))).toBe(true);
   });
 });

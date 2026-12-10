@@ -10,7 +10,7 @@ import { readSettings, settingsColumns } from "../settings-row";
 
 type CycleRow = typeof cycles.$inferSelect;
 
-const readOpenCycle = (row: CycleRow): OpenCycle => ({
+export const readOpenCycle = (row: CycleRow): OpenCycle => ({
   status: "open",
   id: readId<"Cycle">(row.id, "cycles.id"),
   startedAt: readInstant(row.startedAt, "cycles.started_at"),
