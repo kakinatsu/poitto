@@ -3,6 +3,7 @@
 作成：2026-12-04（構成案）
 改訂：2026-12-07（Cloudflare ダッシュボード中心の手順へ整理、カスタムドメインのダッシュボード管理方針を明記）
 改訂：2026-12-08（段階 3 の本番実機確認の結果を §6 と手順 6・7 に反映）
+改訂：2026-12-09（PR #47 のショートカット連携に合わせて、Access 例外・SHORTCUT_TOKEN・iPhone ショートカットの設定と動作確認手順を追加）
 
 本書は、main ブランチへのマージで Cloudflare Workers と D1 に自動デプロイするしくみについて、次の 3 点を定める。
 
@@ -116,10 +117,20 @@ Cloudflare ダッシュボードを開いたときの URL（`dash.cloudflare.com
 1. Cloudflare ダッシュボードで、手順 5 で作成された Worker（`poitto`）の「Settings → Domains & Routes → Add → Custom Domain」から未使用のサブドメインを割り当てる。ステータスが `Active` になり、対象ドメインの DNS 一覧に `Worker` タイプのレコードが自動生成されることを確かめる。
 2. カスタムドメインはダッシュボード側だけで管理し、`wrangler.toml` には `workers_dev = false` と `preview_urls = false` のみを置き、**`route` / `routes` キーは書かない**。
    - **この方針にする理由（防ぎたい失敗）**：①公開リポジトリおよび GitHub Actions の公開ログに独自ドメイン名が露出するのを防ぐ、②CI 用 API トークンに対象ゾーン側の権限を渡さずに済ませる、③`wrangler.toml` に `route` / `routes` を書いてダッシュボードの Custom Domain 設定を上書き・削除してしまうのを防ぐ（`route` / `routes` を置かず `workers_dev = false` とした構成で、再デプロイ後もダッシュボード設定が維持されることを本リポジトリの本番環境で確認済み。本書 §6。[Wrangler Configuration](https://developers.cloudflare.com/workers/wrangler/configuration/) の仕様とも整合する）。トレードオフとして、Worker を作り直す場合のみダッシュボードで再割り当てが必要になる。
-3. カスタムドメインを対象に Cloudflare Access のアプリケーションを作成し、本人のアカウントのみアクセスを許可する（Access はホスト名単位で設定できるため、同じ親ドメインで運用中の他サイトには影響しない。念のため親ドメインにワイルドカードルールがないかだけ確認する）。なお、iPhone ショートカット用エンドポイントの Access バイパス設定は、ショートカット連携 API を追加する**段階 4（coding-guide §7）で設定する**（段階 3 の時点では不要なバイパス例外を作らない）。
+3. カスタムドメインを対象に Cloudflare Access のアプリケーションを作成し、本人のアカウントのみアクセスを許可する（Access はホスト名単位で設定できるため、同じ親ドメインで運用中の他サイトには影響しない。念のため親ドメインにワイルドカードルールがないかだけ確認する）。
 4. 作成した Access アプリケーションの **チームドメイン**（`https://` と末尾 `/` なしのホスト名。チーム名だけでなく `.cloudflareaccess.com` まで含める。例：`myteam.cloudflareaccess.com`）と **AUD タグ** を控えておく。これらは続けて手順 7 で Worker の Secrets として登録する。
 
 公開リポジトリでは、デプロイのログに Worker の URL が出る可能性がある。手順 6（Access 設定）と手順 7（Secrets 登録と公開前チェック）が終わるまで、実際の家計の数値を登録しない。
+
+#### ショートカット専用の Access 例外（#40 のデプロイ・Secret 登録後）
+
+iPhone ショートカットからの支出登録（`POST /api/shortcut/expenses`）だけは、Cloudflare Access を通さずに専用トークン（`SHORTCUT_TOKEN`）で認証する［architecture §4.1］。この設定は、手順 7 で `SHORTCUT_TOKEN` を登録し、ショートカット API を含む Worker をデプロイしたあとで行う。
+
+1. 既存のホスト全体に対する Access アプリケーションと Allow ポリシーは変更しない。
+2. Zero Trust の「Access controls → Applications」で、別の Self-hosted アプリケーションを追加する。公開ホスト名は poitto と同じにし、Path に `/api/shortcut/expenses` を指定する。
+3. このアプリケーションにだけ、`Bypass` アクションで `Include: Everyone` のポリシーを設定する（[特定パスの Bypass](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/common-policies/#bypass-a-public-endpoint)）。Path にはホスト全体・`/api/*`・`/api/shortcut/*` を使わず、実装済みの `/api/shortcut/expenses` だけに絞る。
+
+Cloudflare Access の評価はパス単位で行われ、より具体的なルールが優先される。また、親パスの設定を子パスが継承する場合がある（[Application paths](https://developers.cloudflare.com/cloudflare-one/access-controls/policies/app-paths/)）。一方、Worker 側では **`POST /api/shortcut/expenses` のメソッドとパスが完全一致する場合だけ** `SHORTCUT_TOKEN` で認証し、同じパスの GET を含め他の API リクエストには Access の JWT を求める。将来 `/api/shortcut/expenses` の配下に別の API を追加するときは、先に Access のバイパス範囲を見直す。
 
 ### 手順 7：Workers の Secrets を登録し、公開前チェックを行う
 
@@ -129,9 +140,12 @@ Cloudflare Access の JWT 検証に使う設定値や、ショートカット用
 | :--- | :--- | :--- |
 | `ACCESS_TEAM_DOMAIN` | 手順 6 で控えた Access のチームドメイン（**`https://`・末尾 `/` なし、`.cloudflareaccess.com` まで含める**。例：`myteam.cloudflareaccess.com`） | 段階 3（必須） |
 | `ACCESS_AUD` | 手順 6 で控えた Access アプリケーションの AUD タグ | 段階 3（必須） |
-| ショートカット用 API トークン・VAPID 鍵など | 該当機能の実装時に名前と値を決定 | 段階 4 以降 |
+| `SHORTCUT_TOKEN` | ショートカット登録専用のトークン。信頼できる端末で生成した十分な長さの乱数（例：`openssl rand -hex 32` で作る 32 バイト・64 桁の 16 進文字列。Bearer として送れる RFC 6750 の `b64token` 形式の文字を使う） | 段階 4（#40。この連携を使う場合。未設定・空文字・空白のみの場合はショートカット登録が `401` になる） |
+| VAPID 鍵など | 該当機能の実装時に名前と値を決定 | 通知機能の追加時 |
 
-`ACCESS_TEAM_DOMAIN` または `ACCESS_AUD` が未設定（または `ACCESS_AUD` の値違い）だと、Cloudflare Access のログインを通過しても Worker 側の JWT 検証（`src/worker.ts`・`src/api/access-auth.ts`）がすべての API リクエストを `401` で拒否する。一方、`ACCESS_TEAM_DOMAIN` にチーム名だけを入れた（`.cloudflareaccess.com` 抜け）り、先頭に `https://` を含めたりすると、公開鍵の取得（`https://<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/certs`）が失敗して `500`（画面には「サーバーで問題が起きました〜」）になる。末尾に `/` を含めた場合も、公開鍵 URL（`//cdn-cgi/access/certs`）への応答と `iss` 照合の結果により `401` か `500` で失敗する。登録前にブラウザで `https://<チームドメイン>/cdn-cgi/access/certs` を開き、`{"keys":[...` が返ることを確かめておくと切り分けしやすい。
+`ACCESS_TEAM_DOMAIN` または `ACCESS_AUD` が未設定（または `ACCESS_AUD` の値違い）だと、Cloudflare Access のログインを通過しても Worker 側の JWT 検証（`src/worker.ts`・`src/api/access-auth.ts`）が**ショートカット登録以外の API リクエスト**を `401` で拒否する。例外として、`POST /api/shortcut/expenses` は `ACCESS_TEAM_DOMAIN`・`ACCESS_AUD` の有無にかかわらず、`SHORTCUT_TOKEN` だけで独立に認証する。`SHORTCUT_TOKEN` が未設定・空文字・空白のみの場合は `401` を返す。
+
+一方、`ACCESS_TEAM_DOMAIN` にチーム名だけを入れた（`.cloudflareaccess.com` 抜け）り、先頭に `https://` を含めたりすると、公開鍵の取得（`https://<ACCESS_TEAM_DOMAIN>/cdn-cgi/access/certs`）が失敗して `500`（画面には「サーバーで問題が起きました〜」）になる。末尾に `/` を含めた場合も、公開鍵 URL（`//cdn-cgi/access/certs`）への応答と `iss` 照合の結果により `401` か `500` で失敗する。登録前にブラウザで `https://<チームドメイン>/cdn-cgi/access/certs` を開き、`{"keys":[...` が返ることを確かめておくと切り分けしやすい。
 
 - **基本手順（Cloudflare ダッシュボード）**：
   1. Worker の「Settings → Variables and Secrets → Add」を開く（[Cloudflare Workers Secrets](https://developers.cloudflare.com/workers/configuration/secrets/)）。
@@ -147,6 +161,48 @@ npx wrangler secret put <SECRET_NAME>
 
 1. GitHub Actions から Deploy を再実行し、①Custom Domain が `Active` のまま消えていないこと、②`workers.dev` とプレビュー URL が無効であること、③公開 Actions ログに意図しない URL や機密情報が出ていないことを確かめる。
 2. カスタムドメインへアクセスし、①未認証アクセスが Cloudflare Access で遮断されること、②本人のアカウントでログインしたあと、API を呼ぶ画面操作（初回セットアップなど）が `401` や `500` にならず通ることを確かめる。
+
+#### iPhone ショートカットの設定と動作確認
+
+管理者が `SHORTCUT_TOKEN` の登録と Access 例外の設定を終えたら、iPhone の「ショートカット」アプリから支出を登録できるように設定し、動作を確かめる。Secret の登録と実機での確認は管理者が行う。
+
+**ショートカットの設定**
+
+1. 「URL の内容を取得」アクションを追加し、次のとおり設定する。
+   - **URL**：`https://poitto.example.com/api/shortcut/expenses`（実際のカスタムドメインへ置き換える）
+   - **方法**：`POST`
+   - **ヘッダー**：`Authorization` に `Bearer <SHORTCUT_TOKEN の値>` を指定する。実値を書いたショートカットは共有・公開しない［architecture §4.2］。
+   - **要求本文**：`JSON`
+2. JSON の本文を設定する。必須は `amount` のみである。発生日（`occurredOn`）は受け付けず、登録時の JST の日付が自動で入る［要件 §5.2］。以下はダミーの本文例である。
+
+   ```json
+   {
+     "amount": 120,
+     "category": "交通費",
+     "paymentKind": "external",
+     "memo": "サンプル",
+     "clientRequestId": "demo-01"
+   }
+   ```
+
+   - `amount`：円単位の正の整数を数値で指定する。
+   - `category`：カテゴリ名で指定する（前後の空白を除いて完全一致）。省略または空文字にすると、設定済みの既定カテゴリを使う。
+   - `paymentKind`：`debit` または `external`。キーを省略すると、カテゴリの既定の支払方法を使う（空文字は `400` になるため指定しない）。
+   - `memo`：任意のメモ。省略または空文字にすると未設定になる。
+   - `clientRequestId`：二重送信を防ぐための任意の ID。自動化で同じ操作を再送する可能性があるときは、その操作に固有の ID を最初に 1 回だけ決め、再送時も同じ値を送る。別の支出には別の ID を使う。省略または空文字にすると、毎回別の支出として登録される。
+3. 応答は、新規登録なら HTTP `201`（`duplicated: false`）、同じ `clientRequestId` の再送なら HTTP `200`（`duplicated: true`）になる。再送時は最初に記録した支出と、そのカテゴリの現在の名前が返る。
+
+**書き込まずに切り分ける確認**
+
+支出を DB に書き込まずに、Access の前段と Worker の認証を切り分けるには、Access にログインしていない状態で次の 3 点を確かめる。
+
+1. `POST /api/shortcut/expenses` へ、トークンなし、または誤ったトークンで送る。Worker から JSON の `401 Unauthorized` が返れば、このパスは Access を通過して Worker に届いている。Access のログイン画面へ遷移するなら、専用アプリケーションのパス設定を見直す。
+2. `POST /api/shortcut/expenses` へ、正しいトークンと不正な本文（例：`{"amount": 0}`）で送る。Worker から JSON の `400 InvalidRequest` が返れば、`SHORTCUT_TOKEN` の認証が通っている。
+3. 別の API（例：`GET /api/dashboard`）へショートカット用トークンだけでアクセスし、Cloudflare Access のログイン要求または拒否になることを確かめる。仮に別 API が Access を通過して Worker に届いた場合、Worker も JSON の `401 Unauthorized` で拒む。そのため、Worker の `401` だけでは Access の前段保護が効いていると判断しない。
+
+**実機確認**
+
+初回セットアップを済ませたあと、iPhone からテスト用の支出を 1 件送る。ダッシュボードに反映されることと、同じ `clientRequestId` で再送しても件数と金額が増えないことを確かめる。
 
 ## 3. マイグレーションを書くときの約束
 
@@ -250,6 +306,7 @@ npx wrangler d1 time-travel restore poitto --timestamp=<Summary に出ている�
 | Access の JWT 検証用設定値の渡し方 | 確認済み（2026-12-08、PR #32・#34）：Worker の Secrets（`ACCESS_TEAM_DOMAIN`・`ACCESS_AUD`）を Cloudflare ダッシュボードから登録する（本書 手順 7）。再デプロイ後も Secrets が保持され、未認証・未許可メールが Access で遮断されること、およびログイン後に初回セットアップ・カテゴリ登録・支出 1 件記録の API が通ることを実機で確かめた | ― |
 | API トークンの最小権限 | テンプレート＋D1 Edit で案内している。どこまで削れるかは未確認 | 段階 5 完了後（トークン見直し時） |
 | `wrangler deploy` のログに出る情報 | 確認済み（2026-12-08）：`workers_dev = false`・`preview_urls = false`・`routes` なしの構成では、初回・再デプロイとも `No targets deployed for poitto` が出力され、カスタムドメイン名・`workers.dev`・Worker Secrets の名前と値は公開 Actions ログに出なかった。`D1_DATABASE_ID`・`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID` も `***` で伏せ字になることを確かめた | ― |
+| iPhone ショートカットの本番接続・Access バイパス | 未確認（PR #47 で実装済み）：`SHORTCUT_TOKEN` の本番登録、`/api/shortcut/expenses` のみの Access バイパス設定、他 API が引き続き Access で保護されること、および iPhone 実機からの登録・同一 ID 再送の確認は本番で未実施 | PR #47・#48 マージ後の本番設定時 |
 
 ## 7. 提案：PR ごとのプレビュー（未採用）
 

@@ -5,6 +5,7 @@
 改訂：2026-12-07（PR #28 の API 契約の細部、失敗応答の形、および上限超過の状態コードの分け方を反映）
 改訂：2026-12-08（PR #42 の定期支出マスタ・設定 API における同時更新・反映時期・既定カテゴリの保護・失敗応答、および段階 3 のカテゴリ更新 API の失敗応答を反映）
 改訂：2026-12-09（PR #45 の精算下書き・ステップ 1〜4 API における作成・再開・マスタ反映・再開位置・ステップ保存の整合性保護・失敗応答、およびドメイン計算の追加分を反映）
+改訂：2026-12-09（PR #47 のショートカット支出登録に合わせて、resolveShortcutExpense の契約、重複送信・認証分岐の動作、既定カテゴリの反映状態、および CategoryNotFound の HTTP 対応を反映）
 
 本書は、[コード構成・コーディング規約](coding-guide.md) の層ごとに、型・計算関数・ユースケース・API の形を決める。業務要件と計算式の正本は [要件定義書](requirements.md)、テーブル定義の正本は [DBスキーマ](schema.md) である。計算式は転記せず、節番号で参照する。
 
@@ -108,21 +109,39 @@ function checkOccurredOn(date: PlainDate, cycleStart: PlainDate, today: PlainDat
 type OccurredOnError = { readonly type: "OccurredOnOutOfRange"; readonly earliest: PlainDate; readonly latest: PlainDate };
 ```
 
-ショートカット経由の登録でカテゴリや支払方法が省略された場合の補完はドメイン関数で行い、発生日は常に登録日とする。カテゴリは ID ではなくカテゴリ名で指定する［要件 §5.2］。ショートカットの設定内容が読みやすく、事前に ID を調べる手間を省けるためである。検索時は前後の空白を取り除いたうえで完全一致するカテゴリのみを対象とする（`categories.name` は UNIQUE［schema §3.2］）。
+ショートカット経由の登録では、省略されたカテゴリや支払方法の補完と合計上限の検証をドメイン関数 `resolveShortcutExpense` で行う。発生日は常に登録日（JST の今日）とする［要件 §5.2］。カテゴリは ID ではなくカテゴリ名で指定する。ショートカットの設定が読みやすく、事前に ID を調べる手間を省けるためである。検索時は前後の空白を取り除いたうえで、完全一致するカテゴリだけを対象とする（`categories.name` は UNIQUE［schema §3.2］）。
+
+支払方法の既定値の補完、アーカイブ済みカテゴリの拒否、および 1 サイクル・暦週の合計上限（1兆円）の検証は、Web からの支出登録と同じ `newExpense` を共有する。成功時は登録する支出と解決後のカテゴリ名を返す。
 
 ```ts
 // 要件 §5.2、schema §8 Q3
+type ShortcutExpenseInput = {
+  readonly amount: PositiveBoundedYen;
+  readonly category: NonEmptyText | null;
+  readonly paymentKind: PaymentKind | null;
+  readonly memo: NonEmptyText | null;
+};
+
+type ShortcutSettings = {
+  readonly shortcutDefaultCategoryId: CategoryId | null;
+};
+
 function resolveShortcutExpense(
   input: ShortcutExpenseInput,
   settings: ShortcutSettings,
   categories: readonly Category[],
-): Result<NewExpense, ShortcutError>;
+  cycle: OpenCycle,
+  today: PlainDate,
+  totals: ExpenseTotals,
+): Result<{ readonly expense: NewExpense; readonly categoryName: NonEmptyText }, ShortcutError>;
 
 type ShortcutError =
   | { readonly type: "DefaultCategoryNotSet" }      // 既定カテゴリが未設定で、カテゴリも省略された
   | { readonly type: "CategoryNotFound" }           // 指定された名前のカテゴリが存在しない
-  | { readonly type: "CategoryArchived" };
+  | RecordExpenseError;                             // CategoryArchived / AboveTotalLimit（cycle_expenses・week_expenses）
 ```
+
+`CategoryNotFound` はドメイン内の失敗名であり、HTTP 応答では `404 NotFound`（`resource: "category"`）へ変換する（§8）。`DefaultCategoryNotSet`・`CategoryArchived`・`AboveTotalLimit` はいずれも `422` になる。
 
 ### 3.3 定期支出と、精算の定期支出の行
 
@@ -512,7 +531,7 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 | :--- | :--- | :--- |
 | `setUp` | `MasterRepository`・`Clock` | 要件 §5.9 |
 | `recordExpense`・`editExpense`・`deleteExpense` | `ExpenseRepository` | 要件 §5.2 |
-| `recordShortcutExpense` | `ExpenseRepository`・`SettingsRepository` | 要件 §5.2 |
+| `recordShortcutExpense` | `ExpenseRepository`・`SetupRepository`（`requireSetup` から設定を取得）・`CategoryRepository` | 要件 §5.2 |
 | `recordTopUp`・`editTopUp`・`deleteTopUp` | `DebitTopUpRepository` | 要件 §5.2 |
 | `getDashboard` | `DashboardRepository`・`Clock` | 要件 §5.1 |
 | `startSettlement`・`updateSettlementStep` | `SettlementRepository` | 要件 §5.3 |
@@ -558,7 +577,9 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
   - `PUT /api/settings` はすべての項目を送る（部分更新はしない）。
   - 同時更新の扱い、設定変更が反映されるタイミング、およびショートカット既定カテゴリとアーカイブの競合対策は、次の **§7.2** にまとめる。
 - **部分更新の `PATCH`（`PATCH /api/expenses/:id`・`PATCH /api/top-ups/:id`）**：送った項目だけを変更し、項目が 1 つもない空の本文（`{}`）は拒む。`memo` に `null` または空文字を送るとメモを消去する。支出の `PATCH` でカテゴリだけを変更しても、`paymentKind` を送らなければ支払方法は変えない。
-- **ショートカット（`POST /api/shortcut/expenses`）**：必須は `amount` のみ。発生日（`occurredOn`）のキーは受け付けない（常に登録日［要件 §5.2］）。iOS ショートカットは変数が空でもキーを空文字で送るため、前後の空白を除いて空になる文字列を「省略（`null`）」として扱う（`category: ""` は既定カテゴリ、`memo`・`clientRequestId` の空文字は `null`）。応答は `{ expense, categoryName, duplicated }` とし、通知に出すカテゴリ名と、同一 `clientRequestId` による二重送信かどうか（`duplicated`）を返す。
+- **ショートカット（`POST /api/shortcut/expenses`）**：必須は `amount` のみ。発生日（`occurredOn`）のキーは受け付けない（常に登録日［要件 §5.2］）。iOS ショートカットは変数が空でもキーを空文字で送る場合があるため、`category`・`memo`・`clientRequestId` の 3 項目は前後の空白を除いて空になる文字列を「省略（`null`）」として扱う（`category: ""` は既定カテゴリ、`memo`・`clientRequestId` の空文字は `null`）。一方、`paymentKind` はキー自体を省略したときだけカテゴリの既定の支払方法を使い、空文字（`""`）など列挙値以外の文字列は `400`（`InvalidRequest`）で拒む。応答は `{ expense, categoryName, duplicated }` で、新規登録は `201`（`duplicated: false`）、同じ `clientRequestId` の再送は `200`（`duplicated: true`）を返す。
+  - **同一 `clientRequestId` の再送と並行送信**：初回セットアップの確認後（未完了は `409 NotSetUp`）、同じ `clientRequestId` の支出がすでにあれば、現在のカテゴリ状態や合計上限を再検証しない。サイクルをまたいでいても、最初に記録した支出とそのカテゴリの現在の名前を `200`（`duplicated: true`）で返す。並行して同じ ID が届いた場合も、検証失敗時の再確認と DB の `UNIQUE` 制約（競合時は挿入せず既存行を読み直す）により、支出とデビット変更回数を二重に増やさず同じ応答を返す。
+  - **認証の分岐と検証**：Worker は `POST /api/shortcut/expenses` のメソッドとパスが完全一致する場合だけ、`Authorization: Bearer <TOKEN>`（RFC 6750 の `b64token` 形式）を Worker Secret `SHORTCUT_TOKEN` と照合する。同じパスの GET を含め、他の API リクエストには Access の JWT を求める。比較時は双方を SHA-256 で固定長のダイジェストに変換し、`crypto.subtle.timingSafeEqual` で定時間比較する。`SHORTCUT_TOKEN` が未設定・空文字・空白のみの場合は `401 Unauthorized` を返す。
 - **精算の下書きと `preview`（`GET`・`POST /api/settlement/draft`、`PUT /api/settlement/draft/steps/:step`、`POST /api/settlements/latest/undo`）**：下書きの応答（`SettlementDraftResponse`）にステップ 5 の見込み表示用の `preview`（`{ kind: "ready", result }` または `{ kind: "not_ready", errors }`）を持たせる。`preview` の計算では確認ダイアログ（低い変動費・同一給料期間）は同意済みとみなす。実際の同意は確定（`POST /api/settlement/draft/complete`）の要求 `{ acknowledged: { lowVariable, samePayPeriod } }` で改めて求める。`POST /api/settlement/draft` と `POST /api/settlements/latest/undo` の要求本文は空のオブジェクト `{}` とする。下書きの作成・再開、マスタ変更の反映、再開位置、およびステップ保存の整合性保護は、**§7.3** にまとめる。
 - **精算ステップ 1〜4 の入力（`PUT /api/settlement/draft/steps/:step`）**：パスパラメータ `:step` は入力のある `"1"`〜`"4"` のみ受け付ける。
   - ステップ 1：全項目（`salary`・`extraIncome`・`extraIncomeMemo`）を送る。
@@ -586,13 +607,13 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 
 `PUT /api/settings` は全項目を `settings` へ保存する（部分更新はしない）。単一行の全置換であり版番号は持たないため、2 つの更新が同時に届いた場合は、後から確定した 1 回分が有効になる。
 
-なお、設定を保存できることと、その値を参照する後続機能が動くことは分けて扱う。PR #42・PR #45 時点で保存後に動作へ効くのは、ダッシュボード（`GET /api/dashboard`）の再取得への反映、カテゴリ更新（`PUT /api/categories`）での既定カテゴリ保護、および精算下書き・ステップ API（`GET`・`POST /api/settlement/draft`、`PUT /api/settlement/draft/steps/:step`）での参照・見込み計算である。ショートカット、精算の確定・次サイクルへの反映、および通知は、対応する後続機能の実装後に効く。
+なお、設定を保存できることと、その値を参照する後続機能が動くことは分けて扱う。PR #42・PR #45・PR #47 時点で保存後に動作へ効くのは、ダッシュボード（`GET /api/dashboard`）の再取得への反映、カテゴリ更新（`PUT /api/categories`）での既定カテゴリ保護、ショートカット支出登録（`POST /api/shortcut/expenses`）での既定カテゴリ参照、および精算下書き・ステップ API（`GET`・`POST /api/settlement/draft`、`PUT /api/settlement/draft/steps/:step`）での参照・見込み計算である。精算の確定・次サイクルへの反映、および通知は、対応する後続機能の実装後に効く。
 
 | 設定項目 | 反映されるタイミング（仕様） | 振る舞いと理由 | 参照する機能の状態 |
 | :--- | :--- | :--- | :--- |
 | `payday`（給料日）<br/>`reminderOffsetDays`（精算目安日までの日数） | **即時**（ダッシュボード再取得に反映） | 今のサイクルの開始日（`cycles.started_at`）は変えず、最新の値から精算目安日と 1 日あたりペースを計算し直す［schema §3.1.1］ | ダッシュボードと精算下書きの同一給料期間判定は実装済み（確定時の明示確認は **#41 実装後**） |
 | `dailyCapAmount`（1 日キャップ上限額）<br/>`externalPaymentLabel`（外部払いの表示名） | **即時**（ダッシュボード再取得に反映） | 精算計算には影響しないため、設定をそのまま表示に反映する［要件 §5.4］ | 実装済み（ダッシュボード） |
-| `shortcutDefaultCategoryId`（ショートカット既定カテゴリ） | **即時**（次のショートカット登録から） | カテゴリ省略時の補完で最新の設定を参照する。アーカイブ禁止の保護（§7.2.3）は保存直後から効く | 既定カテゴリの保護は実装済み／ショートカット登録は **#40 実装後** |
+| `shortcutDefaultCategoryId`（ショートカット既定カテゴリ） | **即時**（次のショートカット登録から） | カテゴリ省略時の補完で最新の設定を参照する。アーカイブ禁止の保護（§7.2.3）は保存直後から効く | 実装済み（既定カテゴリの保護・ショートカット登録） |
 | `pushEnabled`（プッシュ通知の有効／無効） | **即時**（次の通知判定から） | 通知の要否を判定するときに最新の設定を参照する［schema §6.1］ | **通知機能の実装後**（段階 4 の対象外） |
 | `defaultSalary`（給料の目安） | **精算ステップ 1 の初期値** | 精算ウィザードのステップ 1 の初期値として参照する。確定済みの精算履歴は変わらない［schema §1.1・§3.1］ | 実装済み（精算下書きの `step1.defaultSalary`） |
 | `sweepRule`（配分ルール） | **精算確定時点の設定** | 下書き作成後に変更した場合も、精算を確定する時点の設定で配分と振替を計算する。確定済みの精算履歴は当時の結果を保つため変わらない［schema §1.1・§5.1］ | 下書きの `preview`・表示は実装済み／確定への適用は **#41 実装後** |
@@ -683,7 +704,7 @@ PR #45（#39）で扱うのは精算下書きの作成・取得・再開（`GET`
 | :--- | :---: | :--- | :--- |
 | `InvalidRequest`（`issues` 付き） | 400 | 入力の形や項目の範囲が契約に合わない（Zod 検証失敗、JSON として読めない本文、1 項目だけで決まる金額上限［1億円・外部払い実績 1兆円］や文字数・件数の上限超過、マスタ更新での既存 ID の重複、精算ステップ 2 での定期支出 ID の重複・使用中項目の不足・`pre_start` 行数の誤り） | 入力欄にエラーを出す |
 | `Unauthorized` | 401 | Access の JWT、またはショートカットのトークンが無い・誤り | 再読み込み・再認証を促す |
-| `NotFound`（`resource` 付き） | 404 | 対象が存在しない（`expense`・`top_up`・`category`・`recurring_cost`・`settlement_draft`・`settlement`・`transfer`・`push_subscription`。定期支出マスタの不明な ID、設定の既定カテゴリに存在しない ID、精算下書き未作成時の取得・更新、ステップ 2 での不明・未手入力アーカイブ済み定期支出 ID を指定した場合を含む） | 対象が見つからない旨を示し、最新の一覧を読み直す |
+| `NotFound`（`resource` 付き） | 404 | 対象が存在しない（`expense`・`top_up`・`category`・`recurring_cost`・`settlement_draft`・`settlement`・`transfer`・`push_subscription`。ショートカットで存在しないカテゴリ名を指定した場合の `CategoryNotFound`、定期支出マスタの不明な ID、設定の既定カテゴリに存在しない ID、精算下書き未作成時の取得・更新、ステップ 2 での不明・未手入力アーカイブ済み定期支出 ID を指定した場合を含む） | 対象が見つからない旨を示し、最新の一覧を読み直す |
 | `OccurredOnOutOfRange`（`earliest`・`latest` 付き） | 422 | 発生日が現サイクルの開始日〜当日の外 | 指定可能な日付範囲を表示する |
 | `NotSetUp` | 409 | 初回セットアップが未完了 | 初回セットアップ画面へ遷移させる |
 | `AlreadySetUp` | 409 | 初回セットアップがすでに完了している | 通常画面へ戻す（再読み込み） |
@@ -701,6 +722,8 @@ PR #45（#39）で扱うのは精算下書きの作成・取得・再開（`GET`
 | `NotLatest`・`NextCycleNotEmpty` | 409 | 直近の精算でない、または次のサイクルに支出・途中補充がある | 取り消せない理由を表示する |
 | `CompleteConflict`・`UndoConflict` | 409 | 精算の確定・取り消しバッチの途中で別の書き込みが割り込んだ | 最新の状態を読み直して、もう一度試すよう促す |
 | `InternalError` | 500 | 想定外の例外 | 少し待ってやり直すよう促す |
+
+ショートカットで指定されたカテゴリ名が存在しない場合、ドメインの `CategoryNotFound` は表の `404 NotFound`（`resource: "category"`）に対応させ、既定カテゴリなど別のカテゴリへは置き換えない。
 
 `SettlementNotReady` の状態コードは、`errors` に下の表で 409 の種類が 1 つでも含まれれば 409、含まれなければ（422 の種類だけなら）422 とする。たとえば `SalaryMissing`（422）と `DebitBalanceStale`（409）が同時にあれば 409 を返す。今の状態と食い違っていると、足りない入力を埋めても確定できないため、状態の食い違いを優先して知らせる。どちらの場合も、本文の `errors` には理由をすべて入れる（§9）。
 
