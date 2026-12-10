@@ -13,6 +13,7 @@ import type {
   RecurringCostsChanged,
   SettingsUpdateError,
 } from "../usecase/ports";
+import type { DraftError } from "../usecase/settlement/settlement-draft";
 import type { NotSetUp } from "../usecase/setup/require-setup";
 
 /** api が扱う、ユースケースの想定内の失敗 */
@@ -27,7 +28,8 @@ export type UsecaseError =
   | CalendarOutOfRange
   | RecurringCostUpdateError
   | RecurringCostsChanged
-  | SettingsUpdateError;
+  | SettingsUpdateError
+  | DraftError;
 
 export type Failure = { readonly status: ContentfulStatusCode; readonly body: ErrorResponse };
 
@@ -104,6 +106,12 @@ export const toFailure = (error: UsecaseError): Failure => {
       return failure(409, { type: "ActiveRecurringCostMissing", recurringCostId: error.id });
     case "RecurringCostsChanged":
       return failure(409, { type: "RecurringCostsChanged" });
+    case "DraftNotFound":
+      return failure(404, { type: "NotFound", resource: "settlement_draft" });
+    case "DraftLineInvalid":
+      return invalidRequest({ issues: [{ path: ["lines"], message: error.message }] });
+    case "ExternalTotalChanged":
+      return failure(409, { type: error.type, latest: error.latest });
     case "CalendarOutOfRange":
       return internalError;
   }

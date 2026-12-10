@@ -1,6 +1,8 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { Instant } from "../calendar/instant";
+import { DayOfMonth } from "../calendar/payday";
+import { PlainDate } from "../calendar/plain-date";
 import type { OpenCycle } from "../cycle/cycle";
 import { type CycleId, Id, type RecurringCostId } from "../ids";
 import { type BoundedYen, Yen } from "../money/yen";
@@ -32,6 +34,7 @@ const current: CurrentCycleTotals = {
 };
 const electricity = (amount: number): CostLine => ({
   state: "confirmed",
+  edited: true,
   source: { id: electricityId, kind: "variable", costGroup: "living" },
   name: text("電気代"),
   amount: yen(amount),
@@ -42,7 +45,7 @@ const complete: SettlementDraft = {
   salary: yen(250_000),
   extraIncome: yen(2_000),
   costLines: [
-    { state: "confirmed", source: "adhoc", name: text("家賃"), amount: yen(100_000) },
+    { state: "confirmed", edited: true, source: "adhoc", name: text("家賃"), amount: yen(100_000) },
     electricity(5_000),
   ],
   debitBalance: { balance: yen(18_000), atChangeCount: 4 },
@@ -57,6 +60,8 @@ const validate = (
     readonly acknowledged?: boolean;
     readonly cycle?: OpenCycle;
     readonly current?: CurrentCycleTotals;
+    readonly today?: PlainDate;
+    readonly samePayPeriodAcknowledged?: boolean;
   } = {},
 ) =>
   ReadySettlement.validateForCompletion(
@@ -65,7 +70,14 @@ const validate = (
     options.current ?? current,
     { variableBudget: yen(40_000), rule },
     options.previous ?? noPrevious,
-    { lowVariable: options.acknowledged ?? false },
+    {
+      today: options.today ?? PlainDate.of(2026, 12, 31).unwrap(),
+      payday: DayOfMonth.of(25).unwrap(),
+    },
+    {
+      lowVariable: options.acknowledged ?? false,
+      samePayPeriod: options.samePayPeriodAcknowledged ?? false,
+    },
   );
 
 const errorsOf = (draft: SettlementDraft, options: Parameters<typeof validate>[1] = {}) => {
@@ -247,5 +259,39 @@ describe("ReadySettlement は検証でしか作れない（domain-design §3.5�
     // @ts-expect-error #validated を持たないので、構造が同じでも代入できない
     const ready: ReadySettlement = lookalike;
     expect(ready.isValidated).toBe(true);
+  });
+});
+
+describe("同一給料期間の確認", () => {
+  it("サイクル開始日の後、当日を含む給料日がなければ明示同意を要求", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 1, max: 31 }), fc.boolean(), (day, acknowledged) => {
+        const result = errorsOf(complete, {
+          today: PlainDate.of(1970, 1, day).unwrap(),
+          samePayPeriodAcknowledged: acknowledged,
+        });
+        expect(result).toEqual(
+          day < 25 && !acknowledged ? [{ type: "SamePayPeriodNotAcknowledged" }] : [],
+        );
+      }),
+    );
+    expect(
+      errorsOf(complete, {
+        today: PlainDate.of(1970, 1, 24).unwrap(),
+        samePayPeriodAcknowledged: false,
+      }),
+    ).toEqual([{ type: "SamePayPeriodNotAcknowledged" }]);
+    expect(
+      errorsOf(complete, {
+        today: PlainDate.of(1970, 1, 25).unwrap(),
+        samePayPeriodAcknowledged: false,
+      }),
+    ).toEqual([]);
+    expect(
+      errorsOf(complete, {
+        today: PlainDate.of(1970, 1, 24).unwrap(),
+        samePayPeriodAcknowledged: true,
+      }),
+    ).toEqual([]);
   });
 });

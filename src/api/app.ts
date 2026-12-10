@@ -8,6 +8,7 @@ import type {
   ExpenseRepository,
   RecurringCostRepository,
   SettingsRepository,
+  SettlementRepository,
   SetupRepository,
 } from "../usecase/ports";
 import { type AccessAuthConfig, accessAuth } from "./access-auth";
@@ -17,6 +18,7 @@ import { dashboardRoutes } from "./routes/dashboard";
 import { expenseRoutes } from "./routes/expenses";
 import { recurringCostRoutes } from "./routes/recurring-costs";
 import { settingsRoutes } from "./routes/settings";
+import { settlementDraftRoutes } from "./routes/settlement-draft";
 import { setupRoutes } from "./routes/setup";
 
 export type ApiDeps = {
@@ -25,6 +27,7 @@ export type ApiDeps = {
   readonly expenses: ExpenseRepository;
   readonly recurringCosts: RecurringCostRepository;
   readonly settings: SettingsRepository;
+  readonly settlements: SettlementRepository;
   readonly dashboard: DashboardRepository;
   readonly clock: Clock;
   /** null は Secrets の設定漏れ。すべてのリクエストを 401 で拒む */
@@ -43,6 +46,7 @@ export const createApp = (deps: ApiDeps) =>
     .route("/", dashboardRoutes(deps))
     .route("/", recurringCostRoutes(deps))
     .route("/", settingsRoutes(deps))
+    .route("/", settlementDraftRoutes(deps))
     .onError((error, c) => {
       // 本文が JSON として読めないと、Hono の検証が Zod に渡す前に 400 の例外を投げる。契約どおり InvalidRequest にする
       if (error instanceof HTTPException && error.status === 400) {
