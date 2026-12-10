@@ -14,7 +14,7 @@ const costSource = (source: CostLine["source"]): CostLineSource =>
         costGroup: source.costGroup,
       };
 
-const costLine = (line: CostLine): LineResponse => {
+export const costLine = (line: CostLine): LineResponse => {
   if (line.state === "confirmed") {
     return {
       state: "confirmed",

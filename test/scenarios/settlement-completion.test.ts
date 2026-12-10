@@ -1,0 +1,212 @@
+import { env } from "cloudflare:workers";
+import { beforeAll, expect, it } from "vitest";
+import { createApp } from "../../src/api/app";
+import { ErrorResponse } from "../../src/contract/error";
+import { RecordExpenseResponse } from "../../src/contract/expense";
+import { CompleteSettlementResponse } from "../../src/contract/settlement";
+import { SettlementDraftResponse } from "../../src/contract/settlement-draft";
+import { ShortcutExpenseResponse } from "../../src/contract/shortcut";
+import { completeSettlement } from "../../src/usecase/settlement/settlement-completion";
+import { buildDeps, jst, useFreshDatabase } from "../integration/deps";
+import { AUDIENCE, accessToken, createKey, TEAM_DOMAIN, type TestKey } from "./access-token";
+import { type Call, caller } from "./app";
+
+useFreshDatabase();
+let key: TestKey;
+let token: string;
+beforeAll(async () => {
+  key = await createKey("completion");
+  token = await accessToken(key);
+});
+const root = "/api/settlement/draft";
+const setup = async () => {
+  const deps = buildDeps(jst("2026-12-10T08:00"));
+  const app = createApp({
+    ...deps,
+    access: { teamDomain: TEAM_DOMAIN, audience: AUDIENCE, keys: async () => [key.publicJwk] },
+    shortcutToken: "scenario-token",
+  });
+  const call = caller(app, token);
+  expect(
+    (
+      await call("POST", "/api/setup", {
+        payday: 25,
+        defaultSalary: 100000,
+        variableBudget: 30000,
+        debitOpeningBalance: 20000,
+      })
+    ).status,
+  ).toBe(201);
+  expect(
+    (
+      await call("PUT", "/api/categories", {
+        categories: [
+          {
+            id: null,
+            name: "食品",
+            defaultPaymentKind: "debit",
+            archived: false,
+            countsTowardDailyCap: false,
+            cycleLimit: null,
+          },
+        ],
+      })
+    ).status,
+  ).toBe(200);
+  SettlementDraftResponse.parse((await call("POST", root, {})).body);
+  return { app, call, deps };
+};
+const step = async (call: Call, n: number, body: unknown) =>
+  SettlementDraftResponse.parse((await call("PUT", `${root}/steps/${n}`, body)).body);
+const prepare = async (call: Call, salary = 100000) => {
+  await step(call, 1, { salary, extraIncome: 0, extraIncomeMemo: null });
+  await step(call, 2, { lines: [{ kind: "pre_start", amount: 0 }] });
+  await step(call, 3, { debitActualBalance: 18000 });
+  await step(call, 4, { recordedTotal: 0, externalActual: 0 });
+};
+const complete = (call: Call) =>
+  call("POST", `${root}/complete`, { acknowledged: { lowVariable: true, samePayPeriod: true } });
+const undo = (call: Call) => call("POST", "/api/settlements/latest/undo", {});
+const error = (response: Awaited<ReturnType<Call>>, status = 409) => {
+  expect(response.status, JSON.stringify(response.body)).toBe(status);
+  return ErrorResponse.parse(response.body).error;
+};
+const success = (r: Awaited<ReturnType<Call>>) => {
+  expect(r.status, JSON.stringify(r.body)).toBe(200);
+  return CompleteSettlementResponse.parse(r.body);
+};
+const expense = async (call: Call, amount: number) =>
+  RecordExpenseResponse.parse(
+    (await call("POST", "/api/expenses", { amount, categoryId: 1, paymentKind: "external" })).body,
+  );
+it("1：ショートカットのデビット支出後は再入力で確定する", async () => {
+  const { app, call } = await setup();
+  await prepare(call);
+  const res = await app.request("/api/shortcut/expenses", {
+    method: "POST",
+    headers: { "Content-Type": "application/json", Authorization: "Bearer scenario-token" },
+    body: JSON.stringify({ amount: 500, category: "食品" }),
+  });
+  expect(res.status).toBe(201);
+  expect(ShortcutExpenseResponse.parse(await res.json()).expense.paymentKind).toBe("debit");
+  expect(error(await complete(call))).toEqual({
+    type: "SettlementNotReady",
+    errors: [{ type: "DebitBalanceStale" }],
+  });
+  await step(call, 3, { debitActualBalance: 17500 });
+  expect(success(await complete(call)).input.debitActualBalance).toBe(17500);
+});
+it("2：外部払いの最新合計を確認し直す", async () => {
+  const { call } = await setup();
+  await prepare(call);
+  await expense(call, 380);
+  expect(error(await complete(call))).toEqual({
+    type: "SettlementNotReady",
+    errors: [{ type: "ExternalTotalChanged", latest: 380 }],
+  });
+  await step(call, 4, { recordedTotal: 380, externalActual: 400 });
+  expect(success(await complete(call)).input.external).toEqual({ recordedTotal: 380, actual: 400 });
+});
+it("3：再開時の見込みが中断中の支出を含む", async () => {
+  const { call } = await setup();
+  await prepare(call);
+  await expense(call, 840);
+  const draft = SettlementDraftResponse.parse((await call("GET", root)).body);
+  expect(draft.step4.recordedTotal).toBe(840);
+  expect(draft.preview).toEqual({
+    kind: "not_ready",
+    errors: [{ type: "ExternalTotalChanged", latest: 840 }],
+  });
+});
+it("4：取消、再確定の後、支出のあるサイクルは取り消せない", async () => {
+  const { call } = await setup();
+  await prepare(call);
+  const first = success(await complete(call));
+  const restored = SettlementDraftResponse.parse((await undo(call)).body);
+  expect(restored.cycleId).toBe(first.cycleId);
+  expect(restored.step1.salary).toBe(first.input.salary);
+  expect(success(await complete(call)).result).toEqual(first.result);
+  await expense(call, 1);
+  expect(error(await undo(call))).toEqual({ type: "NextCycleNotEmpty" });
+});
+const rows = async () =>
+  Promise.all(
+    ["settlements", "settlement_transfers", "cycles", "settlement_cost_lines"].map(
+      async (table) => (await env.DB.prepare(`SELECT * FROM ${table} ORDER BY id`).all()).results,
+    ),
+  );
+it("確定の途中で変更回数が変わると、照合トリガーが先行する全書き込みを戻す", async () => {
+  const { call } = await setup();
+  await prepare(call);
+  await env.DB.prepare(
+    "CREATE TRIGGER test_change AFTER INSERT ON settlement_transfers BEGIN UPDATE cycles SET debit_change_count=debit_change_count+1 WHERE id=1; END",
+  ).run();
+  const before = await rows();
+  expect(error(await complete(call))).toEqual({ type: "CompleteConflict" });
+  expect(await rows()).toEqual(before);
+});
+it("次サイクルに支出が割り込むと、先に削除した下書きと明細も戻る", async () => {
+  const { call } = await setup();
+  await prepare(call);
+  success(await complete(call));
+  SettlementDraftResponse.parse((await call("POST", root, {})).body);
+  await step(call, 2, { lines: [{ kind: "adhoc", name: "臨時", amount: 1 }] });
+  await env.DB.prepare(
+    "CREATE TRIGGER test_expense BEFORE DELETE ON cycles BEGIN INSERT INTO expenses(cycle_id,occurred_on,amount,category_id,payment_kind,source,created_at,updated_at) VALUES(OLD.id,'2026-12-10',1,1,'external','web','2026-12-10T00:00:00Z','2026-12-10T00:00:00Z'); END",
+  ).run();
+  const before = await rows();
+  expect(error(await undo(call))).toEqual({ type: "UndoConflict" });
+  expect(await rows()).toEqual(before);
+});
+
+it("確定対象と入力の不足を区別し、赤字では不足額を補填する", async () => {
+  const { call } = await setup();
+  expect(error(await undo(call))).toEqual({ type: "NotLatest" });
+  expect(error(await complete(call), 422).type).toBe("SettlementNotReady");
+  await prepare(call, 0);
+  const completed = success(await complete(call));
+  expect(completed.result.allocation).toEqual({ kind: "deficit", shortfall: 12000 });
+  expect(error(await complete(call), 404)).toEqual({
+    type: "NotFound",
+    resource: "settlement_draft",
+  });
+  SettlementDraftResponse.parse((await call("POST", root, {})).body);
+  await step(call, 1, { salary: 30000, extraIncome: 0, extraIncomeMemo: null });
+  await step(call, 3, { debitActualBalance: 30000 });
+  await step(call, 4, { recordedTotal: 0, externalActual: 0 });
+  expect(success(await complete(call)).input.costLines).toEqual([]);
+});
+it("確定の読取後にステップ2が修正されたら、新しい入力を保つ", async () => {
+  const { deps, call } = await setup();
+  await prepare(call);
+  const original = deps.settlements.complete;
+  const result = await completeSettlement(
+    {
+      ...deps,
+      settlements: {
+        ...deps.settlements,
+        complete: async (write) => {
+          await step(call, 2, { lines: [{ kind: "pre_start", amount: 42 }] });
+          return original(write);
+        },
+      },
+    },
+    { lowVariable: true, samePayPeriod: true },
+  );
+  expect(result.isErr() && result.error.type).toBe("CompleteConflict");
+  expect(success(await complete(call)).input.costLines[0]?.amount).toBe(42);
+});
+it("確定・取消の予期しないDB障害は500になる", async () => {
+  const { call } = await setup();
+  await prepare(call);
+  await env.DB.prepare(
+    "CREATE TRIGGER test_failure BEFORE INSERT ON settlement_transfers BEGIN SELECT RAISE(ABORT,'test fault'); END",
+  ).run();
+  expect(error(await complete(call), 500)).toEqual({ type: "InternalError" });
+  await env.DB.prepare("DROP TRIGGER test_failure").run();
+  success(await complete(call));
+  await env.DB.prepare(
+    "CREATE TRIGGER test_failure BEFORE DELETE ON settlement_transfers BEGIN SELECT RAISE(ABORT,'test fault'); END",
+  ).run();
+  expect(error(await undo(call), 500)).toEqual({ type: "InternalError" });
+});

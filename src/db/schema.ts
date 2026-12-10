@@ -347,3 +347,35 @@ export const settlementCostLines = sqliteTable(
       .where(sql`${t.source} = 'pre_start'`),
   ],
 );
+
+export const settlementTransfers = sqliteTable(
+  "settlement_transfers",
+  {
+    id: integer("id").primaryKey(),
+    settlementId: integer("settlement_id")
+      .notNull()
+      .references(() => settlements.id, { onDelete: "restrict" }),
+    kind: text("kind", {
+      enum: ["debit_refill", "debit_return", "extra_repayment", "savings", "savings_withdrawal"],
+    }).notNull(),
+    label: text("label"),
+    amount: integer("amount").notNull(),
+    checkedAt: text("checked_at"),
+    sortOrder: integer("sort_order").notNull(),
+  },
+  (t) => [
+    check(
+      "settlement_transfers_kind_check",
+      sql`${t.kind} IN ('debit_refill','debit_return','extra_repayment','savings','savings_withdrawal')`,
+    ),
+    check(
+      "settlement_transfers_label_check",
+      sql`(${t.kind} = 'extra_repayment' AND ${t.label} IS NOT NULL AND length(trim(${t.label})) > 0) OR (${t.kind} <> 'extra_repayment' AND ${t.label} IS NULL)`,
+    ),
+    check(
+      "settlement_transfers_amount_check",
+      sql`typeof(${t.amount}) = 'integer' AND ${t.amount} >= 1`,
+    ),
+    index("settlement_transfers_settlement").on(t.settlementId),
+  ],
+);

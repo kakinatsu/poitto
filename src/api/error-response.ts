@@ -6,6 +6,7 @@ import type { CategoryUpdateError } from "../domain/category/category";
 import type { OccurredOnError } from "../domain/expense/occurred-on";
 import type { ShortcutError } from "../domain/expense/shortcut-expense";
 import type { RecurringCostUpdateError } from "../domain/recurring-cost/recurring-cost";
+import type { CompletionError } from "../domain/settlement/ready-settlement";
 import type { CalendarOutOfRange } from "../usecase/dashboard/get-dashboard";
 import type { CategoryNotFound } from "../usecase/expense/record-expense";
 import type {
@@ -35,7 +36,9 @@ export type UsecaseError =
   | RecurringCostUpdateError
   | RecurringCostsChanged
   | SettingsUpdateError
-  | DraftError;
+  | DraftError
+  | { readonly type: "NotLatest" | "NextCycleNotEmpty" | "CompleteConflict" | "UndoConflict" }
+  | { readonly type: "SettlementNotReady"; readonly errors: readonly CompletionError[] };
 
 export type Failure = { readonly status: ContentfulStatusCode; readonly body: ErrorResponse };
 
@@ -118,6 +121,28 @@ export const toFailure = (error: UsecaseError): Failure => {
       return failure(409, { type: "ActiveRecurringCostMissing", recurringCostId: error.id });
     case "RecurringCostsChanged":
       return failure(409, { type: "RecurringCostsChanged" });
+    case "NotLatest":
+    case "NextCycleNotEmpty":
+    case "CompleteConflict":
+    case "UndoConflict":
+      return failure(409, { type: error.type });
+    case "SettlementNotReady": {
+      const errors = error.errors.map((reason) =>
+        reason.type === "LowVariableNotAcknowledged"
+          ? { ...reason, warnings: [...reason.warnings] }
+          : reason,
+      );
+      const conflict = errors.some((reason) =>
+        [
+          "CycleMismatch",
+          "SamePayPeriodNotAcknowledged",
+          "LowVariableNotAcknowledged",
+          "DebitBalanceStale",
+          "ExternalTotalChanged",
+        ].includes(reason.type),
+      );
+      return failure(conflict ? 409 : 422, { type: error.type, errors });
+    }
     case "DraftNotFound":
       return failure(404, { type: "NotFound", resource: "settlement_draft" });
     case "DraftLineInvalid":

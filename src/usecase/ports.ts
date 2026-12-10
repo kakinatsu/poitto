@@ -18,7 +18,10 @@ import type {
   RecurringCostWrite,
 } from "../domain/recurring-cost/recurring-cost";
 import type { InitialSetup, Settings } from "../domain/settings/settings";
+import type { SettlementResult } from "../domain/settlement/compute-settlement";
+import type { ReadySettlement } from "../domain/settlement/ready-settlement";
 import type { CurrentCycleTotals, SettlementDraft } from "../domain/settlement/settlement-draft";
+import type { UndoPlan, UndoTarget } from "../domain/settlement/undo";
 
 import type { Adjustments, StatementRows } from "../domain/statement/render-statement";
 
@@ -132,6 +135,7 @@ export interface SettingsRepository {
 
 export type DraftContext = SetupState & {
   readonly draft: StoredDraft | null;
+  readonly recurringCostRevision: number;
   readonly activeCosts: readonly RecurringCost[];
   /** null は完了済みの精算がまだ無い。完了済みの明細が 0 件の場合は空の Map。 */
   readonly previous: PreviousActuals | null;
@@ -158,7 +162,28 @@ export type DraftStepWrite =
   | { readonly step: 3; readonly balance: BoundedYen }
   | { readonly step: 4; readonly recordedTotal: BoundedYen; readonly actual: BoundedYen };
 
+export type CompletionWrite = {
+  draft: StoredDraft;
+  originalLines: readonly CostLine[];
+  debitChangeCount: number;
+  recordedTotal: BoundedYen;
+  ready: ReadySettlement;
+  context: DraftContext;
+  result: SettlementResult;
+  now: Instant;
+};
+
+export type UndoContext = {
+  target: UndoTarget;
+  nextCycleId: CycleId;
+  expenseCount: number;
+  topUpCount: number;
+};
+
 export interface SettlementRepository {
+  complete(write: CompletionWrite): Promise<readonly number[] | null>;
+  latestUndoContext(): Promise<UndoContext | null>;
+  undo(plan: UndoPlan, nextCycleId: CycleId): Promise<boolean>;
   /** 下書き・マスタ・日次の合計を 1 つの読み取り時点として組み立てる。 */
   loadDraftContext(): Promise<DraftContext | null>;
   /** 新規下書きと初期行を原子的に作る。別リクエストが先に作成済みなら何もしない。 */
