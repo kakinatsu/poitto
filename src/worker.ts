@@ -18,6 +18,8 @@ export type Env = {
   readonly ACCESS_TEAM_DOMAIN?: string;
   /** Access アプリケーションの AUD タグ */
   readonly ACCESS_AUD?: string;
+  /** iPhone ショートカット専用。未設定ならショートカットだけを 401 で拒む */
+  readonly SHORTCUT_TOKEN?: string;
 };
 
 /** 公開鍵は Worker のインスタンスの中で覚えておく（runtime/access-keys.ts）。チームドメインごとに 1 つ */
@@ -27,7 +29,9 @@ const accessConfig = (env: Env) => {
   const teamDomain = env.ACCESS_TEAM_DOMAIN?.trim();
   const audience = env.ACCESS_AUD?.trim();
   if (!teamDomain || !audience) {
-    console.error("ACCESS_TEAM_DOMAIN か ACCESS_AUD が未設定のため、すべての API を拒否します");
+    console.error(
+      "ACCESS_TEAM_DOMAIN か ACCESS_AUD が未設定のため、Access JWT が必要な API を拒否します",
+    );
     return null;
   }
   const keys = keyCache.get(teamDomain) ?? accessKeys(teamDomain);
@@ -48,6 +52,7 @@ export default {
       dashboard: dashboardRepository(db),
       clock: systemClock,
       access: accessConfig(env),
+      ...(env.SHORTCUT_TOKEN === undefined ? {} : { shortcutToken: env.SHORTCUT_TOKEN }),
     });
     return app.fetch(request, env, ctx);
   },

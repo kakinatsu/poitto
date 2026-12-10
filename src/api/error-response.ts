@@ -3,8 +3,8 @@ import type { ContentfulStatusCode } from "hono/utils/http-status";
 import type { ApiError, ErrorResponse } from "../contract/error";
 import { PlainDate } from "../domain/calendar/plain-date";
 import type { CategoryUpdateError } from "../domain/category/category";
-import type { RecordExpenseError } from "../domain/expense/expense";
 import type { OccurredOnError } from "../domain/expense/occurred-on";
+import type { ShortcutError } from "../domain/expense/shortcut-expense";
 import type { RecurringCostUpdateError } from "../domain/recurring-cost/recurring-cost";
 import type { CalendarOutOfRange } from "../usecase/dashboard/get-dashboard";
 import type { CategoryNotFound } from "../usecase/expense/record-expense";
@@ -22,7 +22,7 @@ export type UsecaseError =
   | { readonly type: "AlreadySetUp" }
   | OccurredOnError
   | CategoryNotFound
-  | RecordExpenseError
+  | ShortcutError
   | CategoryUpdateError
   | CategoriesChanged
   | CalendarOutOfRange
@@ -77,6 +77,8 @@ export const toFailure = (error: UsecaseError): Failure => {
       });
     case "CategoryNotFound":
       return failure(404, { type: "NotFound", resource: "category" });
+    case "DefaultCategoryNotSet":
+      return failure(422, { type: "DefaultCategoryNotSet" });
     case "CategoryArchived":
       return failure(422, { type: "CategoryArchived" });
     case "AboveTotalLimit":
