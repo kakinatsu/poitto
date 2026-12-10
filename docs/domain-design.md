@@ -4,6 +4,7 @@
 改訂：2026-12-06（初回セットアップ、発生日の許容範囲、同一給料期間内での再精算確認、D1 での照合方式、および PR #24 の実装に合わせた調整を反映）
 改訂：2026-12-07（PR #28 の API 契約の細部、失敗応答の形、および上限超過の状態コードの分け方を反映）
 改訂：2026-12-08（PR #42 の定期支出マスタ・設定 API における同時更新・反映時期・既定カテゴリの保護・失敗応答、および段階 3 のカテゴリ更新 API の失敗応答を反映）
+改訂：2026-12-09（PR #45 の精算下書き・ステップ 1〜4 API における作成・再開・マスタ反映・再開位置・ステップ保存の整合性保護・失敗応答、およびドメイン計算の追加分を反映）
 
 本書は、[コード構成・コーディング規約](coding-guide.md) の層ごとに、型・計算関数・ユースケース・API の形を決める。業務要件と計算式の正本は [要件定義書](requirements.md)、テーブル定義の正本は [DBスキーマ](schema.md) である。計算式は転記せず、節番号で参照する。
 
@@ -148,8 +149,7 @@ type CostLine =
 ```
 
 - `edited` は、利用者が手動で金額を上書き・入力したかどうかを示すフラグであり、下書き再開時にマスタ変更を反映するかの判定に用いる（後述の `refreshCostLines`）。
-- `pre_start` の行は、初回精算の下書きにのみ未確定状態で 1 行生成する。金額が入力されるまでは `CostLineUnconfirmed` により精算を確定できないため、計上漏れを防げる。計算上は臨時固定費と同様に定期支出の合計へ含める。
-- PR #24 の実装には `edited` および `pre_start` がまだ含まれていないため、精算下書きを扱う段階 4 で追加する。
+- `pre_start` の行は、完了済みの精算がまだない初回精算の下書きにのみ、表示名 `"使い始める前の利用分"`・未確定状態で末尾に 1 行生成する（`0` 円を含む明示的な入力を行うと `edited = true` で確定する）。金額が入力されるまでは `CostLineUnconfirmed` により精算を確定できないため、計上漏れを防げる。計算上は臨時固定費と同様に定期支出の合計へ含める。
 
 完了した精算の行は、すべて確定している。履歴では `Extract<CostLine, { state: "confirmed" }>` を `ConfirmedCostLine` と名付けて使う。
 
@@ -167,9 +167,9 @@ function initialCostLine(cost: RecurringCost): CostLine;
 function initialCostLines(costs: readonly RecurringCost[], isFirstSettlement: boolean): readonly CostLine[];
 
 // 要件 §5.3：下書き再開時に、マスタにおける定期支出の変更を反映する
-// - edited が false のマスタ由来行：最新のマスタ値で再生成する（アーカイブ済みの項目は除外）
-// - マスタにあって下書きにない定期支出：initialCostLine で追加する
-// - edited が true の行・adhoc・pre_start：そのまま維持する
+// - 未確定の行と edited が false のマスタ由来行：最新のマスタ値で再生成する（アーカイブ済みの項目は除外）
+// - マスタにあって下書きにない使用中の定期支出：initialCostLine で末尾に追加する
+// - confirmed かつ edited が true の行（アーカイブ済みを含む）・adhoc・pre_start：そのまま維持する
 function refreshCostLines(lines: readonly CostLine[], costs: readonly RecurringCost[]): readonly CostLine[];
 ```
 
@@ -262,7 +262,7 @@ type CompletionError =
   | { readonly type: "SamePayPeriodNotAcknowledged" };                    // サイクル開始日より後、当日までに給料日がなく、未確認
 ```
 
-- 「給料日を迎えていない」ことは、`nextPaydayAfter(サイクルの開始日, payday)` が `today` より後であることで判定する［要件 §5.3］。PR #24 の実装にはこの引数およびエラー種別がまだ含まれていないため、精算完了を実装する段階 4 で追加する。
+- 「給料日を迎えていない」ことは、`samePayPeriod(サイクルの開始日, today, payday)`（`nextPaydayAfter(サイクルの開始日, payday)` が `today` より後、または暦の上限で次の給料日が範囲外であること）で判定する［要件 §5.3］。開始日当日は数えず、次の給料日当日は「迎えた」とみなす。下書き API では応答の `samePayPeriod` で知らせ、`preview` の計算では同意済みとみなす。確定時の明示同意（`POST /api/settlement/draft/complete`）は #41 で接続する。
 - 失敗は最初の 1 つで止めず、すべてを配列で返す。画面が「足りない入力」をまとめて示せるようにするためである。
 - 失敗の種類ごとに、ウィザードのどのステップへ戻すかが決まる（§8）。
 
@@ -421,6 +421,7 @@ type Pace =
 | `PlainDate.addDays(d, n): Result<PlainDate, PlainDateError>`・`daysBetween(a, b)` | ― | `daysBetween(d, addDays(d, n)) = n`。整数でない `n` と、範囲の外に出る結果は失敗する |
 | `PlainDate.dayOfWeek(d)`・`weekStart(d)` | 要件 §5.1（今週は月〜日） | `weekStart(d)` は月曜日で、`d` との差が 0〜6 日 |
 | `paydayIn(month: PlainMonth, payday: DayOfMonth): PlainDate` | 要件 §5.4（無い日は月末） | 結果は必ずその月の中にある |
+| `nextPaydayAfter(date: PlainDate, payday)`・`samePayPeriod(start, today, payday)` | 要件 §5.3・§5.4 | `nextPaydayAfter` は `date` より後で最初の給料日を返す（9999 年 12 月の給料日以後は失敗）。`samePayPeriod` は開始日より後・当日以前に給料日が無いときだけ `true`（開始日当日は数えず、次の給料日当日は含む） |
 | `settlementTargetDate(cycleStart: PlainDate, payday, offset: OffsetDays): Result<PlainDate, _>` | 要件 §5.4、schema §3.1.1 | 結果は `cycleStart` より後で、次の給料日を追い越さない。9999-12-31 を超えるときだけ失敗する |
 | `payMonth(date: PlainDate, payday): Result<PlainMonth, _>` | 要件 §4 用語（給料月） | 結果の月の給料日は `date` 以前で、その次の給料日は `date` より後。1900 年 1 月の給料日より前の日付だけ失敗する |
 
@@ -487,14 +488,17 @@ type Pace =
 
 ```ts
 interface SettlementRepository {
-  loadDraftContext(): Promise<DraftContext>;           // 今のサイクル・下書き・合計・前回実績をまとめて読む
-  saveDraft(draft: SettlementDraft): Promise<void>;
+  loadDraftContext(): Promise<DraftContext | null>;   // 未セットアップは null。サイクル・下書き・マスタ・合計・前回実績を 1 バッチで読む
+  startDraft(cycleId: CycleId, lines: readonly CostLine[], now: Instant): Promise<void>;
+  saveDraft(id: SettlementId, cycleId: CycleId, write: DraftStepWrite): Promise<boolean>;
   complete(command: CompleteSettlementCommand): Promise<Result<CompletedSettlement, CompleteConflict>>;
   undo(plan: UndoPlan): Promise<Result<void, UndoConflict>>;
 }
 ```
 
 テーブル単位で切ると、「精算を閉じ、振替を書き、次のサイクルを作る」という一連の書き込みを、ユースケースが複数回の呼び出しで組み立てることになる。途中で失敗すると、半端な状態が DB に残る。操作の単位で切れば、`db` が 1 回の D1 バッチ（トランザクション）にまとめられる［schema §5.4］。
+
+下書き操作も同様に、操作の単位で分けている。`startDraft` は下書き行と初期の定期支出行（`settlement_cost_lines`）を 1 回の D1 バッチで作成し、並行リクエストが先に作成済みで `UNIQUE` 制約に当たった場合は既存の下書きを上書きせず戻る。`saveDraft` はステップごとの判別共用体 `DraftStepWrite` を受け取り、対象ステップの列（ステップ 2 では行一式）だけを更新する。あわせてステップ 3 の実残高は保存時の `cycles.debit_change_count` と組で記録し、ステップ 4 は更新 SQL の `WHERE` 句でも現在の外部払い合計との一致を照合して、不一致や対象不在のときは何も書かずに `false` を返す（詳細は §7.3）。
 
 `complete` と `undo` が `Result` を返すのは、事前検証からバッチ実行までの間にショートカット経由の支出が割り込む可能性があるためである。この場合はバッチ内のトリガーまたは外部キー制約で失敗し、バッチ全体がロールバックされる［schema §4.5・§5.4］。`db` 層はその失敗を `CompleteConflict`・`UndoConflict` として返す。
 
@@ -555,12 +559,12 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
   - 同時更新の扱い、設定変更が反映されるタイミング、およびショートカット既定カテゴリとアーカイブの競合対策は、次の **§7.2** にまとめる。
 - **部分更新の `PATCH`（`PATCH /api/expenses/:id`・`PATCH /api/top-ups/:id`）**：送った項目だけを変更し、項目が 1 つもない空の本文（`{}`）は拒む。`memo` に `null` または空文字を送るとメモを消去する。支出の `PATCH` でカテゴリだけを変更しても、`paymentKind` を送らなければ支払方法は変えない。
 - **ショートカット（`POST /api/shortcut/expenses`）**：必須は `amount` のみ。発生日（`occurredOn`）のキーは受け付けない（常に登録日［要件 §5.2］）。iOS ショートカットは変数が空でもキーを空文字で送るため、前後の空白を除いて空になる文字列を「省略（`null`）」として扱う（`category: ""` は既定カテゴリ、`memo`・`clientRequestId` の空文字は `null`）。応答は `{ expense, categoryName, duplicated }` とし、通知に出すカテゴリ名と、同一 `clientRequestId` による二重送信かどうか（`duplicated`）を返す。
-- **精算の下書きと `preview`（`GET`・`POST /api/settlement/draft`、`PUT /api/settlement/draft/steps/:step`、`POST /api/settlements/latest/undo`）**：下書きの応答（`SettlementDraftResponse`）にステップ 5 の見込み表示用の `preview`（`{ kind: "ready", result }` または `{ kind: "not_ready", errors }`）を持たせる。`preview` の計算では確認ダイアログ（低い変動費・同一給料期間）は同意済みとみなす。実際の同意は確定（`POST /api/settlement/draft/complete`）の要求 `{ acknowledged: { lowVariable, samePayPeriod } }` で改めて求める。`POST /api/settlement/draft` と `POST /api/settlements/latest/undo` の要求本文は空のオブジェクト `{}` とする。
+- **精算の下書きと `preview`（`GET`・`POST /api/settlement/draft`、`PUT /api/settlement/draft/steps/:step`、`POST /api/settlements/latest/undo`）**：下書きの応答（`SettlementDraftResponse`）にステップ 5 の見込み表示用の `preview`（`{ kind: "ready", result }` または `{ kind: "not_ready", errors }`）を持たせる。`preview` の計算では確認ダイアログ（低い変動費・同一給料期間）は同意済みとみなす。実際の同意は確定（`POST /api/settlement/draft/complete`）の要求 `{ acknowledged: { lowVariable, samePayPeriod } }` で改めて求める。`POST /api/settlement/draft` と `POST /api/settlements/latest/undo` の要求本文は空のオブジェクト `{}` とする。下書きの作成・再開、マスタ変更の反映、再開位置、およびステップ保存の整合性保護は、**§7.3** にまとめる。
 - **精算ステップ 1〜4 の入力（`PUT /api/settlement/draft/steps/:step`）**：パスパラメータ `:step` は入力のある `"1"`〜`"4"` のみ受け付ける。
   - ステップ 1：全項目（`salary`・`extraIncome`・`extraIncomeMemo`）を送る。
-  - ステップ 2：行の並びを配列でまるごと送り（配列の順が並び順、上限 **200 件**）、行の種類（`kind`: `recurring_cost`・`adhoc`・`pre_start`）で判別する。定期支出の行（`recurring_cost`）の `amount` は、`{ entry: "master" }`（マスタの額に従う。`edited = false` となり、下書き再開時にマスタの変更で更新される。`variable` はマスタに額がないため未確定のまま）か、`{ entry: "manual", value }`（手で入れた額で確定。`edited = true` となり、下書き再開時にマスタが変わっても保つ）で送る。マスタの既定額と同じ額を手で入力した場合も「マスタに従う」と区別できる［schema §5.2 の `edited`］。`adhoc` は `name`・`amount` を必須とする。`pre_start` の `amount: null` は未回答（未確定）、`0` は「なし」として確定する。
+  - ステップ 2：行の並びを配列でまるごと送り（配列の順が並び順、上限 **200 件**。使用中の定期支出をすべて含め、初回のみ `pre_start` を 1 行含める。同じ定期支出 ID や `pre_start` は重複させない）、行の種類（`kind`: `recurring_cost`・`adhoc`・`pre_start`）で判別する。定期支出の行（`recurring_cost`）の `amount` は、`{ entry: "master" }`（マスタの額に従う。`edited = false` となり、下書き再開時にマスタの変更で更新される。`variable` はマスタに額がないため未確定のまま）か、`{ entry: "manual", value }`（手で入れた額で確定。`edited = true` となり、下書き再開時にマスタが変わっても保つ）で送る。マスタの既定額と同じ額を手で入力した場合も「マスタに従う」と区別できる［schema §5.2 の `edited`］。`adhoc` は `name`・`amount` を必須とする。`pre_start` の `amount: null` は未回答（未確定）、`0` は「なし」として確定する。
   - ステップ 3：`debitActualBalance`（0〜1億円）を送る。
-  - ステップ 4：外部払い実績（`externalActual`、0〜1兆円）に加え、画面に表示していた外部払いの日次入力合計（`recordedTotal`、0〜1兆円）も送る。現在の外部払い合計と一致しなければ `ExternalTotalChanged`（409）で拒み、画面を開いている間に外部払いが入っても古い合計のまま確認してしまわないようにする［schema §5.1］。
+  - ステップ 4：外部払い実績（`externalActual`、0〜1兆円）に加え、画面に表示していた外部払いの日次入力合計（`recordedTotal`、0〜1兆円）も送る。現在の外部払い合計と一致しなければ `ExternalTotalChanged`（409）で拒み、画面を開いている間に外部払いが入っても古い合計のまま確認してしまわないようにする。保存する SQL でも一致を照合する（§7.3.4）［schema §5.1］。
 - **暦日とパス ID の範囲**：暦日（`YYYY-MM-DD`）は `PlainDate` と同じ `1900-01-01`〜`9999-12-31` の実在する日付のみを受け付け、`api` で `PlainDate` に変換する際に失敗しないようにする。パスの ID（`:id`・`:transferId`）は先頭が `0` でない 10 進数字のみを受け付けて 1 以上の安全な整数に変換する（`"01"`・`"1e3"`・空白つき等を拒む）。
 - **文字数・件数の上限と文字列の扱い**：文字列は前後の空白を除いた（`trim`）うえで長さを数え（UTF-16 単位）、メモ・`clientRequestId` などの任意項目は空文字を `null` にそろえる。名前（カテゴリ名・定期支出名・返済先名・外部払い表示名）は最大 **50 文字**、メモ・`clientRequestId` は最大 **200 文字**とする。Web Push 購読の `endpoint` は `https` のみで最大 **2,048 文字**、`keys.p256dh`・`keys.auth`（base64url）は最大 **200 文字**とする。配列の件数は、カテゴリ更新・定期支出更新が **100 件**、精算ステップ 2 の行が **200 件**を上限とする（家計の実運用で届かない値とし、巨大な入力だけを入口で拒む）。
 - **未対応の契約**：`GET /api/statement`（明細の出力）は任意期間の調整分が未決のため段階 2 の対象外とし、段階 4 以降で契約を追加する。
@@ -582,17 +586,17 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 
 `PUT /api/settings` は全項目を `settings` へ保存する（部分更新はしない）。単一行の全置換であり版番号は持たないため、2 つの更新が同時に届いた場合は、後から確定した 1 回分が有効になる。
 
-なお、設定を保存できることと、その値を参照する後続機能が動くことは分けて扱う。PR #42 時点で保存後にすぐ動作へ効くのは、ダッシュボード（`GET /api/dashboard`）の再取得への反映と、カテゴリ更新（`PUT /api/categories`）での既定カテゴリ保護である。ショートカット・精算・通知で参照する項目は、対応する後続機能の実装後に効く。
+なお、設定を保存できることと、その値を参照する後続機能が動くことは分けて扱う。PR #42・PR #45 時点で保存後に動作へ効くのは、ダッシュボード（`GET /api/dashboard`）の再取得への反映、カテゴリ更新（`PUT /api/categories`）での既定カテゴリ保護、および精算下書き・ステップ API（`GET`・`POST /api/settlement/draft`、`PUT /api/settlement/draft/steps/:step`）での参照・見込み計算である。ショートカット、精算の確定・次サイクルへの反映、および通知は、対応する後続機能の実装後に効く。
 
 | 設定項目 | 反映されるタイミング（仕様） | 振る舞いと理由 | 参照する機能の状態 |
 | :--- | :--- | :--- | :--- |
-| `payday`（給料日）<br/>`reminderOffsetDays`（精算目安日までの日数） | **即時**（ダッシュボード再取得に反映） | 今のサイクルの開始日（`cycles.started_at`）は変えず、最新の値から精算目安日と 1 日あたりペースを計算し直す［schema §3.1.1］ | ダッシュボードは実装済み（精算の同一給料期間確認は #39・#41 で実装） |
+| `payday`（給料日）<br/>`reminderOffsetDays`（精算目安日までの日数） | **即時**（ダッシュボード再取得に反映） | 今のサイクルの開始日（`cycles.started_at`）は変えず、最新の値から精算目安日と 1 日あたりペースを計算し直す［schema §3.1.1］ | ダッシュボードと精算下書きの同一給料期間判定は実装済み（確定時の明示確認は **#41 実装後**） |
 | `dailyCapAmount`（1 日キャップ上限額）<br/>`externalPaymentLabel`（外部払いの表示名） | **即時**（ダッシュボード再取得に反映） | 精算計算には影響しないため、設定をそのまま表示に反映する［要件 §5.4］ | 実装済み（ダッシュボード） |
 | `shortcutDefaultCategoryId`（ショートカット既定カテゴリ） | **即時**（次のショートカット登録から） | カテゴリ省略時の補完で最新の設定を参照する。アーカイブ禁止の保護（§7.2.3）は保存直後から効く | 既定カテゴリの保護は実装済み／ショートカット登録は **#40 実装後** |
 | `pushEnabled`（プッシュ通知の有効／無効） | **即時**（次の通知判定から） | 通知の要否を判定するときに最新の設定を参照する［schema §6.1］ | **通知機能の実装後**（段階 4 の対象外） |
-| `defaultSalary`（給料の目安） | **精算ステップ 1 の初期値** | 精算ウィザードのステップ 1 の初期値として参照する。確定済みの精算履歴は変わらない［schema §1.1・§3.1］ | **#39 実装後** |
-| `sweepRule`（配分ルール） | **精算確定時点の設定** | 下書き作成後に変更した場合も、精算を確定する時点の設定で配分と振替を計算する。確定済みの精算履歴は当時の結果を保つため変わらない［schema §1.1・§5.1］ | 確定への適用は **#41 実装後**（下書き見込みは #39） |
-| `variableBudget`（変動費の月枠） | **精算確定時点の設定 → 次のサイクルから** | `settings` だけを更新し、今のサイクルの `cycles.variable_budget` は変えない。精算確定時点の設定値が、次のサイクルの変動費枠（`next_variable_budget`）として使われる［要件 §5.4、schema §3.1・§5.1］ | 現サイクルの据え置きは実装済み／次サイクルへの適用は **#41 実装後** |
+| `defaultSalary`（給料の目安） | **精算ステップ 1 の初期値** | 精算ウィザードのステップ 1 の初期値として参照する。確定済みの精算履歴は変わらない［schema §1.1・§3.1］ | 実装済み（精算下書きの `step1.defaultSalary`） |
+| `sweepRule`（配分ルール） | **精算確定時点の設定** | 下書き作成後に変更した場合も、精算を確定する時点の設定で配分と振替を計算する。確定済みの精算履歴は当時の結果を保つため変わらない［schema §1.1・§5.1］ | 下書きの `preview`・表示は実装済み／確定への適用は **#41 実装後** |
+| `variableBudget`（変動費の月枠） | **精算確定時点の設定 → 次のサイクルから** | `settings` だけを更新し、今のサイクルの `cycles.variable_budget` は変えない。精算確定時点の設定値が、次のサイクルの変動費枠（`next_variable_budget`）として使われる［要件 §5.4、schema §3.1・§5.1］ | 現サイクルの据え置きと下書きの `preview`・表示は実装済み／次サイクルへの適用は **#41 実装後** |
 
 たとえば、今のサイクルの途中で変動費の月枠を 50,000円から 60,000円に変えても、ダッシュボードの「実質あと使える額」は今のサイクルの枠のまま変わらない。一方、給料日や精算目安日までの日数を変えると、今のサイクルの開始日は据え置いたまま、ダッシュボードの目安日とペースだけがすぐに再計算される。
 
@@ -608,6 +612,64 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 | `PUT /api/settings` でアーカイブ済みのカテゴリ ID を指定した | `CategoryArchived` | 422 |
 | `PUT /api/categories` で既定に設定中のカテゴリをアーカイブしようとした | `ShortcutDefaultCategoryArchived` | 422 |
 
+### 7.3 精算下書きとステップ保存の動作（作成・再開・マスタ反映・整合性保護）
+
+PR #45（#39）で扱うのは精算下書きの作成・取得・再開（`GET`・`POST /api/settlement/draft`）とステップ 1〜4 の保存（`PUT /api/settlement/draft/steps/:step`）までであり、精算の確定・取り消し・`settlement_transfers`・完了時の DB 照合トリガーは #41 で扱う。初回セットアップが完了するまでは、認証と入力検証（パス・本文の契約チェック）を通った要求に対して **409**（`NotSetUp`）を返す（未認証は先に **401** `Unauthorized`、パス・本文の検証失敗は先に **400** `InvalidRequest` になる）。
+
+#### 7.3.1 下書きの作成・取得・再開と初回精算の判定（`GET`・`POST /api/settlement/draft`）
+
+| 観点 | `GET /api/settlement/draft` | `POST /api/settlement/draft` |
+| :--- | :--- | :--- |
+| 要求本文 | なし | 空のオブジェクト `{}` |
+| 下書きがないとき | **404**（`NotFound`、`resource: "settlement_draft"`） | 新規作成（`currentStep = 1`・初期行を生成）して **200** |
+| 下書きがあるとき | 再開用の応答を **200** で返す | 作り直さず再開用の応答を **200** で返す |
+| DB への書き込み | なし | 新規作成時のみ |
+
+- **同時作成と原子性**：`POST` で新規作成するときは、`settlements` への 1 行追加と初期の `settlement_cost_lines` の追加を 1 回の D1 バッチで実行する。初期行の挿入が失敗すればバッチ全体が取り消され、行のない下書きは残らない。同じサイクルに 2 件の `POST` が同時に届いた場合も、2 件目は `settlements.cycle_id` の `UNIQUE` 制約違反を受けて既存の下書き・行を上書きせずに抜け、読み直した既存の下書きを **200** で返す。
+- **初回精算の判定（`isFirstSettlement`）とヒント・見込み計算**：
+  - 完了済み（`status = 'completed'`）の精算が 1 件もなければ初回精算（`isFirstSettlement = true`）とみなし、ステップ 2 の末尾に未確定の `pre_start` 行（「使い始める前の利用分」）を 1 行生成する。完了済みの精算が 1 件でもあれば、その精算の明細行が 0 件でも 2 回目以降（`isFirstSettlement = false`）と判定する。
+  - `step2.previousActuals` は直近の完了済み精算（`completed_at`・`id` の降順で 1 件）の実績から、再反映後の下書き行に含まれる `variable` 項目の ID だけを返す。`step2.occasionalHints` は前回 `0` 円だった使用中の `occasional` 項目、`step2.renewalReminders` は給料月（`payMonth(today, payday)`）が更新月と一致する使用中の `annual_reserve` 項目を返す（1900 年 1 月の給料日より前など暦の下限で給料月を求められないときは空配列）。
+  - `preview` は `ReadySettlement.validateForCompletion` に現在の `settings.variableBudget`・`settings.sweepRule` を渡し、確認ダイアログ 2 点（低い変動費・同一給料期間）は同意済み（`{ lowVariable: true, samePayPeriod: true }`）として計算する。
+
+#### 7.3.2 再開時のマスタ反映と、DB へ保存するタイミング
+
+- **防ぐ事故**：下書きを途中で止めたあとに定期支出マスタを追加・変更・アーカイブしても、再開時に古い固定費のまま精算してしまわないようにする。一方で、利用者が手で直した金額までマスタで上書きして消さない。
+- **読み取りと書き込みの分離**：`GET /api/settlement/draft` と既存下書きへの `POST /api/settlement/draft` は、読み取った行へメモリ上で `refreshCostLines` を適用した結果を応答と `preview` に使うだけで、DB（`settlement_cost_lines`）は書き換えない。DB の行が置き換わるのは `PUT /api/settlement/draft/steps/2` を保存したときだけであり、ステップ 1・3・4 の保存では行に触れない。
+
+| 下書きの行・マスタの状態 | 再開時の扱い（応答・`preview`） | 具体例 |
+| :--- | :--- | :--- |
+| 未確定の行、または `edited = false` のマスタ由来行（マスタで使用中） | 最新のマスタ値で `initialCostLine` により再生成する（名称・区分・金額を更新） | 家賃を 60,000円から 62,000円へ変えると、`edited = false` の行は 62,000円に更新される |
+| 未確定の行、または `edited = false` のマスタ由来行（マスタでアーカイブ済み） | 下書きの応答から除外する | 解約したサブスクをマスタでアーカイブすると、再開時の行一覧から消える |
+| `confirmed` かつ `edited = true` の行 | マスタの変更やアーカイブがあっても、そのまま維持する（既定額と同額を手入力した行も含む） | 家賃を `{ entry: "manual", value: 60000 }` で保存したあとマスタを 62,000円へ変えたりアーカイブしたりしても、60,000円のまま残る |
+| マスタにある使用中の定期支出で、下書きにまだない項目 | `initialCostLine` で末尾へ追加する | 下書き作成後に追加した定期支出（電気代など）が末尾に現れる |
+| 臨時固定費（`adhoc`）・使い始める前の利用分（`pre_start`） | そのまま維持する | ステップ 2 で追加した臨時固定費や入力済みの `pre_start` は消えない |
+
+- **ステップ 2 再保存時のアーカイブ済み手入力行と `{ entry: "master" }` の扱い**：
+  - すでに下書きへ `confirmed` かつ `edited = true` として保存済みの定期支出行は、その後マスタでアーカイブされていても、`{ entry: "manual", value }` での上書き保存を受け付ける（保存済みの出どころ・名称を保ったまま金額を更新する）。
+  - 使用中の定期支出を `{ entry: "master" }` で送ると、その時点のマスタに従う行（`initialCostLine`、`edited = false`。`variable` は未確定）へ戻る。一方、存在しない ID、未手入力のアーカイブ済み ID、またはアーカイブ済みの手入力行に対して `{ entry: "master" }` を送った場合は **404**（`NotFound`、`resource: "recurring_cost"`）で拒む。
+
+#### 7.3.3 再開位置（`currentStep`）の進め方
+
+- 下書きは `currentStep = 1` で開始する。ステップ 1〜4（`N`）の保存に成功するたび、DB 上で `max(current_step, N + 1)` へ更新する。
+- 後ろのステップへ進んだあとに手前のステップをやり直しても、再開位置は戻らない（例：ステップ 4 まで保存して `currentStep = 5` になったあとにステップ 2 を修正保存しても、`currentStep` は `5` のまま）。反対に、ステップ 1 から直接ステップ 3 を保存した場合は他のステップの入力を変えずに `currentStep = 4` へ進む。
+- `currentStep` はウィザードの再開位置の目安であり、全入力の充足や最新性は保証しない。確認ダイアログの同意を除く入力不足・上限超過・陳腐化（`stale`）の判断には、`preview`（`ready`／`not_ready`）と `step3.actualBalance.stale`・`step4.confirmed.stale` を使う。
+- 一方で `preview.kind === "ready"` は 2 種の確認ダイアログ（低い変動費・同一給料期間）を同意済みとみなした見込み計算の結果であり、実際の確定可否そのものには使えない（たとえば給料日前に必要な金額をすべて入力した状態では、未同意でも `samePayPeriod: true` と `preview.kind === "ready"` が両立する）。実際の確定では、開始時の `samePayPeriod` や低い変動費の警告を踏まえて確定要求の `acknowledged` を送り、未同意があれば確定 API（#41）が返す **409** `SettlementNotReady` の `errors[]` で判断する［要件 §5.3］。
+
+#### 7.3.4 ステップ 1〜4 の保存時の検証と整合性保護（`PUT /api/settlement/draft/steps/:step`）
+
+共通の前提として、下書きが存在しない状態、または更新対象のサイクル・下書きが保存時点で消えていた（別サイクルへ移っていた）場合は、何も書き込まず **404**（`NotFound`、`resource: "settlement_draft"`）を返す。各ステップの保存は、他ステップの入力列を上書きしない。
+
+| ステップ | 保存内容と整合性保護 | 主な失敗と状態コード |
+| :--- | :--- | :--- |
+| ステップ 1 | `salary`・`extraIncome`・`extraIncomeMemo` を保存する。 | 形・範囲の不備は **400**（`InvalidRequest`） |
+| ステップ 2 | 送信した行配列の順で `settlement_cost_lines` を 1 バッチで置き換える（`json_each` により 200 行を 1 クエリで挿入し D1 のバインド変数上限に収める）。同じ `recurringCostId` の重複・使用中の定期支出の送り忘れ・初回以外または 2 行以上の `pre_start` は保存せず拒む。確定済み行の合計が 1兆円を超える場合も拒む。 | 上限 200 件超過や形不備・定期支出 ID 重複・使用中項目の不足・`pre_start` 行数誤り（`path: ["lines"]`）は **400**（`InvalidRequest`）／不明または `{ entry: "master" }` のアーカイブ済み ID は **404**（`NotFound`、`recurring_cost`）／行合計の 1兆円超過は **422**（`AboveTotalLimit`、`scope: "step2"`） |
+| ステップ 3 | `debitActualBalance` と保存時点の `cycles.debit_change_count` を同じ `UPDATE` で組にして保存する。保存後にデビット支出や途中補充が追加・修正・削除されると DB トリガーで変更回数が進み、以後の読み取りでは `step3.actualBalance.stale = true`（`preview` に `DebitBalanceStale`）になる。ステップ 4 の確認状態には影響しない。 | 形・範囲の不備は **400**（`InvalidRequest`） |
+| ステップ 4 | 事前の計算値比較と、保存する `UPDATE` の `WHERE` 句の双方で「送信した `recordedTotal` ＝ 今のサイクルの外部払い合計」を照合する［schema §5.1］。検証後に外部払いが追加されていても書き込まず、再読み込みした最新合計を添えて拒む。保存後に外部払いの合計が変わった場合、以後の読み取りでは `step4.confirmed.stale = true`（`preview` に `ExternalTotalChanged`）になる。ステップ 3 の実残高には影響しない。 | `recordedTotal` が現在の合計と不一致（事前照合または保存 SQL の照合で検知）なら **409**（`ExternalTotalChanged`、`latest` 付き）／1兆円超過や形不備は **400**（`InvalidRequest`） |
+
+- **どこまで防げて、何は防げないか**：
+  - **防げること**：ステップ 4 の画面表示後に別経路（ショートカット等）から外部払いが入ったまま古い確認合計で確定値を保存する事故（事前検証＋保存 SQL `WHERE` 照合の両方で阻止）。また保存後に起きたデビット支出・途中補充や外部払いの変更を、`step3` と `step4` で独立して陳腐化（`stale`）として検知できる。
+  - **防げないこと（既知の境界）**：ステップ 3 の要求本文には画面が読んだ時点の変更回数を含めないため、ステップ 3 の画面表示から保存までの間に起きたデビット変更は保存時点の最新回数と組になって保存される（ステップ 3 保存**後**の変更は `stale` で検知）。ステップ 4 は金額の合計で照合するため、保存後に同額の追加と削除が相殺して合計が同じになった場合は再確認を求めない［schema §5.1］。確定直前の最終防衛線となる DB 照合トリガーは #41 で追加する。
+
 ## 8. 失敗から HTTP 応答への対応
 
 `api` は、失敗の種類ごとに HTTP の状態コードと、画面が戻るべきステップを決める。対応は `default` なしの `switch` で書き、失敗の種類を足したときに書き漏れが lint エラーになるようにする。失敗の応答の本文はすべて `{ error: { type, ... } }`（`ErrorResponse`）の形にそろえる。
@@ -619,9 +681,9 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 
 | 失敗（`ApiError`） | 状態コード | 起きる場面（主な原因） | 画面の扱い |
 | :--- | :---: | :--- | :--- |
-| `InvalidRequest`（`issues` 付き） | 400 | 入力の形や項目の範囲が契約に合わない（Zod 検証失敗、JSON として読めない本文、1 項目だけで決まる金額上限［1億円・外部払い実績 1兆円］や文字数・件数の上限超過、マスタ更新での既存 ID の重複） | 入力欄にエラーを出す |
+| `InvalidRequest`（`issues` 付き） | 400 | 入力の形や項目の範囲が契約に合わない（Zod 検証失敗、JSON として読めない本文、1 項目だけで決まる金額上限［1億円・外部払い実績 1兆円］や文字数・件数の上限超過、マスタ更新での既存 ID の重複、精算ステップ 2 での定期支出 ID の重複・使用中項目の不足・`pre_start` 行数の誤り） | 入力欄にエラーを出す |
 | `Unauthorized` | 401 | Access の JWT、またはショートカットのトークンが無い・誤り | 再読み込み・再認証を促す |
-| `NotFound`（`resource` 付き） | 404 | 対象が存在しない（`expense`・`top_up`・`category`・`recurring_cost`・`settlement_draft`・`settlement`・`transfer`・`push_subscription`。定期支出マスタの不明な ID や、設定の既定カテゴリに存在しない ID を指定した場合を含む） | 対象が見つからない旨を示し、最新の一覧を読み直す |
+| `NotFound`（`resource` 付き） | 404 | 対象が存在しない（`expense`・`top_up`・`category`・`recurring_cost`・`settlement_draft`・`settlement`・`transfer`・`push_subscription`。定期支出マスタの不明な ID、設定の既定カテゴリに存在しない ID、精算下書き未作成時の取得・更新、ステップ 2 での不明・未手入力アーカイブ済み定期支出 ID を指定した場合を含む） | 対象が見つからない旨を示し、最新の一覧を読み直す |
 | `OccurredOnOutOfRange`（`earliest`・`latest` 付き） | 422 | 発生日が現サイクルの開始日〜当日の外 | 指定可能な日付範囲を表示する |
 | `NotSetUp` | 409 | 初回セットアップが未完了 | 初回セットアップ画面へ遷移させる |
 | `AlreadySetUp` | 409 | 初回セットアップがすでに完了している | 通常画面へ戻す（再読み込み） |
@@ -655,7 +717,7 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 
 状態コードは、次の基準で使い分ける。
 
-- **400（要求の誤り）**：入力の形や項目の範囲が契約に合わない（Zod 検証の失敗、JSON として読めない本文、1 項目だけで決まる上限超過、マスタ更新での既存 ID の重複）。
+- **400（要求の誤り）**：入力の形や項目の範囲が契約に合わない（Zod 検証の失敗、JSON として読めない本文、1 項目だけで決まる上限超過、マスタ更新での既存 ID の重複、精算ステップ 2 の行構成の誤り）。
 - **409（状態の食い違い）**：サーバーの今の状態と食い違っている（未セットアップ／セットアップ済み、マスタ一覧の送り忘れや同時更新の衝突、精算中のデータ変更や確認待ち）。
 - **422（業務制約の違反）**：形は正しいが、入力が足りない・既存データとの業務制約に合わない（発生日の範囲外、アーカイブ済みカテゴリの指定、カテゴリ名の重複、既定カテゴリのアーカイブ、合計上限の超過など）。
 
