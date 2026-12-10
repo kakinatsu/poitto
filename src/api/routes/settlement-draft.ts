@@ -25,7 +25,7 @@ import {
 import type { CostLineInput, DraftStepInput } from "../../usecase/settlement/settlement-step";
 import { invalidRequest, toFailure } from "../error-response";
 import { fail } from "../respond";
-import { costLine, settlementDraftResponse } from "../settlement-response";
+import { confirmedCostLines, settlementDraftResponse } from "../settlement-response";
 import { toAmount, toBoundedAmount, toId, toText } from "../to-domain";
 
 const lineInput = (input: LineRequest): CostLineInput => {
@@ -126,13 +126,7 @@ export const settlementDraftRoutes = (deps: SettlementDeps) =>
               salary: ready.salary,
               extraIncome: ready.extraIncome,
               extraIncomeMemo: draft.extraIncomeMemo,
-              costLines: draft.costLines
-                .map(costLine)
-                .flatMap((line) =>
-                  line.state === "confirmed"
-                    ? [{ source: line.source, name: line.name, amount: line.amount }]
-                    : [],
-                ),
+              costLines: confirmedCostLines(draft.costLines),
               debitActualBalance: ready.debitActualBalance,
               external: { recordedTotal, actual: ready.externalActual },
               nextVariableBudget: ready.nextVariableBudget,

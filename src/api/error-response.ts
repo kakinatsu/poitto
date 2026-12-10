@@ -20,7 +20,10 @@ import type { NotSetUp } from "../usecase/setup/require-setup";
 /** api が扱う、ユースケースの想定内の失敗 */
 export type UsecaseError =
   | { readonly type: "CycleNotFound" }
-  | { readonly type: "RecordNotFound"; readonly resource: "expense" | "top_up" }
+  | {
+      readonly type: "RecordNotFound";
+      readonly resource: "expense" | "top_up" | "settlement" | "transfer";
+    }
   | {
       readonly type: "AboveTotalLimit";
       readonly scope: "cycle_top_ups" | "cycle_expenses" | "week_expenses";

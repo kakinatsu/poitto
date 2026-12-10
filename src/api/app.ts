@@ -22,6 +22,7 @@ import { recordRoutes } from "./routes/records";
 import { recurringCostRoutes } from "./routes/recurring-costs";
 import { settingsRoutes } from "./routes/settings";
 import { settlementDraftRoutes } from "./routes/settlement-draft";
+import { settlementHistoryRoutes } from "./routes/settlement-history";
 import { setupRoutes } from "./routes/setup";
 import { shortcutExpensePath, shortcutExpenseRoutes } from "./routes/shortcut-expenses";
 import { statementRoutes } from "./routes/statement";
@@ -69,6 +70,7 @@ export const createApp = (deps: ApiDeps) =>
     .route("/", recurringCostRoutes(deps))
     .route("/", settingsRoutes(deps))
     .route("/", settlementDraftRoutes(deps))
+    .route("/", settlementHistoryRoutes(deps))
     .onError((error, c) => {
       // 本文が JSON として読めないと、Hono の検証が Zod に渡す前に 400 の例外を投げる。契約どおり InvalidRequest にする
       if (error instanceof HTTPException && error.status === 400) {

@@ -16,6 +16,7 @@ import { readCostLine, readDraft, writeCostLines } from "../settlement-draft-row
 import { amountTotal } from "./expense-repository";
 import { readRecurringCostEntry } from "./recurring-cost-repository";
 import { settlementCompletionRepository } from "./settlement-completion-repository";
+import { settlementHistoryRepository } from "./settlement-history-repository";
 import { readOpenCycle } from "./setup-repository";
 
 export const settlementRepository = (db: Database): SettlementRepository => {
@@ -46,6 +47,7 @@ export const settlementRepository = (db: Database): SettlementRepository => {
 
   return {
     ...settlementCompletionRepository(db),
+    ...settlementHistoryRepository(db),
     async loadDraftContext() {
       const [
         settingsRows,
