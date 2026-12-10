@@ -8,7 +8,15 @@
 // 終了コード：0 = すべて期待どおり、1 = 期待と違うものがある、2 = 検査できなかった
 
 import { execFileSync } from "node:child_process";
-import { cpSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
+import {
+  cpSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join, resolve } from "node:path";
 
@@ -106,16 +114,7 @@ const cases = [
     code: `import { x } from "../db/client";\nexport const y = x;\n`,
     expect: [LAYER],
   },
-  {
-    path: "src/web/ok.ts",
-    code: `import type { AppType } from "../api/app-type";\nimport { x } from "../contract/x";\nexport type Y = AppType;\nexport const z = x;\n`,
-    expect: [],
-  },
-  {
-    path: "src/web/react.tsx",
-    code: `import { useState } from "react";\nimport { createRoot } from "react-dom/client";\nexport const y = [useState, createRoot];\n`,
-    expect: [],
-  },
+  // web の基本フォールバックとフォルダごとの依存の向き（coding-guide §2.3・§2.5）
   {
     path: "src/web/zod.ts",
     code: `import { z } from "zod";\nexport const y = z;\n`,
@@ -130,6 +129,236 @@ const cases = [
     path: "src/web/domain.ts",
     code: `import { x } from "../domain/a/x";\nexport const y = x;\n`,
     expect: [LAYER],
+  },
+  // web/state
+  {
+    path: "src/web/state/ok.ts",
+    code: `import { hc } from "hono/client";\nimport { useState } from "react";\nimport useSWR from "swr";\nimport type { AppType } from "../../api/app-type";\nimport { x } from "../../contract/x";\nimport { y } from "../format/y";\nexport type T = AppType;\nexport const z = [hc, useState, useSWR, x, y];\n`,
+    expect: [],
+  },
+  {
+    path: "src/web/state/bad-wouter.ts",
+    code: `import { useLocation } from "wouter";\nexport const y = useLocation;\n`,
+    expect: [EXT],
+  },
+  {
+    path: "src/web/state/bad-ui.ts",
+    code: `import { x } from "../ui/x";\nexport const y = x;\n`,
+    expect: [LAYER],
+  },
+  {
+    path: "src/web/state/bad-screens.ts",
+    code: `import { x } from "../screens/x";\nexport const y = x;\n`,
+    expect: [LAYER],
+  },
+  {
+    path: "src/web/state/bad-domain.ts",
+    code: `import { x } from "../../domain/a/x";\nexport const y = x;\n`,
+    expect: [LAYER],
+  },
+  {
+    path: "src/web/state/bad-db.ts",
+    code: `import { x } from "../../db/client";\nexport const y = x;\n`,
+    expect: [LAYER],
+  },
+  {
+    path: "src/web/state/bad-api.ts",
+    code: `import { x } from "../../api/app";\nexport const y = x;\n`,
+    expect: [LAYER],
+  },
+  {
+    path: "src/web/state/bad-css.ts",
+    code: `import "../theme.css";\nexport const y = 1;\n`,
+    expect: [LAYER],
+  },
+  {
+    path: "src/web/state/ok.test.ts",
+    code: `import { renderHook } from "@testing-library/react";\nimport { useState } from "react";\nimport { SWRConfig } from "swr";\nimport { expect, it } from "vitest";\nit("x", () => {\n  expect([renderHook, useState, SWRConfig]).toBeDefined();\n});\n`,
+    expect: [],
+  },
+  // web/format
+  {
+    path: "src/web/format/ok.ts",
+    code: `import { x } from "./other";\nexport const y = x;\n`,
+    expect: [],
+  },
+  {
+    path: "src/web/format/bad-react.ts",
+    code: `import { useState } from "react";\nexport const y = useState;\n`,
+    expect: [EXT],
+  },
+  {
+    path: "src/web/format/bad-state.ts",
+    code: `import { x } from "../state/x";\nexport const y = x;\n`,
+    expect: [LAYER],
+  },
+  {
+    path: "src/web/format/ok.test.ts",
+    code: `import fc from "fast-check";\nimport { expect, it } from "vitest";\nit("x", () => {\n  expect(fc).toBeDefined();\n});\n`,
+    expect: [],
+  },
+  // web/ui
+  {
+    path: "src/web/ui/ok.tsx",
+    code: `import { useState } from "react";\nimport { x } from "../format/x";\nexport const Ok = () => {\n  const [v] = useState(0);\n  return (\n    <div className="bg-primary whitespace-nowrap data-open:bg-primary">\n      <a href="#top">{String([v, x])}テスト</a>\n    </div>\n  );\n};\n`,
+    expect: [],
+  },
+  {
+    path: "src/web/ui/bad-hono.ts",
+    code: `import { hc } from "hono/client";\nexport const y = hc;\n`,
+    expect: [EXT],
+  },
+  {
+    path: "src/web/ui/bad-swr.ts",
+    code: `import useSWR from "swr";\nexport const y = useSWR;\n`,
+    expect: [EXT],
+  },
+  {
+    path: "src/web/ui/bad-state.ts",
+    code: `import { x } from "../state/x";\nexport const y = x;\n`,
+    expect: [LAYER],
+  },
+  {
+    path: "src/web/ui/bad-screens.ts",
+    code: `import { x } from "../screens/x";\nexport const y = x;\n`,
+    expect: [LAYER],
+  },
+  {
+    path: "src/web/ui/bad-contract.ts",
+    code: `import { x } from "../../contract/x";\nexport const y = x;\n`,
+    expect: [LAYER],
+  },
+  {
+    path: "src/web/ui/bad-app-type.ts",
+    code: `import type { AppType } from "../../api/app-type";\nexport type Y = AppType;\n`,
+    expect: [LAYER],
+  },
+  {
+    path: "src/web/ui/bad-domain.ts",
+    code: `import { x } from "../../domain/a/x";\nexport const y = x;\n`,
+    expect: [LAYER],
+  },
+  {
+    path: "src/web/ui/ok.test.tsx",
+    code: `import { render } from "@testing-library/react";\nimport { useState } from "react";\nimport { expect, it } from "vitest";\nit("x", () => {\n  expect([render, useState]).toBeDefined();\n});\n`,
+    expect: [],
+  },
+  // web/screens
+  {
+    path: "src/web/screens/ok.tsx",
+    code: `import { useState } from "react";\nimport { a } from "../state/a";\nimport { Card } from "../ui/card";\nexport const Ok = () => {\n  const [v] = useState(a);\n  return (\n    <Card>\n      <Card.Body value={v} />\n    </Card>\n  );\n};\n`,
+    expect: [],
+  },
+  {
+    path: "src/web/screens/bad-wouter.tsx",
+    code: `import { useLocation } from "wouter";\nexport const y = useLocation;\n`,
+    expect: [EXT],
+  },
+  {
+    path: "src/web/screens/bad-swr.tsx",
+    code: `import useSWR from "swr";\nexport const y = useSWR;\n`,
+    expect: [EXT],
+  },
+  {
+    path: "src/web/screens/bad-format.tsx",
+    code: `import { x } from "../format/x";\nexport const y = x;\n`,
+    expect: [LAYER],
+  },
+  {
+    path: "src/web/screens/bad-contract.tsx",
+    code: `import { x } from "../../contract/x";\nexport const y = x;\n`,
+    expect: [LAYER],
+  },
+  {
+    path: "src/web/screens/bad-app-type.tsx",
+    code: `import type { AppType } from "../../api/app-type";\nexport type Y = AppType;\n`,
+    expect: [LAYER],
+  },
+  {
+    path: "src/web/screens/ok.test.tsx",
+    code: `import { render } from "@testing-library/react";\nimport { SWRConfig } from "swr";\nimport { expect, it } from "vitest";\nit("x", () => {\n  expect([render, SWRConfig]).toBeDefined();\n});\n`,
+    expect: [],
+  },
+  // app.tsx・main.tsx
+  {
+    path: "src/web/app.tsx",
+    code: `import useSWR from "swr";\nimport { x } from "./ui/parts";\nexport const App = () => (\n  <div className="p-2">\n    {String(useSWR)}\n    {String(x)}\n  </div>\n);\n`,
+    expect: [EXT, LAYER, "screens に HTML の要素", "screens に見た目を書かない"],
+  },
+  {
+    path: "src/web/app.test.tsx",
+    code: `import { render } from "@testing-library/react";\nimport { SWRConfig } from "swr";\nimport { expect, it } from "vitest";\nimport { Router } from "wouter";\nimport { App } from "./app";\nit("x", () => {\n  expect([render, SWRConfig, Router, App]).toBeDefined();\n});\n`,
+    expect: [],
+  },
+  {
+    path: "src/web/main.tsx",
+    code: `import { useLocation } from "wouter";\nimport { x } from "./screens/root-screen";\nexport const m = () => (\n  <span className="p-2">\n    {String(useLocation)}\n    {String(x)}\n  </span>\n);\n`,
+    expect: [EXT, LAYER, "screens に HTML の要素", "screens に見た目を書かない"],
+  },
+  // web の GritQL（JSX 禁止・HTML/className 禁止・生の値/style 禁止）
+  {
+    path: "src/web/state/jsx.tsx",
+    code: `export const a = () => <div>a</div>;\nexport const b = () => <br />;\nexport const c = () => <>a</>;\n`,
+    expect: ["state に JSX を書かない", "state に JSX を書かない", "state に JSX を書かない"],
+  },
+  {
+    path: "src/web/screens/bad-html.tsx",
+    code: `import { Card } from "../ui/card";\nexport const X = () => (\n  <>\n    <div className="p-2">a</div>\n    <br />\n    <Card style={{}} />\n  </>\n);\n`,
+    expect: [
+      "screens に HTML の要素",
+      "screens に見た目を書かない",
+      "screens に HTML の要素",
+      "screens に見た目を書かない",
+      "style を書かず",
+    ],
+  },
+  {
+    path: "src/web/ui/bad-design.tsx",
+    code: `export const X = ({ x }: { readonly x: string }) => (\n  <div style={{}} className="bg-[#ff0000]">\n    <span className={\`text-[13px] \${x}\`}>\n      {["#fff", "bg-red-500", "text-white", "fill-black/50", "[mask-type:luminance]", "rgba(0,0,0,0.5)", "hsla(0,0%,0%,0.5)", "oklch(0.5 0.1 250)"].join(" ")}\n    </span>\n  </div>\n);\n`,
+    expect: [
+      "style を書かず",
+      "生の値を書かず",
+      "生の値を書かず",
+      "生の値を書かず",
+      "生の値を書かず",
+      "生の値を書かず",
+      "生の値を書かず",
+      "生の値を書かず",
+      "生の値を書かず",
+      "生の値を書かず",
+      "生の値を書かず",
+    ],
+  },
+  // web の制限グローバル
+  {
+    path: "src/web/format/date.ts",
+    code: `export const a = new Date(Date.UTC(2026, 0, 1)).getUTCDay();\n`,
+    expect: [],
+  },
+  {
+    path: "src/web/format/bad-date.ts",
+    code: `export const a = Date.UTC(2026, 0, 1);\n`,
+    expect: ["noRestrictedGlobals"],
+  },
+  {
+    path: "src/web/state/bad-date.ts",
+    code: `export const a = Date.UTC(2026, 0, 1);\n`,
+    expect: ["noRestrictedGlobals"],
+  },
+  {
+    path: "src/web/screens/bad-date.tsx",
+    code: `export const a = Date.UTC(2026, 0, 1);\n`,
+    expect: ["noRestrictedGlobals"],
+  },
+  {
+    path: "src/web/ui/bad-globals.tsx",
+    code: `export const a = Date.UTC(2026, 0, 1);\nexport const b = () => fetch("/");\nexport const c = () => window.location;\nexport const d = () => localStorage.getItem("k");\n`,
+    expect: [
+      "noRestrictedGlobals",
+      "noRestrictedGlobals",
+      "noRestrictedGlobals",
+      "noRestrictedGlobals",
+    ],
   },
   {
     path: "src/api/worker.ts",
@@ -292,6 +521,25 @@ const cases = [
 const work = mkdtempSync(join(tmpdir(), "poitto-lint-rules-"));
 let failed = false;
 try {
+  const cssFiles = execFileSync(
+    "git",
+    ["ls-files", "--cached", "--others", "--exclude-standard", "--", "src/web"],
+    { cwd: root, encoding: "utf8" },
+  )
+    .split("\n")
+    .filter((path) => path.endsWith(".css"));
+  if (
+    cssFiles.length === 1 &&
+    cssFiles[0] === "src/web/theme.css" &&
+    existsSync(join(root, "src/web/theme.css"))
+  ) {
+    console.log("OK src/web の CSS は src/web/theme.css のみ");
+  } else {
+    failed = true;
+    console.log(
+      `NG src/web の CSS は src/web/theme.css だけにしてください（実際：${cssFiles.join(", ") || "なし"}）`,
+    );
+  }
   for (const f of ["biome.json", "tsconfig.json", "package.json"])
     cpSync(join(root, f), join(work, f));
   cpSync(join(root, "biome-plugins"), join(work, "biome-plugins"), { recursive: true });

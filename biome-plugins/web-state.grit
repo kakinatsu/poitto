@@ -1,0 +1,14 @@
+// src/web/state/（テストを除く）に適用する（coding-guide §2.5・§6.1・§6.2）
+language js
+
+or {
+  JsxElement() as $x where {
+    register_diagnostic(span=$x, message="state に JSX を書かない（coding-guide §2.5）")
+  },
+  JsxSelfClosingElement() as $x where {
+    register_diagnostic(span=$x, message="state に JSX を書かない（coding-guide §2.5）")
+  },
+  JsxFragment() as $x where {
+    register_diagnostic(span=$x, message="state に JSX を書かない（coding-guide §2.5）")
+  }
+}

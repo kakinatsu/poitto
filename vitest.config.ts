@@ -21,6 +21,13 @@ export default defineConfig({
         },
       },
       {
+        test: {
+          name: "web",
+          environment: "jsdom",
+          include: ["src/web/{ui,state,screens}/**/*.test.{ts,tsx}"],
+        },
+      },
+      {
         // Workers ＋ ローカルの D1 で動かす（coding-guide §5.1）
         plugins: [
           cloudflareTest({
