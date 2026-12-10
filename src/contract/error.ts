@@ -56,6 +56,7 @@ export const NotFoundResource = z.enum([
   "settlement",
   "transfer",
   "push_subscription",
+  "cycle",
 ]);
 export type NotFoundResource = z.infer<typeof NotFoundResource>;
 

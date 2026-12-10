@@ -10,6 +10,7 @@ import type {
   SettingsRepository,
   SettlementRepository,
   SetupRepository,
+  StatementRepository,
 } from "../usecase/ports";
 import { type AccessAuthConfig, accessAuth } from "./access-auth";
 import { internalError, malformedBody } from "./error-response";
@@ -21,9 +22,11 @@ import { settingsRoutes } from "./routes/settings";
 import { settlementDraftRoutes } from "./routes/settlement-draft";
 import { setupRoutes } from "./routes/setup";
 import { shortcutExpensePath, shortcutExpenseRoutes } from "./routes/shortcut-expenses";
+import { statementRoutes } from "./routes/statement";
 import { shortcutAuth } from "./shortcut-auth";
 
 export type ApiDeps = {
+  readonly statements: StatementRepository;
   readonly setup: SetupRepository;
   readonly categories: CategoryRepository;
   readonly expenses: ExpenseRepository;
@@ -54,6 +57,7 @@ export const createApp = (deps: ApiDeps) =>
     .basePath(apiPath)
     .use(apiAuth(deps))
     .route("/", shortcutExpenseRoutes(deps))
+    .route("/", statementRoutes(deps))
     .route("/", setupRoutes(deps))
     .route("/", categoryRoutes(deps))
     .route("/", expenseRoutes(deps))

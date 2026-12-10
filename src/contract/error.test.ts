@@ -77,6 +77,7 @@ describe("列挙値", () => {
       "settlement",
       "transfer",
       "push_subscription",
+      "cycle",
     ]);
   });
 });
