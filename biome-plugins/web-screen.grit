@@ -1,3 +1,4 @@
+// src/web/screens/・src/web/app.tsx・src/web/main.tsx（テストを除く）に適用する（coding-guide §2.5・§6.1・§6.2）
 language js
 
 or {

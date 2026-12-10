@@ -1,3 +1,4 @@
+// src/web/（テストを除く）に適用する（coding-guide §2.5・§6.1・§6.2）
 language js
 
 or {

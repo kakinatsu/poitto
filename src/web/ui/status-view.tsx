@@ -25,10 +25,3 @@ export const UnavailableView = ({
     </Card>
   </Page>
 );
-
-export const NotFoundView = () => (
-  <Page>
-    <h1>ページが見つかりません</h1>
-    <a href="/">ホームに戻る</a>
-  </Page>
-);

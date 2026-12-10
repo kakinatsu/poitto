@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 import { formatDate } from "../format/date";
 import { formatYen } from "../format/yen";
-import { Card, Page, SuccessText } from "./parts";
+import { Card, Note, Page } from "./parts";
 
 export type PaceView =
   | { readonly kind: "on_track"; readonly daysLeft: number; readonly perDay: number }
@@ -28,8 +28,6 @@ type Props = {
     readonly weekRemaining: number;
   } | null;
   /** 支出の記録欄 */
-  readonly onRecord: () => void;
-  readonly recorded: { readonly amount: number; readonly categoryName: string } | null;
   readonly form: ReactNode;
 };
 
@@ -45,119 +43,47 @@ const Row = ({ label, children }: { readonly label: string; readonly children: R
   </div>
 );
 
+const paceText = (pace: PaceView, target: string) =>
+  pace.kind === "on_track"
+    ? `精算目安日の ${formatDate(target)} まであと ${pace.daysLeft} 日。1 日あたり ${formatYen(pace.perDay)} まで使えます。`
+    : `精算時期です（目安日：${formatDate(target)}）。今日使えるのは ${formatYen(pace.perDay)} までです。`;
+
 export const DashboardView = (props: Props) => (
   <Page>
-    <header className="sticky top-0 flex items-center justify-between gap-2 bg-surface p-3">
-      <h1 className="font-bold text-xl">ホーム</h1>
-      <span className="rounded-pill bg-surface-subtle px-3 py-1 text-sm">
-        {formatDate(props.cycleStartedOn)}〜
-      </span>
-    </header>
-    {props.pace.kind === "settlement_due" && (
-      <p className="rounded-card border border-warning-border bg-warning-soft p-3 text-warning">
-        精算時期です（目安 {formatDate(props.settlementTargetDate)}）
-      </p>
-    )}
+    <Note>
+      今日：{formatDate(props.today)}／このサイクルの開始：{formatDate(props.cycleStartedOn)}
+    </Note>
     <Card>
-      <h2 className="text-muted text-sm">実質あと使える額</h2>
+      <p className="text-muted text-sm">実質あと使える額</p>
       <Amount value={props.spendableRemaining} className="font-bold text-hero" />
-      <dl className="grid grid-cols-2 gap-2">
-        <div>
-          <dt>精算目安</dt>
-          <dd>
-            {formatDate(props.settlementTargetDate)}{" "}
-            {props.pace.kind === "on_track" ? `あと ${props.pace.daysLeft} 日` : "精算時期"}
-          </dd>
-        </div>
-        <div>
-          <dt>{props.pace.kind === "on_track" ? "1 日目安" : "本日使える目安"}</dt>
-          <dd>{formatYen(props.pace.perDay)}</dd>
-        </div>
-      </dl>
+      <p className={props.pace.kind === "settlement_due" ? "font-bold text-sm" : "text-sm"}>
+        {paceText(props.pace, props.settlementTargetDate)}
+      </p>
     </Card>
-    {(props.dailyCap !== null || props.categoryLimits.length > 0) && (
-      <Card>
-        {props.dailyCap && (
+    {props.form}
+    <Card>
+      <dl className="flex flex-col gap-2">
+        <Row label="デビット口座の理論残高">
+          <Amount value={props.debitBalance} className="" />
+        </Row>
+        <Row label={`${props.external.label} で使った額`}>{formatYen(props.external.total)}</Row>
+        {props.dailyCap === null ? null : (
           <>
-            <h2>1 日上限 {formatYen(props.dailyCap.amount)}</h2>
-            <dl className="grid grid-cols-2 gap-2">
-              <div>
-                <dt>今日の残り</dt>
-                <dd>
-                  <Amount value={props.dailyCap.todayRemaining} className="" />
-                </dd>
-              </div>
-              <div>
-                <dt>今週の残り</dt>
-                <dd>
-                  <Amount value={props.dailyCap.weekRemaining} className="" />
-                </dd>
-              </div>
-            </dl>
+            <Row label={`今日の残り（1 日 ${formatYen(props.dailyCap.amount)}）`}>
+              <Amount value={props.dailyCap.todayRemaining} className="" />
+            </Row>
+            <Row label="今週の残り">
+              <Amount value={props.dailyCap.weekRemaining} className="" />
+            </Row>
           </>
         )}
         {props.categoryLimits.map((limit) => (
-          <div key={limit.name}>
-            <dl>
-              <Row label={`${limit.name}（枠 ${formatYen(limit.limit)}）`}>
-                <Amount value={limit.remaining} className="" />
-                {limit.over && <span className="text-danger"> 枠超過</span>}
-              </Row>
-            </dl>
-            <progress
-              className="w-full accent-primary"
-              aria-label={`${limit.name}の枠消化率`}
-              max={limit.limit || 1}
-              value={
-                limit.limit === 0
-                  ? Number(limit.over)
-                  : Math.max(0, Math.min(limit.limit, limit.limit - limit.remaining))
-              }
-            />
-          </div>
+          <Row key={limit.name} label={`${limit.name}（枠 ${formatYen(limit.limit)}）の残り`}>
+            <Amount value={limit.remaining} className={limit.over ? "font-bold" : ""} />
+            {limit.over ? <span className="ml-1 text-danger text-sm">枠を超えています</span> : null}
+          </Row>
         ))}
-      </Card>
-    )}
-    <Card>
-      <dl className="grid grid-cols-2 gap-2">
-        <div>
-          <dt>デビット理論残高</dt>
-          <dd>
-            <Amount value={props.debitBalance} className="" />
-          </dd>
-        </div>
-        <div>
-          <dt>{props.external.label} 利用累計</dt>
-          <dd>{formatYen(props.external.total)}</dd>
-        </div>
       </dl>
     </Card>
-    <div className="pb-24">
-      <SuccessText
-        message={
-          props.recorded &&
-          `${formatYen(props.recorded.amount)}（${props.recorded.categoryName}）を記録しました`
-        }
-      />
-    </div>
-    <nav
-      aria-label="メイン"
-      className="home-nav fixed inset-x-0 bottom-0 mx-auto grid max-w-md grid-cols-5 items-center gap-2 border-t border-border bg-surface p-2 text-center text-xs"
-    >
-      <a href="/" aria-current="page" className="grid min-h-11 place-items-center text-primary">
-        ホーム
-      </a>
-      <span className="text-muted">明細</span>
-      <button
-        type="button"
-        onClick={props.onRecord}
-        className="min-h-11 rounded-pill bg-primary font-bold text-on-primary"
-      >
-        ＋ 記録
-      </button>
-      <span className="text-muted">精算</span>
-      <span className="text-muted">設定</span>
-    </nav>
-    {props.form}
   </Page>
 );
