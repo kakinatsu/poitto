@@ -1,7 +1,10 @@
+import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ErrorResponse } from "../../src/contract/error";
+import { Expense } from "../../src/contract/expense";
 import { ListRecurringCostsResponse } from "../../src/contract/recurring-cost";
 import { SettlementDraftResponse } from "../../src/contract/settlement-draft";
+import { DebitTopUp } from "../../src/contract/top-up";
 import { jst, useFreshDatabase } from "../integration/deps";
 import { accessToken, createKey, type TestKey } from "./access-token";
 import { buildApp, type Call, caller } from "./app";
@@ -295,3 +298,105 @@ const viewMaster = ({ status, body }: Awaited<ReturnType<Call>>) => {
   expect(status).toBe(200);
   return ListRecurringCostsResponse.parse(body);
 };
+
+describe("明細操作からダッシュボードと精算下書きまで", () => {
+  it.each(["debit", "external"] as const)(
+    "%s 支出の修正と削除で対応する照合だけが陳腐化する",
+    async (paymentKind) => {
+      const { call } = await setup();
+      const res = await call("POST", "/api/expenses", {
+        categoryId: 1,
+        paymentKind,
+        amount: 100,
+        memo: "記録",
+      });
+      expect(res.status).toBe(201);
+      const { id } = Expense.parse(res.body);
+      const path = `/api/expenses/${id}`;
+      view(await call("POST", root, {}));
+      const save = async (amount: number) => {
+        view(await call("PUT", `${root}/steps/3`, { debitActualBalance: 19000 }));
+        view(
+          await call("PUT", `${root}/steps/4`, {
+            recordedTotal: paymentKind === "external" ? amount : 0,
+            externalActual: 0,
+          }),
+        );
+      };
+      const verify = async (amount: number) => {
+        const draft = view(await call("GET", root));
+        expect(draft.step3.actualBalance?.stale).toBe(paymentKind === "debit");
+        expect(draft.step4.confirmed?.stale).toBe(paymentKind === "external");
+        expect((await call("GET", "/api/dashboard")).body).toMatchObject({
+          spendableRemaining: 20_000 - amount,
+          debitTheoreticalBalance: 20000 - (paymentKind === "debit" ? amount : 0),
+          external: { total: paymentKind === "external" ? amount : 0 },
+        });
+      };
+      await save(100);
+      const edited = await call("PATCH", path, { amount: 150 });
+      expect(edited.status).toBe(200);
+      expect(edited.body).toMatchObject({ id, amount: 150, memo: "記録", paymentKind });
+      expect((await call("GET", "/api/expenses")).body).toEqual({ expenses: [edited.body] });
+      await verify(150);
+      await save(150);
+      expect((await call("DELETE", path)).status).toBe(204);
+      await verify(0);
+      expect((await call("GET", "/api/expenses")).body).toEqual({ expenses: [] });
+      for (const result of [await call("PATCH", path, { amount: 1 }), await call("DELETE", path)])
+        expect(result).toEqual({
+          status: 404,
+          body: { error: { type: "NotFound", resource: "expense" } },
+        });
+    },
+  );
+  it("途中補充を一覧・修正・削除して理論残高に反映する", async () => {
+    const { call } = await setup();
+    const created = await call("POST", "/api/top-ups", { amount: 100, memo: "入金" });
+    expect(created.status).toBe(201);
+    const item = DebitTopUp.parse(created.body);
+    const path = `/api/top-ups/${item.id}`;
+    expect(item.occurredOn).toBe("2026-12-10");
+    expect((await call("GET", "/api/top-ups")).body).toEqual({ topUps: [item] });
+    expect((await call("PATCH", path, { amount: 150, memo: "" })).body).toEqual({
+      ...item,
+      amount: 150,
+      memo: null,
+    });
+    expect((await call("GET", "/api/dashboard")).body).toMatchObject({
+      debitTheoreticalBalance: 20150,
+      spendableRemaining: 20_000,
+    });
+    expect((await call("DELETE", path)).status).toBe(204);
+    expect((await call("GET", "/api/dashboard")).body).toMatchObject({
+      debitTheoreticalBalance: 20000,
+    });
+    for (const result of [await call("PATCH", path, { amount: 1 }), await call("DELETE", path)])
+      expect(result).toEqual({
+        status: 404,
+        body: { error: { type: "NotFound", resource: "top_up" } },
+      });
+  });
+  it("閉じたサイクルの明細を一覧と編集対象から除く", async () => {
+    const { call } = await setup();
+    const expense = Expense.parse(
+      (await call("POST", "/api/expenses", { categoryId: 1, amount: 100 })).body,
+    );
+    const topUp = DebitTopUp.parse((await call("POST", "/api/top-ups", { amount: 100 })).body);
+    await env.DB.batch([
+      env.DB.prepare("UPDATE cycles SET closed_at='2026-12-10T00:00:00.000Z' WHERE id=1"),
+      env.DB.prepare(
+        "INSERT INTO cycles (started_at,debit_opening_balance,variable_budget) VALUES ('2026-12-10T00:00:00.000Z',0,0)",
+      ),
+    ]);
+    for (const [base, id, field, resource] of [
+      ["expenses", expense.id, "expenses", "expense"],
+      ["top-ups", topUp.id, "topUps", "top_up"],
+    ] as const) {
+      expect((await call("GET", `/api/${base}`)).body).toEqual({ [field]: [] });
+      const path = `/api/${base}/${id}`;
+      for (const result of [await call("PATCH", path, { amount: 1 }), await call("DELETE", path)])
+        expect(result).toEqual({ status: 404, body: { error: { type: "NotFound", resource } } });
+    }
+  });
+});

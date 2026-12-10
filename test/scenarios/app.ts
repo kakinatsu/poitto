@@ -37,5 +37,8 @@ export const caller =
       headers: { "Cf-Access-Jwt-Assertion": token, "Content-Type": "application/json" },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
-    return { status: response.status, body: await response.json() };
+    return {
+      status: response.status,
+      body: response.status === 204 ? null : await response.json(),
+    };
   };

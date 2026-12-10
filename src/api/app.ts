@@ -6,6 +6,7 @@ import type {
   Clock,
   DashboardRepository,
   ExpenseRepository,
+  RecordRepository,
   RecurringCostRepository,
   SettingsRepository,
   SettlementRepository,
@@ -17,6 +18,7 @@ import { internalError, malformedBody } from "./error-response";
 import { categoryRoutes } from "./routes/categories";
 import { dashboardRoutes } from "./routes/dashboard";
 import { expenseRoutes } from "./routes/expenses";
+import { recordRoutes } from "./routes/records";
 import { recurringCostRoutes } from "./routes/recurring-costs";
 import { settingsRoutes } from "./routes/settings";
 import { settlementDraftRoutes } from "./routes/settlement-draft";
@@ -29,6 +31,7 @@ export type ApiDeps = {
   readonly statements: StatementRepository;
   readonly setup: SetupRepository;
   readonly categories: CategoryRepository;
+  readonly records: RecordRepository;
   readonly expenses: ExpenseRepository;
   readonly recurringCosts: RecurringCostRepository;
   readonly settings: SettingsRepository;
@@ -61,6 +64,7 @@ export const createApp = (deps: ApiDeps) =>
     .route("/", setupRoutes(deps))
     .route("/", categoryRoutes(deps))
     .route("/", expenseRoutes(deps))
+    .route("/", recordRoutes(deps))
     .route("/", dashboardRoutes(deps))
     .route("/", recurringCostRoutes(deps))
     .route("/", settingsRoutes(deps))

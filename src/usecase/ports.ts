@@ -7,7 +7,7 @@ import type { Instant } from "../domain/calendar/instant";
 import type { PlainDate } from "../domain/calendar/plain-date";
 import type { Category, CategoryWrite } from "../domain/category/category";
 import type { OpenCycle } from "../domain/cycle/cycle";
-import type { Expense, NewExpense } from "../domain/expense/expense";
+import type { DebitTopUp, Expense, NewExpense } from "../domain/expense/expense";
 import type { CategoryId, CycleId, SettlementId } from "../domain/ids";
 import type { BoundedYen } from "../domain/money/yen";
 import type { NonEmptyText } from "../domain/non-empty-text";
@@ -165,4 +165,31 @@ export interface SettlementRepository {
   startDraft(cycleId: CycleId, lines: readonly CostLine[], now: Instant): Promise<void>;
   /** 対象のステップだけを更新する。対象が消えたか Step 4 の合計が変わった場合は何も書かない。 */
   saveDraft(id: SettlementId, cycleId: CycleId, write: DraftStepWrite): Promise<boolean>;
+}
+
+export interface RecordRepository {
+  listExpenses(cycle: OpenCycle): Promise<Expense[]>;
+  listTopUps(cycle: OpenCycle): Promise<DebitTopUp[]>;
+  findExpense(cycle: OpenCycle, id: Expense["id"]): Promise<Expense | null>;
+  findTopUp(cycle: OpenCycle, id: DebitTopUp["id"]): Promise<DebitTopUp | null>;
+  updateExpense(
+    cycle: OpenCycle,
+    id: Expense["id"],
+    patch: Partial<Pick<Expense, "occurredOn" | "amount" | "memo" | "paymentKind" | "categoryId">>,
+    now: Instant,
+  ): Promise<Expense | null>;
+  updateTopUp(
+    cycle: OpenCycle,
+    id: DebitTopUp["id"],
+    patch: Partial<Pick<DebitTopUp, "occurredOn" | "amount" | "memo">>,
+    now: Instant,
+  ): Promise<DebitTopUp | null>;
+  insertTopUp(
+    cycle: OpenCycle,
+    values: Pick<DebitTopUp, "occurredOn" | "amount" | "memo">,
+    now: Instant,
+  ): Promise<DebitTopUp>;
+  deleteExpense(cycle: OpenCycle, id: Expense["id"]): Promise<boolean>;
+  deleteTopUp(cycle: OpenCycle, id: DebitTopUp["id"]): Promise<boolean>;
+  topUpTotal(cycle: OpenCycle): Promise<CycleTotal>;
 }
