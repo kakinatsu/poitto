@@ -5,6 +5,7 @@
 改訂：2026-12-07（画面の中で見た目と処理を分ける方針（§2.5）を追加）
 改訂：2026-12-07（ミューテーションテストの対象に `src/contract/` を追加（§5.1・§5.2・§6））
 改訂：2026-12-10（段階 4 で追加した明細出力の扱い（§7）と、型検査・lint の速さの計測結果（§8）を反映）
+改訂：2026-12-10（PR #64 で決めた画面のライブラリ（wouter・swr・Testing Library・jsdom）、`web` のテストの書き方、`web` の lint と CSS の検査を反映）
 
 本書は、アプリのコードを書き始める前に、次の 4 点を決める。
 
@@ -160,7 +161,7 @@ flowchart LR
 | `db` | `drizzle-orm`・`zod`・`better-result` |
 | `runtime` | `better-result`（Web Push の実装に着手するときに見直す） |
 | `api` | `hono`・`@hono/zod-validator`・`zod`・`better-result` |
-| `web` | `react` などの画面用ライブラリと、Hono RPC のクライアント（`hono/client`）。`web` の中のフォルダごとの絞り込みは本書 §2.5。段階 5 で確定する |
+| `web` | `react`・`react-dom/client`・`hono/client`・`wouter`・`swr`。テストでは、さらに `vitest`・`@testing-library/react`。どのフォルダで何を使えるかは、本書 §2.5 で絞る |
 | `test/` | 上の表に加えて、`vitest`・`fast-check`・`@cloudflare/vitest-plugin` |
 
 禁止は「許すもの以外をすべて禁じる」形（ホワイトリスト）で書く。「禁じるものを並べる」形だと、並べ忘れたライブラリ（例：`node:crypto`）を素通りさせるためである。`usecase` のテストは `test/integration/` に置くので（本書 §2.1）、`usecase` のフォルダにはテストのファイルが無い。
@@ -183,7 +184,7 @@ flowchart LR
 ```text
 src/web/
 ├── main.tsx         # 入口。theme.css を読み込み、app を描画するだけ
-├── app.tsx          # 画面の切り替え（ルーター）と、データ取得のライブラリの Provider。screens を並べるだけ
+├── app.tsx          # 画面の切り替え（ルーター）。screens を並べるだけ
 ├── theme.css        # 【デザインの値】色・余白・角丸・文字の大きさ。生の値を書いてよい唯一の場所
 ├── state/           # 【データと状態】API の呼び出し、ウィザードの進み具合、入力中の値。JSX を書かない
 │   ├── api-client.ts  # hono/client のクライアントを作る唯一のファイル
@@ -209,19 +210,19 @@ src/web/
 
 | import する側 ＼ される側 | `state` | `format` | `ui` | `screens` | `contract` | `api/app-type.ts` | 外部ライブラリ |
 | :--- | :---: | :---: | :---: | :---: | :---: | :---: | :--- |
-| `state` | ○ | ○ | ✕ | ✕ | ○ | ○ | `react`・`hono/client`・データ取得のライブラリ |
+| `state` | ○ | ○ | ✕ | ✕ | ○ | ○ | `react`・`hono/client`・`swr` |
 | `format` | ✕ | ○ | ✕ | ✕ | ✕ | ✕ | なし |
 | `ui` | ✕ | ○ | ○ | ✕ | ✕ | ✕ | `react` |
 | `screens` | ○ | ✕ | ○ | ○ | ✕ | ✕ | `react` |
-| `app.tsx` | `state/` の中の、Provider に渡すクライアントを作るファイルだけ | ✕ | ✕ | ○ | ✕ | ✕ | `react`・ルーターのライブラリ・データ取得のライブラリ（Provider だけ） |
+| `app.tsx` | ✕ | ✕ | ✕ | ○ | ✕ | ✕ | `react`・`wouter` |
 | `main.tsx` | ✕ | ✕ | ✕ | ✕ | ✕ | ✕ | `react`・`react-dom/client`。ほかに `./app` と `./theme.css` だけを import する |
 
 - `ui` が `contract` の型を import しないのは、部品を API の形から切り離すためである。API の応答の形が変わっても、直すのは `screens` の詰め替えだけで済む。反対に、部品の見た目を作り直しても、API の呼び出しには触らない。
-- `ui` は props だけで描けるので、偽のデータを渡して見た目を確かめる道具（Storybook など）を後から足せると思います。足すかどうかは段階 5 で決める。
-- ルーターとデータ取得のライブラリは、段階 5 で決める（本書 §3.1）。決めたライブラリは、上の表の行に入れる。
-- ルーターを使うのは `app.tsx` だけとする。データ取得のライブラリを使うのは `state` だけとする。ただし、ライブラリが画面の根元に Provider を置く必要がある場合（例：TanStack Query の `QueryClientProvider`）、その Provider だけは `app.tsx` に置く。Provider に渡すクライアントは `state/` の 1 ファイルで作り、`app.tsx` はそれを import して渡すだけにする。`state` には JSX を書かないので、Provider を `state` に置くことはできない。
-- `Date` を使ってよいのは、`web` の中では `format/date.ts` だけとする（本書 §4.5）。
-- フォルダごとの lint の設定は、`src/web/**` 全体の設定を置き換える（本書 §6.1）。そのため、段階 5 でフォルダごとの設定を書くときは、本書 §2.3 の層の禁止（`domain`・`usecase`・`db`・`runtime`・`api`（`app-type.ts` を除く）・`worker`）を、各フォルダの設定に漏れなく書き直す。`format` のテスト（`*.test.ts`）にも、テスト用の設定を別に置く。
+- `ui` は props だけで描けるので、偽のデータを渡して見た目を確かめる道具（Storybook など）を後から足せると思います。まだ足していない（本書 §3.3）。
+- ルーター（`wouter`）を使うのは `app.tsx` だけとする。データ取得のライブラリ（`swr`）を使うのは `state` だけとする。`swr` は画面の根元に Provider を置かなくても動くので、`app.tsx` には Provider も、Provider に渡すクライアントを作るファイルも置かない。選んだ理由は本書 §3.3 に書く。
+- 例外として、`screens` のテストと `app.tsx` のテスト（`app.test.tsx`）では `swr` を import してよい。テストどうしで `swr` のキャッシュを共有しないよう、`SWRConfig` で包むためである（本節の「テスト」）。
+- `Date` を使ってよいのは、`web` の中では `format/date.ts` だけとする（本書 §4.5）。テストのファイルも例外にしない。
+- フォルダごとの lint の設定は、`src/web/**` 全体の設定を置き換える（本書 §6.1）。そのため、フォルダごとの設定を書き換えるときは、本書 §2.3 の層の禁止（`domain`・`usecase`・`db`・`runtime`・`api`（`app-type.ts` を除く）・`worker`）を、各フォルダの設定に漏れなく書き直す。各フォルダのテスト（`*.test.ts`・`*.test.tsx`）にも、テスト用の設定を別に置く。テストの設定で外部ライブラリを足すときも、本番のコードの設定は緩めない。
 
 #### デザインの値
 
@@ -262,7 +263,20 @@ src/web/
 
 #### テスト
 
-`format` のテストは、対象の横に `*.test.ts` として置き、行・分岐カバレッジ 100% を CI で強制する（本書 §5.1）。`ui`・`state`・`screens` のテストの書き方は、段階 5 でライブラリと合わせて決める。
+`format` のテストは、対象の横に `*.test.ts` として置き、行・分岐カバレッジ 100% を CI で強制する（本書 §5.1）。
+
+`ui`・`state`・`screens` のテストは、Testing Library（`@testing-library/react`）で書き、対象の横に `*.test.ts`・`*.test.tsx` として置く。Vitest の `web` プロジェクトが、jsdom の上で動かす。フォルダごとに確かめることは次のとおりである。
+
+| フォルダ | 確かめること | 書き方 | 例 |
+| :--- | :--- | :--- | :--- |
+| `ui` | props に応じた表示の分かれ方と、操作したときにコールバックが呼ばれること | `render` で props だけを渡して描く。API も `state` も呼ばない | `src/web/ui/expense-form-view.test.tsx` |
+| `state` | 入力の検証、状態の移り変わり、API の呼び出し方 | `renderHook` と `act` でフックだけを動かす。`fetch` は `vi.stubGlobal` で差し替える | `src/web/state/dashboard/use-expense-form.test.ts` |
+| `screens` | `state` と `ui` をつないだ、操作の流れ | `render` で描き、`fireEvent` で操作し、`screen` で結果を探す。`fetch` は `vi.stubGlobal` で差し替える | `src/web/screens/dashboard-screen.test.tsx` |
+
+テストを書くときは、次の 2 点を守る。
+
+- 各テストのファイルで、`afterEach` に `cleanup()` を書く。Vitest の `globals: true` を使っていないので、Testing Library が描いたものを自動では片付けないためである。`fetch` を差し替えたファイルでは、`vi.unstubAllGlobals()` も呼ぶ。
+- `swr` を使うフックを通る画面をテストするときは、`<SWRConfig value={{ provider: () => new Map() }}>` で包む。包まないと、前のテストで取得したデータがキャッシュに残り、次のテストの結果を変えてしまう。
 
 ## 3. ライブラリの選定
 
@@ -283,7 +297,10 @@ src/web/
 | ミューテーションテスト | Stryker（`@stryker-mutator/core` ＋ `@stryker-mutator/vitest-runner`） | 10.1.1 | コードをわざと壊し（例：`<` を `<=` に変える）、テストが落ちるかを確かめる。Vitest 5 で動くことを手元で確認済み |
 | lint とフォーマット | Biome | 2.6.10 | 既定どおり。層ごとの import 禁止、型情報を使う検査、独自ルール（GritQL プラグイン）を書ける（本書 §6） |
 | 日付 | 使わない（自作の `PlainDate`） | ― | JST 固定で夏時間がないので、暦日の計算だけで足りる（本書 §4.5） |
-| 画面 | React ＋ Vite ＋ Tailwind CSS | 19.3.1 ／ 8.4.1 ／ ― | 既定どおり。ルーターやデータ取得のライブラリは、画面に着手するとき（本書 §7 の段階 5）に決める |
+| 画面 | React ＋ Vite ＋ Tailwind CSS | 19.3.1 ／ 8.4.1 ／ ― | 既定どおり |
+| 画面の切り替え（ルーター） | wouter | 3.13.0 | 軽く、この規模の画面には機能が足りる（本書 §3.3）。2026-12-10 の段階 5 の着手時（PR #64）に選んだ |
+| データ取得 | swr | 2.5.1 | 画面の根元に Provider を置かずに使え、`state` の中で完結する（本書 §3.3）。PR #64 で選んだ |
+| 画面のテスト | `@testing-library/react` ＋ jsdom | 16.3.3 ／ 31.1.0 | `ui`・`state`・`screens` のテストを Node.js の上で動かす（本書 §2.5・§3.3）。PR #64 で選んだ |
 
 ### 3.2 採用しないもの
 - **OpenAPI の生成（`@hono/zod-openapi` など）**：API の利用者は、自分の画面と iPhone ショートカットだけである。画面とは `contract` と Hono RPC で型を共有する。ショートカット用の API は 1 本なので、`docs/` に入出力を書けば足りると思います。
@@ -312,6 +329,27 @@ Rust の Result の便利さを 4 つに分けて、候補を比べた。
 - better-result の `TaggedError` は `class ... extends` で書くので使わない。失敗の種類は判別共用体で書く（本書 §4.4）。
 - `#[must_use]` に相当する検査はない。Result を受け取って捨てるミスは、レビューで見る（本書 §6.3）。
 - テストでは、`expect(r).toEqual(Result.ok(x))` のように Result をそのまま比べてよい。better-result の `Ok`・`Err` は `yield*` のために反復可能で、Vitest の `toEqual` は反復可能な値を中身の列として比べてしまう。そこで `vitest.setup.ts` で、成功か失敗かと中身だけで比べるよう Vitest に教えている（初期構築で確認）。
+
+#### ルーターとデータ取得：wouter と swr
+
+このアプリは個人用で、画面は 7 つほどである。そこで、機能の多さより、軽さと、本書 §2.5 のフォルダの分け方に収まることを重く見た。2026-12-10 に、次の候補を比べた（PR #64）。
+
+| 用途 | 候補 | 特徴 | 採否 |
+| :--- | :--- | :--- | :--- |
+| ルーター | **wouter** | 約 2 KB と軽い。フック中心で、`Switch`・`Route`・`useLocation` があれば足りる | 採用 |
+| ルーター | react-router | 事実上の標準だが、機能が厚い。データを読む `loader`・`action` の仕組みが、`state` と Hono RPC の役割と重なる | 不採用 |
+| ルーター | `@tanstack/react-router` | 型の安全なルーティングは強いが、ルートの生成や設定を覚えて保つ手間が大きい | 不採用 |
+| データ取得 | **swr** | 軽い。`useSWR` と `mutate` で、支出の記録・振替のチェック・ウィザードの再開のあとの読み直しを短く書ける。画面の根元に Provider を置かなくてよい | 採用 |
+| データ取得 | `@tanstack/react-query` | 機能は多いが、`QueryClientProvider` と、クライアントを作るファイルを `app.tsx` の側に置く必要がある | 不採用 |
+| データ取得 | 自前の `useState` ＋ `useEffect` | 依存が増えない。ただし画面が増えると、キャッシュの共有や読み直しを、フックごとに書くことになる | 不採用 |
+
+swr を選んだ一番の理由は、Provider が要らないことである。TanStack Query では、`app.tsx` に Provider を置き、そのクライアントを作るファイルを `state` に置くことになる。swr ならデータ取得が `state` の中で閉じ、`app.tsx` は `react` と `wouter` と `screens` だけを読めばよい（本書 §2.5）。
+
+React 19 と TS 7.0.2 で、`wouter`（`Route`・`Switch`・`useLocation`）と `swr`（`useSWR`・`SWRConfig`）を使うコードが型エラーなく通ることを、PR #64 で確かめた。
+
+#### 画面のテスト：Testing Library と jsdom
+
+`ui`・`state`・`screens` のテストには、`@testing-library/react` を使い、jsdom の上で動かす（書き方は本書 §2.5 の「テスト」）。Storybook のような部品のカタログ用の道具は、まだ入れていない。入れるかどうかは後で決める（Issue #62）。
 
 #### Drizzle：安定版 0.45
 - 事実：1.0 は 2026-11-20 の RC 6 が最新で、その RC 6 でもマイグレーションに破壊的な変更が入っている。
@@ -576,10 +614,11 @@ DB から読んだ行も、信用せずに検証してからドメインの型�
 | `db`・`usecase` | 結合テスト | `test/integration/` | Workers ＋ ローカルの D1 | 行とドメインの型の変換、`CHECK` 制約、トリガー［schema §8 Q1］、手順の途中の失敗 | 行・分岐カバレッジ 100%（本書 §8 の確認が前提） |
 | `api` | 結合テスト（シナリオ） | `test/scenarios/` | Workers ＋ ローカルの D1 | 複数の API 呼び出しをまたぐ流れ（本書 §5.3） | 本書 §5.3 のシナリオがすべてある |
 | `web/format` | 単体テスト | 対象の横 | Node.js | 金額・日付の表示形式と、入力の読み取りの境界（例：負の数、`"1,000"`、読めない文字列） | 行・分岐カバレッジ 100% |
+| `web/ui`・`web/state`・`web/screens` | 部品・フック・画面のテスト（Testing Library） | 対象の横（`*.test.ts`・`*.test.tsx`） | Node.js ＋ jsdom | 表示の分かれ方、状態の移り変わり、操作の流れ（本書 §2.5 の「テスト」） | なし（カバレッジの対象に入れていない） |
 
 - 業務計算のテストは `domain` にだけ書く［AGENTS.md §2］。`usecase` や `api` のテストで計算結果の正しさを細かく確かめると、同じことを 2 か所でテストすることになる。
 - `usecase` は、`ports.ts` の型をモックで差し替えず、本物のリポジトリとローカルの D1 でテストする。モックは DB のトリガーや `CHECK` 制約を再現しないので、モックで通ったテストは本番の動きを保証しないためである。
-- Vitest の「プロジェクト」機能で、Node.js で動かすテストと、Workers で動かすテストを分ける。
+- Vitest の「プロジェクト」機能で、Node.js で動かすテスト、jsdom で動かす画面のテスト（`web` プロジェクト）、Workers で動かすテストを分ける。
 
 カバレッジ 100% は、「すべての行と分岐を、少なくとも 1 回は通った」ことしか示さない。結果を確かめないテストでも 100% になる。そこで `domain` と `contract` には、ミューテーションテストを重ねる。
 
@@ -683,13 +722,13 @@ architecture §5.2 の 3 つに 4 を足し、1 と 3 を厳しくしたもの�
 | パラメータープロパティ・`enum`・`namespace` を使わない | `tsconfig.json` の `erasableSyntaxOnly` | 手元で確認済み |
 | テストが計算の誤りを見逃さない | Stryker の `thresholds.break: 100` | 手元で確認済み（生き残りがあると終了コード 1） |
 | `web` の中の依存の向き（本書 §2.5） | Biome `noRestrictedImports` を、`src/web/state/`・`src/web/ui/` などのフォルダごとに `overrides` で設定 | 手元で確認済み（2026-12-07）。`ui` から `state`・`contract`・`api-client`・`hono/client` を、`state` から `ui`・`screens`・`domain`・`db` を検出する。フォルダごとの設定が、`src/web/**` 全体の設定を置き換えることも確かめた |
-| `state` に JSX を書かない | GritQL プラグイン（`src/web/state/` に適用） | 手元で確認済み（2026-12-07。`<div>`・`<br />`・`<>` を検出） |
-| `screens` に HTML の要素・`className`・`style` を書かない | GritQL プラグイン（`src/web/screens/`・`main.tsx`・`app.tsx` に適用） | 手元で確認済み（2026-12-07。`<div>`・`<br />` と `className`・`style` を検出し、`<Card>`・`<Card.Body />`・`app.tsx` の `<QueryClientProvider>` は通す） |
-| `web` に生の値と `style` 属性を書かない | GritQL プラグイン（`src/web/` に適用）。文字列・JSX の属性値・テンプレート文字列を正規表現で検査する | 手元で確認済み（2026-12-07。`bg-[#ff0000]`・テンプレート文字列の中の `text-[13px]`・`#fff`・`bg-red-500`・`text-white`・`fill-black/50`・`[mask-type:luminance]`・`rgba(...)`・`hsla(...)` を検出し、`bg-primary`・`whitespace-nowrap`・`data-open:bg-primary`・`#top`・日本語の文は通す） |
-| `ui` で `fetch`・`window`・`localStorage` を使わない | Biome `noRestrictedGlobals`（`src/web/ui/` に適用） | 手元で確認済み（2026-12-07。`fetch`・`window`） |
-| `web` で `Date` を `format/date.ts` の外で使わない | Biome `noRestrictedGlobals`（`state`・`ui`・`screens`・`main.tsx`・`app.tsx` に適用） | ルールそのものは `domain` で確認済み。`web` の範囲での設定は未確認。段階 5 で確かめる |
+| `state` に JSX を書かない | GritQL プラグイン `web-state.grit`（`src/web/state/` のテスト以外に適用） | 手元で確認済み（2026-12-07。`<div>`・`<br />`・`<>` を検出）。PR #64 で設定に入れ、CI で毎回確かめている |
+| `screens` に HTML の要素・`className`・`style` を書かない | GritQL プラグイン `web-screen.grit`（`src/web/screens/`・`main.tsx`・`app.tsx` のテスト以外に適用） | 手元で確認済み（2026-12-07。`<div>`・`<br />` と `className`・`style` を検出し、`<Card>`・`<Card.Body />`・`app.tsx` の `<QueryClientProvider>` は通す） |
+| `web` に生の値と `style` 属性を書かない | GritQL プラグイン `web-design-values.grit`（`src/web/` のテスト以外に適用）。文字列・JSX の属性値・テンプレート文字列を正規表現で検査する | 手元で確認済み（2026-12-07。`bg-[#ff0000]`・テンプレート文字列の中の `text-[13px]`・`#fff`・`bg-red-500`・`text-white`・`fill-black/50`・`[mask-type:luminance]`・`rgba(...)`・`hsla(...)` を検出し、`bg-primary`・`whitespace-nowrap`・`data-open:bg-primary`・`#top`・日本語の文は通す） |
+| `ui` で `fetch`・`window`・`localStorage` を使わない | Biome `noRestrictedGlobals`（`src/web/ui/` のテスト以外に適用）。フォルダの設定は全体の設定を置き換えるので、`deniedGlobals` には `Date` も並べて 4 つにする。`ui` のテストでは `fetch` を差し替えられるよう、`Date` だけを禁じる | 手元で確認済み（2026-12-07。`fetch`・`window`）。PR #64 で 4 つとも CI で毎回確かめている |
+| `web` で `Date` を `format/date.ts` の外で使わない | Biome `noRestrictedGlobals`（`src/web/` のうち `format/date.ts` を除くすべてに適用。テストも含む） | 確認済み（PR #64）。`.github/scripts/check-lint-rules.mjs` で CI が毎回確かめる |
 | Tailwind の既定の色を使えなくする | `theme.css` の `--color-*: initial;` | 手元で確認済み（2026-12-07、Tailwind 4.3.5。`bg-red-500`・`text-white` が CSS に出力されない） |
-| CSS のファイルは `src/web/theme.css` だけ | CI のスクリプトで `git ls-files 'src/web/**/*.css'` を確かめる | 未作成。段階 5 で画面に着手するときに作る |
+| CSS のファイルは `src/web/theme.css` だけ | `.github/scripts/check-lint-rules.mjs` の中で、`git ls-files --cached --others --exclude-standard -- src/web` から CSS を拾い、`theme.css` の 1 つだけであることと、`theme.css` が実在することを確かめる。まだコミットしていない CSS も見つける | 作成済み（PR #64）。一時ファイル `src/web/extra.css` を置くと CI が落ちることを確かめた |
 | 抑制コメントを `domain`・`usecase` で使わない。Stryker の除外には理由を書く | CI のスクリプト（`.github/scripts/check-suppressions.sh`）で `git grep` し、等価な変異の除外以外があれば失敗させる。除外の行が `: <理由>` で終わっていなければ失敗させる | 作成済み（2026-12-05） |
 
 nursery は、Biome の試験段階のルールである。Biome を更新すると、挙動や名前が変わる可能性があります。そのため Biome の版を固定し、更新するときは本書 §6.1 の確認をやり直す。
@@ -816,7 +855,7 @@ JsDefaultClause() as $x where { register_diagnostic(span=$x, message="default �
 `web` の GritQL プラグインは、次の形で書く（手元で確認済み、2026-12-07）。
 
 ```grit
-// biome-plugins/web-screen.grit（src/web/screens/・src/web/main.tsx・src/web/app.tsx に適用）
+// biome-plugins/web-screen.grit（src/web/screens/・src/web/main.tsx・src/web/app.tsx のテスト以外に適用）
 language js
 
 or {
@@ -836,7 +875,7 @@ or {
 ```
 
 ```grit
-// biome-plugins/web-design-values.grit（src/web/ に適用）。JsxString・JsTemplateChunkElement にも同じ正規表現を当てる
+// biome-plugins/web-design-values.grit（src/web/ のテスト以外に適用）。JsxString・JsTemplateChunkElement にも同じ正規表現を当てる
 language js
 
 or {
@@ -852,7 +891,8 @@ or {
 ```
 
 - 正規表現の中のかっこは、`(?:...)` と書く。ただの `(...)` と書くと、Biome 2.6.10 は「regex pattern matched 1 variables, but expected 0」というエラーを出し、そのファイルの検査を止める。
-- `state` の JSX の禁止は、`JsxElement()`・`JsxSelfClosingElement()`・`JsxFragment()` の 3 つを `or` で並べる。
+- `state` の JSX の禁止（`biome-plugins/web-state.grit`）は、`JsxElement()`・`JsxSelfClosingElement()`・`JsxFragment()` の 3 つを `or` で並べる。
+- `web` の 3 つのプラグインは、どれもテストのファイル（`*.test.ts`・`*.test.tsx`）に当てない（PR #64）。
 
 ### 6.3 機械では強制できないもの
 次の規約は lint で検出できないので、レビュー（[.agents/verifier.md](../.agents/verifier.md)）で確かめる。
@@ -896,4 +936,4 @@ or {
 | Temporal が Workers で使えるか | 調べていない。使えるなら、自作の `PlainDate` を置き換えられる可能性がある | 必要になったとき |
 | Hono RPC で、ルートが増えたときの型検査の速さ | 確認済み（2026-12-10、PR #60）。段階 4 の終わりの時点で、ルートの `tsc --noEmit` は手元で約 2.4 秒、3 構成を通す `npm run typecheck` は手元で約 5.6 秒、CI で約 3.4 秒だった。開発中に都度実行できる速さであり、対処は要らないと判断した | ― |
 | 綴りを間違えた Tailwind のクラスを、機械で検出する方法 | 調べていない。見つからなければ、レビューで見る（本書 §6.3） | 段階 5 |
-| 本書 §2.5 の GritQL プラグインを、実際の画面のコードに当てたときの誤検出 | 小さな例でしか試していない。たとえば、`#add` のように 16 進数の文字だけでできた文字列は、色の値として検出してしまう。Tailwind の任意の値を使うバリアント（`data-[state=open]:`・`aria-[...]:`）も `-[` に一致して検出される。`data-open:`・`aria-expanded:` のような任意の値を使わない書き方は通る | 段階 5 |
+| 本書 §2.5 の GritQL プラグインを、実際の画面のコードに当てたときの誤検出 | 小さな例でしか試していない。たとえば、`#add` のように 16 進数の文字だけでできた文字列は、色の値として検出してしまう。Tailwind の任意の値を使うバリアント（`data-[state=open]:`・`aria-[...]:`）も `-[` に一致して検出される。`data-open:`・`aria-expanded:` のような任意の値を使わない書き方は通る。PR #64 で設定に入れた時点では、段階 3 の最小限の画面に誤検出はなかった | 段階 5 |
