@@ -375,6 +375,6 @@ export const settlementTransfers = sqliteTable(
     check(
       "settlement_transfers_amount_check",
       sql`typeof(${t.amount}) = 'integer' AND ${t.amount} >= 1`,
-    ),
+    ),    index("settlement_transfers_settlement").on(t.settlementId),
   ],
 );

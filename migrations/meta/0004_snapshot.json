@@ -1,7 +1,7 @@
 {
   "version": "6",
   "dialect": "sqlite",
-  "id": "64f00ba9-c143-4be1-90b4-3f52bca12836",
+  "id": "4b47e26a-3932-44bb-924f-c28be7ebee4c",
   "prevId": "1647b91b-5301-48bf-8e42-3e396af98d7d",
   "tables": {
     "categories": {
@@ -882,7 +882,15 @@
           "autoincrement": false
         }
       },
-      "indexes": {},
+      "indexes": {
+        "settlement_transfers_settlement": {
+          "name": "settlement_transfers_settlement",
+          "columns": [
+            "settlement_id"
+          ],
+          "isUnique": false
+        }
+      },
       "foreignKeys": {
         "settlement_transfers_settlement_id_settlements_id_fk": {
           "name": "settlement_transfers_settlement_id_settlements_id_fk",

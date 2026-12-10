@@ -11,6 +11,9 @@ CREATE TABLE `settlement_transfers` (
 	CONSTRAINT "settlement_transfers_label_check" CHECK(("settlement_transfers"."kind" = 'extra_repayment' AND "settlement_transfers"."label" IS NOT NULL AND length(trim("settlement_transfers"."label")) > 0) OR ("settlement_transfers"."kind" <> 'extra_repayment' AND "settlement_transfers"."label" IS NULL)),
 	CONSTRAINT "settlement_transfers_amount_check" CHECK(typeof("settlement_transfers"."amount") = 'integer' AND "settlement_transfers"."amount" >= 1)
 );
+--> statement-breakpoint
+CREATE INDEX `settlement_transfers_settlement` ON `settlement_transfers` (`settlement_id`);
+--> statement-breakpoint
 -- ステップ 3・4 の確認後に記録が変わったら、確定バッチ全体を戻す。
 CREATE TRIGGER verify_settlement_completion
 BEFORE UPDATE OF status ON settlements
