@@ -4,6 +4,7 @@
 改訂：2026-12-06（外部払い実績の上限を 1兆円へ変更、合計上限の扱い、初回セットアップと初回精算、下書き再開時のマスタ反映、およびトリガーによる整合性保護を反映）
 改訂：2026-12-08（マスタ一覧の同時更新検知用の版列とトリガー、およびショートカット既定カテゴリとアーカイブの整合性保護トリガーを反映）
 改訂：2026-12-09（PR #45 の `settlements`・`settlement_cost_lines` 実装に合わせて CHECK 制約と下書き再開時の反映タイミングを反映）
+改訂：2026-12-10（PR #60 のマイグレーション 0004 に合わせて、`settlement_transfers` と精算完了時の照合トリガーを反映）
 
 本ドキュメントは、Cloudflare D1（SQLite）上のテーブル定義と、それぞれが要件のどこに対応するかを定める。業務要件と計算式の正本は [要件定義書](requirements.md)、技術構成と型規約の正本は [アーキテクチャ・開発ガイドライン](architecture.md) であり、ここでは転記せず節番号で参照する。前提とする要件は、2026-12-06 時点の要件定義書である。
 
@@ -235,9 +236,10 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな読み書きトランザクションを実行できない。D1 のバッチ実行は全体が成功するかロールバックされるかを保証するものの、途中で読み取った値に応じて処理を分岐させることはできない。そのため、「事前条件を照合してから書き込む」必要がある次の 4 点については、SQLite トリガー内の `RAISE(ABORT, ...)` で書き込み（バッチの場合は全体）を中断させる。
 
 - **閉じたサイクルへの書き込み防止**：`expenses`・`debit_top_ups` に対する追加・修正・削除時、対象サイクルの `closed_at` が NULL でなければ失敗させる。精算完了でサイクルが閉じる瞬間に、ショートカット経由の支出が確定済みサイクルへ紛れ込むのを防ぐ［要件 §5.2］。
-- **精算完了時の最新状態照合**：`settlements.status` を `completed` へ更新する際、以下のいずれかに該当すれば失敗させる（本書 §5.1）。
+- **精算完了時の最新状態照合**（`verify_settlement_completion`）：`settlements.status` を `draft` から `completed` へ更新する際、以下のいずれかに該当すれば失敗させる（本書 §5.1）。照合には `IS NOT` を使うので、片方が NULL の場合も一致しないとみなす。
   - `debit_balance_change_count` が対象サイクルの `debit_change_count` と一致しない。
   - `external_recorded_total` が対象サイクルの最新の外部払い合計と一致しない。
+  - 下書きの入力・明細行や設定の照合はトリガーでは行わず、確定バッチの各文の条件で行う［domain-design §7.5.1］。
 - **マスタ一覧の同時更新検知**（`settings_category_revision_guard`・`settings_recurring_cost_revision_guard`）：`categories`・`recurring_costs` の一括更新バッチの先頭で `settings.category_revision` または `settings.recurring_cost_revision` を「読んだ版 + 1」へ更新する。その前に別の更新が割り込んで版が進んでいれば中断し、バッチ全体を取り消す［domain-design §7.2.1］。
 - **ショートカット既定カテゴリとアーカイブの整合性保護**（`settings_shortcut_category_guard`・`categories_shortcut_default_guard`）：
   - `settings.shortcut_default_category_id` を非 NULL に更新するとき、対象カテゴリが存在しないかアーカイブ済みなら中断する。
@@ -352,6 +354,7 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 - 表全体の `CHECK` で、`kind = 'extra_repayment'` なら `label` が空文字でない非 NULL、それ以外なら `label` が NULL であることを強制する。
 - `debit_return` は「デビット口座 → メイン口座（余剰回収）」、`savings_withdrawal` は赤字時の「貯金口座 → メイン口座（補填）」である［要件 §5.3-5］。
 - 行は精算の完了時に作る。チェック状態は、完了後も履歴画面から更新できる［要件 §5.3-6・§5.6］。
+- `settlement_id` の外部キーは `ON DELETE RESTRICT` とし、インデックス `settlement_transfers_settlement` を張る（本書 §1.7）。
 
 ### 5.4 直近の精算の取り消し
 

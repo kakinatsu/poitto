@@ -1,6 +1,7 @@
 # ぽいっとすいーぷ（poitto） UI 設計書
 
 作成：2026-12-08（ステップ 2 のキー画面プロトタイプによる合意を反映）
+改訂：2026-12-10（§7.3 のバックエンド実装状況を、PR #58・#59・#60 の実装に合わせて更新）
 
 本書は、家計管理アプリ「ぽいっとすいーぷ（poitto）」における情報設計・デザインシステム・各画面の振る舞いと UI 品質基準の正本である。段階 5（画面の本実装）をエージェントが自走実装し、利用者とレビュー担当が客観的に妥当性を判断できる外枠を定める。
 
@@ -356,17 +357,17 @@ MVP 全画面で必要なアイコンはナビゲーション 5 種・矢印・�
 
 具体的な作業順や PR の切り方は本書に固定せず、段階 5 の着手時に GitHub Issue で都度決める（[コード構成・コーディング規約](coding-guide.md) §7 の大枠のみに従う）。
 
-一方、`src/contract/` に契約が定義済みであっても、バックエンドの実装（`usecase`・`db`・`api`）が無ければ画面は動作しない。段階 4（Issues #38〜#41）で実装される API と段階 4 対象外の未実装 API の区別は次のとおりとし、各画面は対応する API が揃った単位から接続する。
+一方、`src/contract/` に契約が定義済みであっても、バックエンドの実装（`usecase`・`db`・`api`）が無ければ画面は動作しない。各画面が使う API の実装状況は次のとおりである。画面は、対応する API が揃った単位から接続する。
 
-| 画面・機能単位 | 接続に必要なバックエンド API | バックエンド実装状況（段階 4 時点の目安） |
+| 画面・機能単位 | 接続に必要なバックエンド API | バックエンド実装状況（2026-12-10 時点） |
 | :--- | :--- | :--- |
 | 基盤・共通部品・`theme.css`・lint 強化 | なし | 段階 3 完了時点で着手可 |
 | ホーム（3 層刷新）・クイック支出登録 | `GET /api/dashboard`、`POST /api/expenses` | 段階 3 で実装済み |
 | 初回定期支出案内・設定（定期支出／カテゴリ／基本設定） | `GET`・`PUT /api/categories`、`GET`・`PUT /api/recurring-costs`、`GET`・`PUT /api/settings` | カテゴリは段階 3 済み、定期支出・設定は段階 4（#38） |
-| 月次精算ウィザード（Step 1〜5・確定・Step 6 直後の振替表示と直近取り消し） | `GET`・`POST /api/settlement/draft`、`PUT .../steps/:step`、`POST .../complete`、`POST /api/settlements/latest/undo` | 段階 4（#38・#39・#41） |
-| 明細一覧・編集削除・途中補充 | `GET /api/expenses`、`PATCH`・`DELETE /api/expenses/:id`、`GET`・`POST /api/top-ups`、`PATCH`・`DELETE /api/top-ups/:id` | **段階 4 対象外**（先行実装が必要） |
+| 月次精算ウィザード（Step 1〜5・確定・Step 6 直後の振替表示と直近取り消し） | `GET`・`POST /api/settlement/draft`、`PUT .../steps/:step`、`POST .../complete`、`POST /api/settlements/latest/undo` | 実装済み（段階 4、#38・#39・#41） |
+| 明細一覧・編集削除・途中補充 | `GET /api/expenses`、`PATCH`・`DELETE /api/expenses/:id`、`GET`・`POST /api/top-ups`、`PATCH`・`DELETE /api/top-ups/:id` | 実装済み（#52、PR #59）。対象は今のサイクルの明細だけ［domain-design §7.4］ |
 | 精算ハブの履歴一覧・詳細・振替チェック永続化（Step 6 含む） | `GET /api/settlements`、`PATCH /api/settlements/:id/transfers/:transferId` | **段階 4 対象外**（先行実装が必要） |
-| 明細出力（Markdown） | `GET /api/statement` | **段階 4 対象外**（契約策定＋先行実装が必要） |
+| 明細出力（Markdown） | `GET /api/statement` | 実装済み（#54、PR #58）。サイクルの指定だけに対応し、任意の期間の指定は未対応［domain-design §7.6］ |
 | 通知・Web Push 購読／配信 | `POST`・`DELETE /api/push-subscriptions`、`sendReminders`（Cron・VAPID 設定） | **段階 4 対象外**（先行実装が必要。PWA のホーム画面追加案内のみなら先行可） |
 
 ## 8. 確認・検証の方法
