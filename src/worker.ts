@@ -4,6 +4,7 @@ import { database } from "./db/client";
 import { categoryRepository } from "./db/repositories/category-repository";
 import { dashboardRepository } from "./db/repositories/dashboard-repository";
 import { expenseRepository } from "./db/repositories/expense-repository";
+import { recordRepository } from "./db/repositories/record-repository";
 import { recurringCostRepository } from "./db/repositories/recurring-cost-repository";
 import { settingsRepository } from "./db/repositories/settings-repository";
 import { settlementRepository } from "./db/repositories/settlement-repository";
@@ -46,6 +47,7 @@ export default {
       setup: setupRepository(db),
       categories: categoryRepository(db),
       expenses: expenseRepository(db),
+      records: recordRepository(db),
       recurringCosts: recurringCostRepository(db),
       settings: settingsRepository(db),
       settlements: settlementRepository(db),

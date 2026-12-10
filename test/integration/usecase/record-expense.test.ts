@@ -9,6 +9,7 @@ import { Id } from "../../../src/domain/ids";
 import { Yen } from "../../../src/domain/money/yen";
 import { NonEmptyText } from "../../../src/domain/non-empty-text";
 import { updateCategories } from "../../../src/usecase/category/categories";
+import { editExpense, editTopUp, recordTopUp } from "../../../src/usecase/expense/manage-records";
 import {
   type RecordExpenseInput,
   recordExpense,
@@ -153,6 +154,11 @@ describe("recordExpense の合計の上限（要件 §6 合計の上限）", () 
     expect(
       (await recordExpense(deps, entry({ amount: Yen.input.positive(1_000).unwrap() }))).isOk(),
     ).toBe(true);
+    expect(
+      await editExpense(deps, Id.of<"Expense">(10001).unwrap(), {
+        amount: Yen.input.positive(1001).unwrap(),
+      }),
+    ).toEqual(Result.err({ type: "AboveTotalLimit", scope: "cycle_expenses" }));
     expect(await recordExpense(deps, entry({ amount: Yen.input.positive(1).unwrap() }))).toEqual(
       Result.err({ type: "AboveTotalLimit", scope: "cycle_expenses" }),
     );
@@ -175,7 +181,72 @@ describe("recordExpense の合計の上限（要件 §6 合計の上限）", () 
     expect(await recordExpense(deps, entry({ occurredOn: date(2026, 12, 3) }))).toEqual(
       Result.err({ type: "AboveTotalLimit", scope: "week_expenses" }),
     );
+    const original = (await recordExpense(deps, entry())).unwrap();
+    expect(await editExpense(deps, original.id, { occurredOn: date(2026, 12, 3) })).toEqual(
+      Result.err({ type: "AboveTotalLimit", scope: "week_expenses" }),
+    );
     // 次の週の 12/7 は受け付ける
     expect((await recordExpense(deps, entry())).isOk()).toBe(true);
+  });
+});
+
+describe("明細の変更", () => {
+  it("発生日・カテゴリの変更とアーカイブ済みの選択", async () => {
+    const deps = await setUpDeps();
+    const old = (await recordExpense(deps, entry())).unwrap();
+    const categoryId = Id.of<"Category">(2).unwrap();
+    expect(
+      (await editExpense(deps, old.id, { categoryId, occurredOn: date(2026, 12, 4) })).unwrap(),
+    ).toMatchObject({ categoryId, paymentKind: "debit", occurredOn: date(2026, 12, 4) });
+    expect(await editExpense(deps, old.id, { categoryId: Id.of<"Category">(3).unwrap() })).toEqual(
+      Result.err({ type: "CategoryArchived" }),
+    );
+    expect(await editExpense(deps, old.id, { categoryId: Id.of<"Category">(99).unwrap() })).toEqual(
+      Result.err({ type: "CategoryNotFound", id: 99 }),
+    );
+  });
+  it("途中補充の合計が上限のとき増額と追加だけを拒む", async () => {
+    const deps = await setUpDeps();
+    const old = (
+      await recordTopUp(deps, {
+        amount: Yen.input.positive(99999999).unwrap(),
+        occurredOn: date(2026, 12, 4),
+      })
+    ).unwrap();
+    await env.DB.prepare(`WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i+1 FROM n WHERE i<9999)
+ INSERT INTO debit_top_ups (cycle_id,occurred_on,amount,created_at,updated_at) SELECT 1,'2026-12-04',100000000,'x','x' FROM n`).run();
+    const one = Yen.input.positive(1).unwrap();
+    expect((await recordTopUp(deps, { amount: one })).isOk()).toBe(true);
+    expect(await recordTopUp(deps, { amount: one })).toEqual(
+      Result.err({ type: "AboveTotalLimit", scope: "cycle_top_ups" }),
+    );
+    expect(
+      await editTopUp(deps, old.id, { amount: Yen.input.positive(100000000).unwrap() }),
+    ).toEqual(Result.err({ type: "AboveTotalLimit", scope: "cycle_top_ups" }));
+    expect(
+      (await editTopUp(deps, old.id, { occurredOn: date(2026, 12, 5) })).unwrap().occurredOn,
+    ).toBe(date(2026, 12, 5));
+  });
+  it("読み取り後に別の操作が明細を削除しても書き戻さない", async () => {
+    const deps = await setUpDeps();
+    const expense = (await recordExpense(deps, entry())).unwrap();
+    const topUp = (await recordTopUp(deps, { amount: expense.amount })).unwrap();
+    const records = {
+      ...deps.records,
+      updateExpense: async (...args: Parameters<typeof deps.records.updateExpense>) => {
+        await deps.records.deleteExpense(args[0], args[1]);
+        return deps.records.updateExpense(...args);
+      },
+      updateTopUp: async (...args: Parameters<typeof deps.records.updateTopUp>) => {
+        await deps.records.deleteTopUp(args[0], args[1]);
+        return deps.records.updateTopUp(...args);
+      },
+    };
+    expect(await editExpense({ ...deps, records }, expense.id, { memo: null })).toEqual(
+      Result.err({ type: "RecordNotFound", resource: "expense" }),
+    );
+    expect(await editTopUp({ ...deps, records }, topUp.id, { memo: null })).toEqual(
+      Result.err({ type: "RecordNotFound", resource: "top_up" }),
+    );
   });
 });

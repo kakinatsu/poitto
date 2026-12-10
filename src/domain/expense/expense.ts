@@ -79,3 +79,7 @@ export const newExpense = (
     source: entry.source,
   });
 };
+
+export type DebitTopUp = Pick<Expense, "cycleId" | "occurredOn" | "amount" | "memo"> & {
+  readonly id: import("../ids").DebitTopUpId;
+};

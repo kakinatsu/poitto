@@ -18,6 +18,11 @@ import type { NotSetUp } from "../usecase/setup/require-setup";
 
 /** api が扱う、ユースケースの想定内の失敗 */
 export type UsecaseError =
+  | { readonly type: "RecordNotFound"; readonly resource: "expense" | "top_up" }
+  | {
+      readonly type: "AboveTotalLimit";
+      readonly scope: "cycle_top_ups" | "cycle_expenses" | "week_expenses";
+    }
   | NotSetUp
   | { readonly type: "AlreadySetUp" }
   | OccurredOnError
@@ -75,6 +80,8 @@ export const toFailure = (error: UsecaseError): Failure => {
         earliest: PlainDate.toIsoString(error.earliest),
         latest: PlainDate.toIsoString(error.latest),
       });
+    case "RecordNotFound":
+      return failure(404, { type: "NotFound", resource: error.resource });
     case "CategoryNotFound":
       return failure(404, { type: "NotFound", resource: "category" });
     case "DefaultCategoryNotSet":
