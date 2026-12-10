@@ -18,6 +18,7 @@ import type { NotSetUp } from "../usecase/setup/require-setup";
 
 /** api が扱う、ユースケースの想定内の失敗 */
 export type UsecaseError =
+  | { readonly type: "CycleNotFound" }
   | { readonly type: "RecordNotFound"; readonly resource: "expense" | "top_up" }
   | {
       readonly type: "AboveTotalLimit";
@@ -70,6 +71,8 @@ export const malformedBody: Failure = failure(400, {
 
 export const toFailure = (error: UsecaseError): Failure => {
   switch (error.type) {
+    case "CycleNotFound":
+      return failure(404, { type: "NotFound", resource: "cycle" });
     case "NotSetUp":
       return failure(409, { type: "NotSetUp" });
     case "AlreadySetUp":

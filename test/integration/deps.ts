@@ -12,6 +12,7 @@ import { recurringCostRepository } from "../../src/db/repositories/recurring-cos
 import { settingsRepository } from "../../src/db/repositories/settings-repository";
 import { settlementRepository } from "../../src/db/repositories/settlement-repository";
 import { setupRepository } from "../../src/db/repositories/setup-repository";
+import { statementRepository } from "../../src/db/repositories/statement-repository";
 import { Instant } from "../../src/domain/calendar/instant";
 import type { Clock } from "../../src/usecase/ports";
 
@@ -52,5 +53,6 @@ export const buildDeps = (start: Instant) => {
     settings: settingsRepository(db),
     settlements: settlementRepository(db),
     dashboard: dashboardRepository(db),
+    statements: statementRepository(db),
   };
 };

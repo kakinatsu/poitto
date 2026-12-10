@@ -20,6 +20,14 @@ import type {
 import type { InitialSetup, Settings } from "../domain/settings/settings";
 import type { CurrentCycleTotals, SettlementDraft } from "../domain/settlement/settlement-draft";
 
+import type { Adjustments, StatementRows } from "../domain/statement/render-statement";
+
+export interface StatementRepository {
+  load(
+    id: CycleId,
+  ): Promise<{ readonly rows: StatementRows; readonly adjustments: Adjustments | null } | null>;
+}
+
 export interface Clock {
   now(): Instant;
 }
