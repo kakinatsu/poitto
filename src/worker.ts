@@ -8,6 +8,7 @@ import { recurringCostRepository } from "./db/repositories/recurring-cost-reposi
 import { settingsRepository } from "./db/repositories/settings-repository";
 import { settlementRepository } from "./db/repositories/settlement-repository";
 import { setupRepository } from "./db/repositories/setup-repository";
+import { statementRepository } from "./db/repositories/statement-repository";
 import { accessKeys } from "./runtime/access-keys";
 import { systemClock } from "./runtime/clock";
 
@@ -50,6 +51,7 @@ export default {
       settings: settingsRepository(db),
       settlements: settlementRepository(db),
       dashboard: dashboardRepository(db),
+      statements: statementRepository(db),
       clock: systemClock,
       access: accessConfig(env),
       ...(env.SHORTCUT_TOKEN === undefined ? {} : { shortcutToken: env.SHORTCUT_TOKEN }),
