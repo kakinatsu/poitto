@@ -91,7 +91,7 @@ export const settlementCompletionRepository = (
             .returning({ id: settlementTransfers.id, sortOrder: settlementTransfers.sortOrder }),
           db
             .insert(cycles)
-            .select(sql`SELECT NULL,${time},${budget},${budget},0,NULL FROM settlements s JOIN cycles c ON c.id=s.cycle_id
+            .select(sql`SELECT NULL,${time},${budget},${budget},0,NULL,0 FROM settlements s JOIN cycles c ON c.id=s.cycle_id
             WHERE s.id=${draft.id} AND s.status='draft' AND c.closed_at=${time}`),
           db
             .update(settlements)
