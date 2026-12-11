@@ -4,6 +4,7 @@
 改訂：2026-12-07（Cloudflare ダッシュボード中心の手順へ整理、カスタムドメインのダッシュボード管理方針を明記）
 改訂：2026-12-08（段階 3 の本番実機確認の結果を §6 と手順 6・7 に反映）
 改訂：2026-12-09（PR #47 のショートカット連携に合わせて、Access 例外・SHORTCUT_TOKEN・iPhone ショートカットの設定と動作確認手順を追加）
+改訂：2026-12-11（検査の中身に画面のビルドを追加（§1））
 
 本書は、main ブランチへのマージで Cloudflare Workers と D1 に自動デプロイするしくみについて、次の 3 点を定める。
 
@@ -17,7 +18,7 @@
 
 main に push されると（PR をマージすると）、GitHub Actions が次の順に実行する。前の段が失敗したら、後の段は実行しない。
 
-1. **検査**：PR と同じ検査（`.github/workflows/ci.yml`）を実行する。中身は `biome ci --error-on-warnings .`、`tsc --noEmit`、`vitest run --coverage`、`stryker run` などである［architecture §5.2、coding-guide §6］。
+1. **検査**：PR と同じ検査（`.github/workflows/ci.yml`）を実行する。中身は `biome ci --error-on-warnings .`、`tsc --noEmit`、`vite build`、`vitest run --coverage`、`stryker run` などである［architecture §5.2、coding-guide §6］。
 2. **wrangler.toml の生成**：`wrangler.toml.example` の `__D1_DATABASE_ID__` を、Secrets の値で置き換える［architecture §4.2］。
 3. **D1 マイグレーションの適用**：`wrangler d1 migrations apply poitto --remote` を実行する。
 4. **Worker のデプロイ**：`wrangler deploy` を実行する。
