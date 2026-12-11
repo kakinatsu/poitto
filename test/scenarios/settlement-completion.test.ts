@@ -343,3 +343,59 @@ it("精算を終えたサイクルの目安日には振り返りだけを送る"
   await sendReminders({ ...deps, send });
   expect(send).toHaveBeenCalledTimes(1);
 });
+
+it("完了3日後の並行Cronは購読ごとに一度送り、一時失敗した購読だけを再試行する", async () => {
+  const { deps, call } = await setup();
+  deps.clock.set(jst("2026-12-27T09:00"));
+  await prepare(call);
+  success(await complete(call));
+  const settings = GetSettingsResponse.parse((await call("GET", "/api/settings")).body);
+  expect((await call("PUT", "/api/settings", { ...settings, pushEnabled: true })).status).toBe(200);
+  const sub = (name: string) => ({
+    endpoint: `https://push.example.invalid/${name}`,
+    keys: { auth: "abc", p256dh: "xyz" },
+  });
+  const good = sub("good"),
+    bad = sub("bad"),
+    temporary = sub("temporary");
+  for (const item of [good, bad, temporary])
+    expect((await call("POST", "/api/push-subscriptions", item)).status).toBe(204);
+  deps.clock.set(jst("2026-12-30T09:00"));
+  const send = vi.fn<PushSender>(async (item) => {
+    if (item.endpoint === temporary.endpoint) throw new Error("503");
+    return item.endpoint === bad.endpoint ? "expired" : "sent";
+  });
+  const run = () => sendReminders({ ...deps, send });
+  const results = await Promise.all([run(), run()]);
+  expect(results.some((r) => r.isErr())).toBe(true);
+  expect(send.mock.calls.filter(([item]) => item.endpoint === good.endpoint)).toEqual([
+    [good, "昨日の振り返りをしましょう。"],
+  ]);
+  expect(await deps.reminders.list()).toEqual([good, temporary]);
+  send.mockClear().mockResolvedValue("sent");
+  expect((await run()).isOk()).toBe(true);
+  expect(send.mock.calls).toEqual([[temporary, "昨日の振り返りをしましょう。"]]);
+  deps.clock.set(jst("2026-12-31T09:00"));
+  await run();
+  expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("目安日翌日に通知したサイクルを後日精算しても振り返りを重ねない", async () => {
+  const { deps, call } = await setup();
+  const settings = GetSettingsResponse.parse((await call("GET", "/api/settings")).body);
+  await call("PUT", "/api/settings", { ...settings, pushEnabled: true, reminderOffsetDays: 3 });
+  await call("POST", "/api/push-subscriptions", {
+    endpoint: "https://push.example.invalid/sub",
+    keys: { auth: "abc", p256dh: "xyz" },
+  });
+  const send = vi.fn<PushSender>().mockResolvedValue("sent");
+  deps.clock.set(jst("2026-12-29T09:00"));
+  await sendReminders({ ...deps, send });
+  expect(send).toHaveBeenCalledTimes(1);
+  deps.clock.set(jst("2026-12-30T09:00"));
+  await prepare(call);
+  success(await complete(call));
+  deps.clock.set(jst("2026-12-31T09:00"));
+  await sendReminders({ ...deps, send });
+  expect(send).toHaveBeenCalledTimes(1);
+});

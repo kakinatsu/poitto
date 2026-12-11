@@ -255,7 +255,10 @@ export interface ReminderRepository {
   remove(endpoint: string): Promise<void>;
   removeExpired(subscription: PushSubscriptionRecord): Promise<void>;
   list(): Promise<readonly PushSubscriptionRecord[]>;
-  latestCompletion(): Promise<Instant | null>;
+  latestCompletion(): Promise<{ cycleId: CycleId; at: Instant } | null>;
+  startReflection(cycleId: CycleId): Promise<void>;
+  claimReflection(cycleId: CycleId, endpoint: string): Promise<boolean>;
+  retryReflection(cycleId: CycleId, endpoint: string): Promise<void>;
 }
 
 export type PushSender = (

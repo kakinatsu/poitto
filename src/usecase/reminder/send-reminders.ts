@@ -21,22 +21,39 @@ export const sendReminders = async (deps: {
   );
   const completed = await deps.reminders.latestCompletion();
   const elapsed = target.isOk() ? PlainDate.daysBetween(target.value, today) : null;
-  const afterCompletion =
-    completed !== null && PlainDate.daysBetween(PlainDate.fromInstant(completed), today) === 1;
-  const messages = [
-    ...(elapsed === 0 ? ["精算の目安日です。"] : []),
-    ...(afterCompletion || elapsed === 1 ? ["昨日の振り返りをしましょう。"] : []),
+  const reflectionCycles = [
+    ...(completed !== null && PlainDate.daysBetween(PlainDate.fromInstant(completed.at), today) >= 1
+      ? [completed.cycleId]
+      : []),
+    ...(elapsed === 1 ? [cycle.id] : []),
   ];
-  if (messages.length === 0) return Result.ok(undefined);
+  if (elapsed !== 0 && reflectionCycles.length === 0) return Result.ok(undefined);
+  for (const id of reflectionCycles) await deps.reminders.startReflection(id);
   const subscriptions = await deps.reminders.list();
   const results = await Promise.allSettled(
     subscriptions.map(async (subscription) => {
-      if ((await deps.send(subscription, messages.join(" "))) === "expired") {
-        await deps.reminders.removeExpired(subscription);
+      const claimed = (
+        await Promise.all(
+          reflectionCycles.map(async (id) =>
+            (await deps.reminders.claimReflection(id, subscription.endpoint)) ? [id] : [],
+          ),
+        )
+      ).flat();
+      const messages = [
+        ...(elapsed === 0 ? ["精算の目安日です。"] : []),
+        ...(claimed.length ? ["昨日の振り返りをしましょう。"] : []),
+      ];
+      if (!messages.length) return true;
+      const outcome = await deps.send(subscription, messages.join(" ")).catch(() => "failed");
+      if (outcome === "failed") {
+        for (const id of claimed) await deps.reminders.retryReflection(id, subscription.endpoint);
+        return false;
       }
+      if (outcome === "expired") await deps.reminders.removeExpired(subscription);
+      return true;
     }),
   );
-  return results.some((result) => result.status === "rejected")
+  return results.some((result) => result.status === "rejected" || !result.value)
     ? Result.err("DeliveryFailed")
     : Result.ok(undefined);
 };

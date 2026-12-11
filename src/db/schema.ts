@@ -7,6 +7,7 @@ import {
   check,
   index,
   integer,
+  primaryKey,
   sqliteTable,
   text,
   uniqueIndex,
@@ -107,6 +108,7 @@ export const cycles = sqliteTable(
     variableBudget: integer("variable_budget").notNull(),
     debitChangeCount: integer("debit_change_count").notNull().default(0),
     closedAt: text("closed_at"),
+    reflectionStarted: integer("reflection_started").notNull().default(0),
   },
   (t) => [
     check(
@@ -387,3 +389,17 @@ export const pushSubscriptions = sqliteTable("push_subscriptions", {
   auth: text("auth").notNull(),
   createdAt: text("created_at").notNull(),
 });
+
+export const reflectionDeliveries = sqliteTable(
+  "reflection_deliveries",
+  {
+    cycleId: integer("cycle_id")
+      .notNull()
+      .references(() => cycles.id, { onDelete: "cascade" }),
+    subscriptionId: integer("subscription_id")
+      .notNull()
+      .references(() => pushSubscriptions.id, { onDelete: "cascade" }),
+    claimed: integer("claimed").notNull().default(0),
+  },
+  (t) => [primaryKey({ columns: [t.cycleId, t.subscriptionId] })],
+);
