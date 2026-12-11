@@ -13,7 +13,9 @@
 #   - テストでだけ渡すバインディングの型が、本番の型検査に漏れていないか
 #
 # 文書だけを変えた PR では、上の検査をすべてスキップし、ジョブを成功させる。
-# 文書は、docs/ 配下・.agents/ 配下・拡張子 .md のファイルとする（deploy.yml の paths-ignore と同じ範囲）。
+# 文書は、拡張子 .md のファイルとする。Biome は .md だけを検査の対象外にしていて、
+# docs/ や .agents/ に置いた .md 以外のファイル（.ts・.json など）は検査するためである。
+# deploy.yml の paths-ignore は本番に載るかどうかの判定なので、範囲が違う。
 # 判定できないとき（PR 以外のイベント、比較元が取れない、差分が空、git diff の失敗）は、すべての検査を動かす。
 #
 # 必須チェックにする前提で、次のように組んでいる（Migration guard と同じ理由。docs/deployment.md §3.1）。
@@ -59,10 +61,7 @@ jobs:
             set +e
             git diff --quiet --no-renames "${BASE_SHA}...HEAD"
             any=$?
-            git diff --quiet --no-renames "${BASE_SHA}...HEAD" -- . \
-              ':(exclude,glob)docs/**' \
-              ':(exclude,glob).agents/**' \
-              ':(exclude,glob)**/*.md'
+            git diff --quiet --no-renames "${BASE_SHA}...HEAD" -- . ':(exclude,glob)**/*.md'
             non_docs=$?
             set -e
             if [ "$any" = 1 ] && [ "$non_docs" = 0 ]; then
