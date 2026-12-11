@@ -379,3 +379,11 @@ export const settlementTransfers = sqliteTable(
     index("settlement_transfers_settlement").on(t.settlementId),
   ],
 );
+
+export const pushSubscriptions = sqliteTable("push_subscriptions", {
+  id: integer("id").primaryKey(),
+  endpoint: text("endpoint").notNull().unique(),
+  p256dh: text("p256dh").notNull(),
+  auth: text("auth").notNull(),
+  createdAt: text("created_at").notNull(),
+});

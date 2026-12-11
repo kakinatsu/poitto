@@ -9,6 +9,7 @@ import { dashboardRepository } from "../../src/db/repositories/dashboard-reposit
 import { expenseRepository } from "../../src/db/repositories/expense-repository";
 import { recordRepository } from "../../src/db/repositories/record-repository";
 import { recurringCostRepository } from "../../src/db/repositories/recurring-cost-repository";
+import { reminderRepository } from "../../src/db/repositories/reminder-repository";
 import { settingsRepository } from "../../src/db/repositories/settings-repository";
 import { settlementRepository } from "../../src/db/repositories/settlement-repository";
 import { setupRepository } from "../../src/db/repositories/setup-repository";
@@ -45,6 +46,7 @@ export const buildDeps = (start: Instant) => {
   return {
     db,
     clock: testClock(start),
+    reminders: reminderRepository(db),
     setup: setupRepository(db),
     categories: categoryRepository(db),
     expenses: expenseRepository(db),

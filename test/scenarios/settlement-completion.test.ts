@@ -1,5 +1,5 @@
 import { env } from "cloudflare:workers";
-import { beforeAll, expect, it } from "vitest";
+import { beforeAll, expect, it, vi } from "vitest";
 import { createApp } from "../../src/api/app";
 import { ErrorResponse } from "../../src/contract/error";
 import { RecordExpenseResponse } from "../../src/contract/expense";
@@ -11,6 +11,8 @@ import {
 } from "../../src/contract/settlement";
 import { SettlementDraftResponse } from "../../src/contract/settlement-draft";
 import { ShortcutExpenseResponse } from "../../src/contract/shortcut";
+import type { PushSender } from "../../src/usecase/ports";
+import { sendReminders } from "../../src/usecase/reminder/send-reminders";
 import { completeSettlement } from "../../src/usecase/settlement/settlement-completion";
 import { buildDeps, jst, useFreshDatabase } from "../integration/deps";
 import { AUDIENCE, accessToken, createKey, TEAM_DOMAIN, type TestKey } from "./access-token";
@@ -322,4 +324,22 @@ it("精算の履歴と振替チェックは、セットアップ前なら NotSet
     expect(response.status).toBe(409);
     expect(ErrorResponse.parse(response.body).error).toEqual({ type: "NotSetUp" });
   }
+});
+
+it("精算を終えたサイクルの目安日には振り返りだけを送る", async () => {
+  const { deps, call } = await setup();
+  deps.clock.set(jst("2026-12-27T23:59"));
+  await prepare(call);
+  success(await complete(call));
+  const settings = GetSettingsResponse.parse((await call("GET", "/api/settings")).body);
+  expect((await call("PUT", "/api/settings", { ...settings, pushEnabled: true })).status).toBe(200);
+  const sub = { endpoint: "https://push.example.invalid/b", keys: { auth: "abc", p256dh: "xyz" } };
+  expect((await call("POST", "/api/push-subscriptions", sub)).status).toBe(204);
+  deps.clock.set(jst("2026-12-28T00:00"));
+  const send = vi.fn<PushSender>().mockResolvedValue("sent");
+  await sendReminders({ ...deps, send });
+  expect(send.mock.calls).toEqual([[sub, "昨日の振り返りをしましょう。"]]);
+  deps.clock.set(jst("2026-12-29T00:00"));
+  await sendReminders({ ...deps, send });
+  expect(send).toHaveBeenCalledTimes(1);
 });
