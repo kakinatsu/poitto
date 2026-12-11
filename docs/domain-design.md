@@ -552,8 +552,8 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 | `startSettlement`・`updateSettlementStep` | `SettlementRepository` | 要件 §5.3 |
 | `completeSettlement` | `SettlementRepository`・`Clock` | 要件 §5.3 |
 | `undoLastSettlement` | `SettlementRepository` | 要件 §5.3-6 |
-| `checkTransfer` | `SettlementRepository`・`Clock` | 要件 §5.3-6・§5.6 |
-| `listSettlements` | `SettlementRepository` | 要件 §5.6 |
+| `checkTransfer` | `SettlementRepository`・`SetupRepository`・`Clock` | 要件 §5.3-6・§5.6 |
+| `listSettlements` | `SettlementRepository`・`SetupRepository` | 要件 §5.6 |
 | `exportStatement` | `StatementRepository`・`SetupRepository` | 要件 §5.7 |
 | マスタの編集（設定・カテゴリ・定期支出） | `MasterRepository` | 要件 §5.4 |
 | `sendReminders`（Cron） | `ReminderRepository`・`PushSender`・`Clock` | 要件 §5.8 |
@@ -778,7 +778,7 @@ PR #45（#39）で扱うのは精算下書きの作成・取得・再開（`GET`
 
 ### 7.7 精算の履歴と振替チェック（`GET /api/settlements`・`PATCH /api/settlements/:id/transfers/:transferId`）
 
-この節は、確定した精算を見返す API と、振替を銀行アプリで実行したかどうかを記録する API の動作を定める［要件 §5.3-6・§5.6］。
+この節は、確定した精算を見返す API と、振替を銀行アプリで実行したかどうかを記録する API の動作を定める［要件 §5.3-6・§5.6］。どちらも、初回セットアップ前は **409**（`NotSetUp`）を返す（§7）。
 
 #### 7.7.1 履歴の一覧（`GET /api/settlements`）
 
@@ -799,6 +799,7 @@ PR #45（#39）で扱うのは精算下書きの作成・取得・再開（`GET`
 | 状況 | 失敗（`ApiError`） | 状態コード |
 | :--- | :--- | :---: |
 | パスの ID や本文の形が契約に合わない | `InvalidRequest` | 400 |
+| 初回セットアップが完了していない | `NotSetUp` | 409 |
 | 精算が存在しない、または下書き（取り消して下書きに戻った精算を含む） | `NotFound`（`resource: "settlement"`） | 404 |
 | 確定した精算はあるが、指定した振替がその精算に属さない、または存在しない | `NotFound`（`resource: "transfer"`） | 404 |
 
