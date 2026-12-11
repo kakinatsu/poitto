@@ -305,3 +305,21 @@ it("確定済みの必須列が欠けたデータは履歴として返さない"
   ).run();
   expect(error(await call("GET", "/api/settlements"), 500)).toEqual({ type: "InternalError" });
 });
+
+it("精算の履歴と振替チェックは、セットアップ前なら NotSetUp（409）", async () => {
+  const deps = buildDeps(jst("2026-12-10T08:00"));
+  const app = createApp({
+    ...deps,
+    access: { teamDomain: TEAM_DOMAIN, audience: AUDIENCE, keys: async () => [key.publicJwk] },
+    shortcutToken: "scenario-token",
+  });
+  const call = caller(app, token);
+  for (const [method, path, body] of [
+    ["GET", "/api/settlements", undefined],
+    ["PATCH", "/api/settlements/1/transfers/1", { checked: true }],
+  ] as const) {
+    const response = await call(method, path, body);
+    expect(response.status).toBe(409);
+    expect(ErrorResponse.parse(response.body).error).toEqual({ type: "NotSetUp" });
+  }
+});
