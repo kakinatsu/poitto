@@ -1,0 +1,263 @@
+// 2 種の画面骨格（通常シェル・集中シェル）と固定クローム部品（ui-design §3.1・§3.2・§5.1）
+import type { ReactNode } from "react";
+import {
+  CalculatorIcon,
+  ChevronLeftIcon,
+  HomeIcon,
+  ListIcon,
+  PlusIcon,
+  SettingsIcon,
+} from "./icons";
+import { Button } from "./parts";
+
+export type NavTab = "home" | "records" | "settlements" | "settings";
+
+type StepInfo = {
+  readonly current: number;
+  readonly total: number;
+  readonly onSelectStep?: ((step: number) => void) | undefined;
+};
+
+type TopBarProps = {
+  readonly title: string;
+  readonly leading?: { readonly label: string; readonly onClick: () => void } | undefined;
+  readonly trailing?: ReactNode;
+  readonly step?: StepInfo | undefined;
+};
+
+export const TopBar = ({ title, leading, trailing, step }: TopBarProps) => (
+  <header className="sticky top-0 z-10 border-b border-border bg-surface px-4">
+    <div className="flex min-h-12 items-center justify-between gap-2">
+      <div className="flex min-w-0 flex-1 items-center gap-2">
+        {leading === undefined ? null : (
+          <button
+            type="button"
+            onClick={leading.onClick}
+            className="inline-flex min-h-11 shrink-0 items-center gap-1 rounded-control px-2 font-medium text-primary text-sm"
+          >
+            <ChevronLeftIcon size="sm" />
+            <span>{leading.label}</span>
+          </button>
+        )}
+        <h1 className="min-w-0 truncate font-bold text-base text-text">{title}</h1>
+      </div>
+      <div className="flex shrink-0 items-center gap-2">
+        {step === undefined ? null : (
+          <span className="font-medium text-muted text-xs tabular-nums">
+            Step {step.current} / {step.total}
+          </span>
+        )}
+        {trailing}
+      </div>
+    </div>
+    {step === undefined ? null : (
+      <div className="flex gap-1 pb-2">
+        {Array.from({ length: step.total }, (_, index) => {
+          const stepNumber = index + 1;
+          const active = stepNumber <= step.current;
+          const barClass = active
+            ? "h-1.5 w-full rounded-pill bg-primary"
+            : "h-1.5 w-full rounded-pill bg-border";
+          return step.onSelectStep !== undefined ? (
+            <button
+              key={stepNumber}
+              type="button"
+              aria-label={`Step ${stepNumber}`}
+              aria-current={stepNumber === step.current ? "step" : undefined}
+              onClick={() => step.onSelectStep?.(stepNumber)}
+              className="flex min-h-11 flex-1 items-center"
+            >
+              <span className={barClass} />
+            </button>
+          ) : (
+            <span key={stepNumber} className="flex flex-1 items-center py-1">
+              <span className={barClass} />
+            </span>
+          );
+        })}
+      </div>
+    )}
+  </header>
+);
+
+type BottomNavProps = {
+  readonly activeTab: NavTab;
+  readonly onNavigate: (tab: NavTab) => void;
+  readonly onQuickRecord: () => void;
+  readonly settlementNotice?: boolean;
+};
+
+const navButtonClass = (active: boolean): string =>
+  active
+    ? "relative flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-control px-1 py-1 font-bold text-primary text-xs"
+    : "relative flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-control px-1 py-1 font-medium text-muted text-xs";
+
+export const BottomNav = ({
+  activeTab,
+  onNavigate,
+  onQuickRecord,
+  settlementNotice = false,
+}: BottomNavProps) => (
+  <nav
+    aria-label="メインナビゲーション"
+    className="sticky bottom-0 z-10 border-t border-border bg-surface px-2 py-1 pb-safe"
+  >
+    <div className="mx-auto grid max-w-md grid-cols-5 items-center gap-2">
+      <button
+        type="button"
+        aria-current={activeTab === "home" ? "page" : undefined}
+        onClick={() => onNavigate("home")}
+        className={navButtonClass(activeTab === "home")}
+      >
+        <HomeIcon size="sm" />
+        <span>ホーム</span>
+      </button>
+      <button
+        type="button"
+        aria-current={activeTab === "records" ? "page" : undefined}
+        onClick={() => onNavigate("records")}
+        className={navButtonClass(activeTab === "records")}
+      >
+        <ListIcon size="sm" />
+        <span>明細</span>
+      </button>
+      <button
+        type="button"
+        onClick={onQuickRecord}
+        className="flex min-h-11 items-center justify-center gap-1 rounded-pill bg-primary px-2 py-2 font-bold text-on-primary text-xs"
+      >
+        <PlusIcon size="sm" />
+        <span>記録</span>
+      </button>
+      <button
+        type="button"
+        aria-current={activeTab === "settlements" ? "page" : undefined}
+        onClick={() => onNavigate("settlements")}
+        className={navButtonClass(activeTab === "settlements")}
+      >
+        <span className="relative inline-flex">
+          <CalculatorIcon size="sm" />
+          {settlementNotice ? (
+            <span
+              aria-hidden="true"
+              className="absolute -top-0.5 -right-1.5 size-2 rounded-pill bg-danger"
+            />
+          ) : null}
+        </span>
+        <span>精算</span>
+        {settlementNotice ? <span className="sr-only">（確認が必要）</span> : null}
+      </button>
+      <button
+        type="button"
+        aria-current={activeTab === "settings" ? "page" : undefined}
+        onClick={() => onNavigate("settings")}
+        className={navButtonClass(activeTab === "settings")}
+      >
+        <SettingsIcon size="sm" />
+        <span>設定</span>
+      </button>
+    </div>
+  </nav>
+);
+
+type StickyActionBarProps = {
+  readonly primaryLabel: string;
+  readonly onPrimary: () => void;
+  readonly primaryDisabled?: boolean;
+  readonly primaryVariant?: "primary" | "danger";
+  readonly primaryType?: "button" | "submit";
+  readonly secondaryLabel?: string;
+  readonly onSecondary?: () => void;
+  readonly secondaryDisabled?: boolean;
+};
+
+export const StickyActionBar = ({
+  primaryLabel,
+  onPrimary,
+  primaryDisabled = false,
+  primaryVariant = "primary",
+  primaryType = "button",
+  secondaryLabel,
+  onSecondary,
+  secondaryDisabled = false,
+}: StickyActionBarProps) => (
+  <div className="sticky bottom-0 z-10 border-t border-border bg-surface px-4 py-3 pb-safe">
+    <div className="mx-auto flex max-w-md gap-2">
+      {secondaryLabel !== undefined && onSecondary !== undefined ? (
+        <Button variant="secondary" onClick={onSecondary} disabled={secondaryDisabled}>
+          {secondaryLabel}
+        </Button>
+      ) : null}
+      <Button
+        type={primaryType}
+        variant={primaryVariant}
+        onClick={onPrimary}
+        disabled={primaryDisabled}
+      >
+        {primaryLabel}
+      </Button>
+    </div>
+  </div>
+);
+
+type AppShellProps = {
+  readonly title: string;
+  readonly topTrailing?: ReactNode;
+  readonly activeTab: NavTab;
+  readonly onNavigate: (tab: NavTab) => void;
+  readonly onQuickRecord: () => void;
+  readonly settlementNotice?: boolean;
+  readonly children: ReactNode;
+};
+
+export const AppShell = ({
+  title,
+  topTrailing,
+  activeTab,
+  onNavigate,
+  onQuickRecord,
+  settlementNotice = false,
+  children,
+}: AppShellProps) => (
+  <div className="mx-auto flex min-h-dvh max-w-md flex-col bg-background">
+    <TopBar title={title} trailing={topTrailing} />
+    <main className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">{children}</main>
+    <BottomNav
+      activeTab={activeTab}
+      onNavigate={onNavigate}
+      onQuickRecord={onQuickRecord}
+      settlementNotice={settlementNotice}
+    />
+  </div>
+);
+
+type FocusShellProps = {
+  readonly title: string;
+  readonly onBack?: () => void;
+  readonly backLabel?: string;
+  readonly topTrailing?: ReactNode;
+  readonly step?: StepInfo;
+  readonly footer?: ReactNode;
+  readonly children: ReactNode;
+};
+
+export const FocusShell = ({
+  title,
+  onBack,
+  backLabel = "戻る",
+  topTrailing,
+  step,
+  footer,
+  children,
+}: FocusShellProps) => (
+  <div className="mx-auto flex min-h-dvh max-w-md flex-col bg-background">
+    <TopBar
+      title={title}
+      leading={onBack === undefined ? undefined : { label: backLabel, onClick: onBack }}
+      trailing={topTrailing}
+      step={step}
+    />
+    <main className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">{children}</main>
+    {footer}
+  </div>
+);
