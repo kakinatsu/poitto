@@ -6,15 +6,22 @@ import { dashboardRepository } from "./db/repositories/dashboard-repository";
 import { expenseRepository } from "./db/repositories/expense-repository";
 import { recordRepository } from "./db/repositories/record-repository";
 import { recurringCostRepository } from "./db/repositories/recurring-cost-repository";
+import { reminderRepository } from "./db/repositories/reminder-repository";
 import { settingsRepository } from "./db/repositories/settings-repository";
 import { settlementRepository } from "./db/repositories/settlement-repository";
 import { setupRepository } from "./db/repositories/setup-repository";
 import { statementRepository } from "./db/repositories/statement-repository";
+import { Instant } from "./domain/calendar/instant";
 import { accessKeys } from "./runtime/access-keys";
 import { systemClock } from "./runtime/clock";
+import { pushSender } from "./runtime/push-sender";
+import { sendReminders } from "./usecase/reminder/send-reminders";
 
 /** wrangler.toml のバインディングと、Worker の Secrets（ダッシュボードか wrangler secret put で登録。docs/deployment.md 手順 7） */
 export type Env = {
+  readonly VAPID_PUBLIC_KEY?: string;
+  readonly VAPID_PRIVATE_KEY?: string;
+  readonly VAPID_SUBJECT?: string;
   readonly DB: D1Database;
   /** Cloudflare Access のチームドメイン（例：myteam.cloudflareaccess.com） */
   readonly ACCESS_TEAM_DOMAIN?: string;
@@ -42,9 +49,22 @@ const accessConfig = (env: Env) => {
 };
 
 export default {
+  async scheduled(event, env) {
+    const at = Instant.of(event.scheduledTime);
+    if (at.isErr()) throw new Error("Cron の時刻が範囲外です");
+    const db = database(env.DB);
+    const result = await sendReminders({
+      clock: { now: () => at.value },
+      setup: setupRepository(db),
+      reminders: reminderRepository(db),
+      send: pushSender(env),
+    });
+    if (result.isErr()) throw new Error("通知の配信に失敗しました");
+  },
   fetch(request, env, ctx) {
     const db = database(env.DB);
     const app = createApp({
+      reminders: reminderRepository(db),
       setup: setupRepository(db),
       categories: categoryRepository(db),
       expenses: expenseRepository(db),

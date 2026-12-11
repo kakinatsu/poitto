@@ -29,3 +29,7 @@ binding = "DB"
 database_name = "poitto" # deploy.yml の D1_DATABASE_NAME と一致させる
 database_id = "__D1_DATABASE_ID__"
 migrations_dir = "migrations" # drizzle-kit の出力先（Issue #18 で確認）
+
+# 毎日 09:00 JST。VAPID_PUBLIC_KEY・VAPID_PRIVATE_KEY・VAPID_SUBJECT は Worker Secrets に保存する。
+[triggers]
+crons = ["0 0 * * *"]

@@ -287,7 +287,13 @@
               "options": {
                 "patterns": [
                   {
-                    "group": ["**", "!better-result", "!./**", "!../**"],
+                    "group": [
+                      "**",
+                      "!better-result",
+                      "!@block65/webcrypto-web-push",
+                      "!./**",
+                      "!../**"
+                    ],
                     "message": "runtime が import してよい外部ライブラリは決まっている（coding-guide §2.3）"
                   },
                   {

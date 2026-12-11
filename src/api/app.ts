@@ -8,6 +8,7 @@ import type {
   ExpenseRepository,
   RecordRepository,
   RecurringCostRepository,
+  ReminderRepository,
   SettingsRepository,
   SettlementRepository,
   SetupRepository,
@@ -18,6 +19,7 @@ import { internalError, malformedBody } from "./error-response";
 import { categoryRoutes } from "./routes/categories";
 import { dashboardRoutes } from "./routes/dashboard";
 import { expenseRoutes } from "./routes/expenses";
+import { pushSubscriptionRoutes } from "./routes/push-subscriptions";
 import { recordRoutes } from "./routes/records";
 import { recurringCostRoutes } from "./routes/recurring-costs";
 import { settingsRoutes } from "./routes/settings";
@@ -29,6 +31,7 @@ import { statementRoutes } from "./routes/statement";
 import { shortcutAuth } from "./shortcut-auth";
 
 export type ApiDeps = {
+  readonly reminders: ReminderRepository;
   readonly statements: StatementRepository;
   readonly setup: SetupRepository;
   readonly categories: CategoryRepository;
@@ -62,6 +65,7 @@ export const createApp = (deps: ApiDeps) =>
     .use(apiAuth(deps))
     .route("/", shortcutExpenseRoutes(deps))
     .route("/", statementRoutes(deps))
+    .route("/", pushSubscriptionRoutes(deps))
     .route("/", setupRoutes(deps))
     .route("/", categoryRoutes(deps))
     .route("/", expenseRoutes(deps))

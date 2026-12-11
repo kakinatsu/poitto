@@ -244,3 +244,21 @@ export interface RecordRepository {
   deleteTopUp(cycle: OpenCycle, id: DebitTopUp["id"]): Promise<boolean>;
   topUpTotal(cycle: OpenCycle): Promise<CycleTotal>;
 }
+
+export type PushSubscriptionRecord = {
+  readonly endpoint: string;
+  readonly keys: { readonly p256dh: string; readonly auth: string };
+};
+
+export interface ReminderRepository {
+  save(subscription: PushSubscriptionRecord, at: Instant): Promise<void>;
+  remove(endpoint: string): Promise<void>;
+  removeExpired(subscription: PushSubscriptionRecord): Promise<void>;
+  list(): Promise<readonly PushSubscriptionRecord[]>;
+  latestCompletion(): Promise<Instant | null>;
+}
+
+export type PushSender = (
+  subscription: PushSubscriptionRecord,
+  message: string,
+) => Promise<"sent" | "expired">;
