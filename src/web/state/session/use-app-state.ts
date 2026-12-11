@@ -1,5 +1,6 @@
 // 画面全体の状態：セットアップ前か、カテゴリの登録待ちか、ふだんの画面か（要件 §5.9）
-import { useCallback, useEffect, useState } from "react";
+import { useState } from "react";
+import useSWR from "swr";
 import { type Category, ListCategoriesResponse } from "../../../contract/category";
 import { GetDashboardResponse } from "../../../contract/dashboard";
 import { api } from "../api-client";
@@ -23,7 +24,7 @@ type Loaded =
     };
 
 /**
- * 画面全体の状態。ready のうち、カテゴリの登録を出すときは categories にする。
+ * 画面全体の状態。ready のうち、カテゴリの登録を出すときは categorySetup が true になる。
  * 要件 §5.9：セットアップの後はカテゴリの登録へ案内するが、スキップして後から登録してもよい
  */
 export type AppState =
@@ -47,27 +48,22 @@ const load = async (): Promise<Loaded> => {
 };
 
 /**
- * 最初に 1 回読み込む。refresh は、今の表示を残したまま読み直す（支出を記録した後など）。
- * 読み込み中の表示に戻すと、入力欄が一瞬消えて操作が途切れるため
+ * SWR で読み込む。refresh は、今の表示を残したままバックグラウンドで読み直す（支出を記録した後など）。
+ * 読み込み中の表示に戻すと、入力欄やシート操作が途切れるため（ui-design §5.3）
  */
 export const useAppState = () => {
-  const [loaded, setLoaded] = useState<Loaded>({ kind: "loading" });
-  /** auto：カテゴリが 0 件なら登録を出す。skipped：利用者が「あとで」を選んだ。open：利用者が登録を開いた */
-  const [categorySetup, setCategorySetup] = useState<"auto" | "skipped" | "open">("auto");
-  const refresh = useCallback(async () => {
-    setLoaded(await load());
-  }, []);
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+  const { data: loaded = { kind: "loading" }, mutate } = useSWR<Loaded>("app-state", load);
+  /** auto：カテゴリが 0 件なら登録を出す。skipped：利用者が「あとで」を選んだ */
+  const [categorySetup, setCategorySetup] = useState<"auto" | "skipped">("auto");
+  const refresh = async () => {
+    await mutate();
+  };
 
   const state: AppState =
     loaded.kind === "ready"
       ? {
           ...loaded,
-          categorySetup:
-            categorySetup === "open" ||
-            (categorySetup === "auto" && loaded.categories.length === 0),
+          categorySetup: categorySetup === "auto" && loaded.categories.length === 0,
         }
       : loaded;
 
@@ -80,6 +76,5 @@ export const useAppState = () => {
       setCategorySetup("skipped");
     },
     skipCategorySetup: () => setCategorySetup("skipped"),
-    openCategorySetup: () => setCategorySetup("open"),
   };
 };

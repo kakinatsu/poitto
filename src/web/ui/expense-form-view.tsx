@@ -1,7 +1,13 @@
-// 支出の記録欄（要件 §5.2）。金額とカテゴリだけで記録できる
-import { formatYen } from "../format/yen";
+// クイック記録シートの中身（要件 §5.2、ui-design §6.3）：支出の記録（途中補充は #57 で接続）
+import { useState } from "react";
+import { formatShortDate } from "../format/date";
 import type { PaymentKindOption } from "./category-setup-view";
-import { Button, Card, ErrorText, SuccessText, TextField, Toggle } from "./parts";
+import { AccordionSection, ChipGroup, SegmentedToggle } from "./controls";
+import { Banner, EmptyState } from "./feedback";
+import { DateField, YenField } from "./fields";
+import { Button, TextField } from "./parts";
+
+type RecordMode = "expense" | "top_up";
 
 type Props = {
   readonly amountText: string;
@@ -9,95 +15,128 @@ type Props = {
   readonly categoryId: number | null;
   readonly paymentKind: PaymentKindOption;
   readonly externalLabel: string;
+  readonly occurredOn: string;
+  readonly today: string;
+  readonly cycleStartedOn: string;
   readonly memo: string;
-  readonly error: string | null;
-  readonly recorded: { readonly amount: number; readonly categoryName: string } | null;
+  readonly amountError: string | null;
+  readonly occurredOnError: string | null;
+  readonly memoError: string | null;
+  readonly bannerError: string | null;
   readonly submitting: boolean;
   readonly onAmount: (text: string) => void;
   readonly onCategory: (id: number) => void;
   readonly onPaymentKind: (kind: PaymentKindOption) => void;
+  readonly onOccurredOn: (date: string) => void;
   readonly onMemo: (text: string) => void;
+  readonly onOpenCategorySetup: () => void;
   readonly onSubmit: () => void;
 };
 
-export const ExpenseFormView = (props: Props) => (
-  <form
-    onSubmit={(event) => {
-      event.preventDefault();
-      props.onSubmit();
-    }}
-  >
-    {/* 送信中は入力欄をすべて止める。送信の成功で入力を空にするので、送信中に打った次の入力が消えないようにする */}
-    <fieldset disabled={props.submitting} className="contents">
-      <Card>
-        <h2 className="font-bold">支出を記録する</h2>
-        <TextField
-          label="金額"
-          placeholder="例：1,200"
-          value={props.amountText}
-          onChange={props.onAmount}
-          inputMode="numeric"
-          suffix="円"
-        />
-        <fieldset className="flex flex-col gap-1">
-          <legend className="text-sm">カテゴリ</legend>
-          <span className="flex flex-wrap gap-2">
-            {props.categories.map((category) => (
-              <button
-                key={category.id}
-                type="button"
-                aria-pressed={category.id === props.categoryId}
-                onClick={() => props.onCategory(category.id)}
-                className={
-                  category.id === props.categoryId
-                    ? "rounded-control bg-primary px-3 py-2 text-on-primary"
-                    : "rounded-control border border-border bg-surface px-3 py-2"
-                }
-              >
-                {category.name}
-              </button>
-            ))}
-          </span>
-        </fieldset>
-        <span className="flex items-center justify-between gap-2">
-          <span className="text-sm">払い方</span>
-          <Toggle
-            options={[
-              { value: "debit", label: "デビット" },
-              { value: "external", label: props.externalLabel },
-            ]}
-            value={props.paymentKind}
-            onChange={props.onPaymentKind}
-          />
-        </span>
-        <TextField label="メモ（なくてもよい）" value={props.memo} onChange={props.onMemo} />
-        <ErrorText message={props.error} />
-        <SuccessText
-          message={
-            props.recorded === null
-              ? null
-              : `${formatYen(props.recorded.amount)}（${props.recorded.categoryName}）を記録しました。`
-          }
-        />
-        <span className="flex">
-          <Button type="submit" disabled={props.submitting}>
-            {props.submitting ? "記録しています…" : "記録する"}
-          </Button>
-        </span>
-      </Card>
-    </fieldset>
-  </form>
-);
+export const ExpenseFormView = (props: Props) => {
+  const [mode, setMode] = useState<RecordMode>("expense");
 
-/** カテゴリが 0 件のときに、記録欄の代わりに出す（要件 §5.9：カテゴリの登録は後回しにできる） */
-export const CategoryPromptView = ({ onOpen }: { readonly onOpen: () => void }) => (
-  <Card>
-    <h2 className="font-bold">支出を記録する</h2>
-    <p className="text-sm">
-      支出を記録するには、先にカテゴリ（食費・日用品などの分類）を登録してください。
-    </p>
-    <span className="flex">
-      <Button onClick={onOpen}>カテゴリを登録する</Button>
-    </span>
-  </Card>
-);
+  const paymentText = props.paymentKind === "debit" ? "デビット" : props.externalLabel;
+  const dateText = props.occurredOn === props.today ? "今日" : formatShortDate(props.occurredOn);
+  const trimmedMemo = props.memo.trim();
+  const memoText = trimmedMemo === "" ? "メモなし" : trimmedMemo;
+  const detailSummary = `${paymentText} ・ ${dateText} ・ ${memoText}`;
+  const detailBanner = props.occurredOnError ?? props.memoError;
+
+  return (
+    <div className="flex flex-col gap-4">
+      <SegmentedToggle
+        label="記録の種類"
+        options={[
+          { value: "expense", label: "支出" },
+          { value: "top_up", label: "途中補充" },
+        ]}
+        value={mode}
+        disabled={props.submitting}
+        onChange={setMode}
+      />
+
+      {mode === "top_up" ? (
+        <EmptyState
+          title="途中補充の記録は準備中です"
+          description="メイン口座 → デビット口座への途中補充の記録は今後の段階で追加します。支出の記録は「支出」タブから行えます。"
+          action={{ label: "支出に戻る", onClick: () => setMode("expense") }}
+        />
+      ) : props.categories.length === 0 ? (
+        <EmptyState
+          title="カテゴリが未登録です"
+          description="支出を記録するには、先にカテゴリ（食費・日用品などの分類）を登録してください。"
+          action={{ label: "先にカテゴリを登録する", onClick: props.onOpenCategorySetup }}
+        />
+      ) : (
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            props.onSubmit();
+          }}
+        >
+          {/* 送信中は入力欄をすべて止め、二重送信を防ぐ（ui-design §5.3） */}
+          <fieldset disabled={props.submitting} className="flex min-w-0 flex-col gap-4">
+            {props.bannerError === null ? null : (
+              <Banner tone="danger" message={props.bannerError} />
+            )}
+            <YenField
+              label="金額"
+              placeholder="例：1,200"
+              value={props.amountText}
+              error={props.amountError}
+              disabled={props.submitting}
+              onChange={props.onAmount}
+            />
+            <ChipGroup
+              legend="カテゴリ"
+              options={props.categories.map((category) => ({
+                value: category.id,
+                label: category.name,
+              }))}
+              value={props.categoryId}
+              disabled={props.submitting}
+              onChange={props.onCategory}
+            />
+            {detailBanner === null ? null : <Banner tone="danger" message={detailBanner} />}
+            <AccordionSection title={detailSummary} summary="変更" defaultOpen={false}>
+              <SegmentedToggle
+                label="支払方法"
+                options={[
+                  { value: "debit", label: "デビット" },
+                  { value: "external", label: props.externalLabel },
+                ]}
+                value={props.paymentKind}
+                disabled={props.submitting}
+                onChange={props.onPaymentKind}
+              />
+              <DateField
+                label="発生日"
+                value={props.occurredOn}
+                min={props.cycleStartedOn}
+                max={props.today}
+                error={props.occurredOnError}
+                disabled={props.submitting}
+                onChange={props.onOccurredOn}
+              />
+              <TextField
+                label="メモ（任意）"
+                value={props.memo}
+                maxLength={200}
+                hint="200 文字以内"
+                error={props.memoError}
+                disabled={props.submitting}
+                onChange={props.onMemo}
+              />
+            </AccordionSection>
+            <div className="flex">
+              <Button type="submit" disabled={props.submitting}>
+                {props.submitting ? "記録しています…" : "記録する"}
+              </Button>
+            </div>
+          </fieldset>
+        </form>
+      )}
+    </div>
+  );
+};
