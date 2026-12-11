@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { formatDate, parseDayOfMonth } from "./date";
+import { formatDate, formatShortDate, parseDayOfMonth } from "./date";
 
 describe("formatDate", () => {
   test.each([
@@ -13,6 +13,20 @@ describe("formatDate", () => {
 
   test("暦日の形でなければ例外", () => {
     expect(() => formatDate("2026/12/25")).toThrow("暦日の形ではありません");
+  });
+});
+
+describe("formatShortDate", () => {
+  test.each([
+    ["2026-12-28", "12/28"],
+    ["2026-01-04", "1/4"],
+    ["2024-02-29", "2/29"],
+  ])("%s → %s", (iso, text) => {
+    expect(formatShortDate(iso)).toBe(text);
+  });
+
+  test("暦日の形でなければ例外", () => {
+    expect(() => formatShortDate("2026-12")).toThrow("暦日の形ではありません");
   });
 });
 

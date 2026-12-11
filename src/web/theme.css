@@ -1,30 +1,69 @@
-/* デザインの値（coding-guide §2.5）。生の値を書いてよいのは、このファイルだけ */
+/* デザインの値（coding-guide §2.5、ui-design §2.2・§4.1）。生の値を書いてよいのは、このファイルだけ */
 @import "tailwindcss";
 
 @theme {
   /* Tailwind の既定の色を消し、意味の名前の色だけを使う */
   --color-*: initial;
-  --color-background: oklch(0.98 0.005 250);
+  --color-background: oklch(0.975 0.004 250);
   --color-surface: oklch(1 0 0);
-  --color-border: oklch(0.9 0.01 250);
-  --color-text: oklch(0.25 0.02 250);
-  --color-muted: oklch(0.5 0.02 250);
-  --color-primary: oklch(0.55 0.15 250);
+  --color-surface-subtle: oklch(0.955 0.006 250);
+  --color-border: oklch(0.885 0.01 250);
+  --color-border-strong: oklch(0.62 0.015 250);
+  --color-text: oklch(0.22 0.02 250);
+  --color-muted: oklch(0.47 0.02 250);
+  --color-primary: oklch(0.5 0.14 250);
   --color-on-primary: oklch(1 0 0);
-  --color-primary-soft: oklch(0.94 0.03 250);
-  --color-danger: oklch(0.55 0.2 25);
-  --color-danger-soft: oklch(0.95 0.03 25);
-  --color-success: oklch(0.55 0.13 150);
-  --color-success-soft: oklch(0.95 0.04 150);
+  --color-primary-soft: oklch(0.945 0.025 250);
+  --color-danger: oklch(0.5 0.19 25);
+  --color-danger-soft: oklch(0.955 0.02 25);
+  --color-warning: oklch(0.46 0.1 65);
+  --color-warning-soft: oklch(0.955 0.03 80);
+  --color-warning-border: oklch(0.62 0.11 75);
+  --color-success: oklch(0.46 0.11 152);
+  --color-success-soft: oklch(0.95 0.03 152);
+  --color-overlay: oklch(0.2 0.02 250 / 0.45);
 
-  --radius-card: 0.75rem;
-  --radius-control: 0.5rem;
+  --radius-card: 0.875rem;
+  --radius-control: 0.625rem;
+  --radius-pill: 9999px;
 
-  --text-hero: 2.5rem;
+  --text-hero: 2.25rem;
   --text-hero--line-height: 1.1;
+}
+
+/* MVP はライトモード固定（ui-design §2.2）。ネイティブ入力欄やスクロールバーもライトにそろえる */
+:root {
+  color-scheme: light;
 }
 
 body {
   background-color: var(--color-background);
   color: var(--color-text);
+}
+
+/* <progress> が style 属性なしで部品側の text-* / rounded-* トークンを引き継ぐための最小正規化 */
+progress {
+  appearance: none;
+  overflow: hidden;
+}
+
+progress::-webkit-progress-bar {
+  background-color: transparent;
+}
+
+progress::-webkit-progress-value {
+  background-color: currentColor;
+  border-radius: inherit;
+}
+
+progress::-moz-progress-bar {
+  background-color: currentColor;
+  border-radius: inherit;
+}
+
+/* iPhone のホームインジケータ余白（tsx に任意値や style を書かないため theme.css に定義） */
+@layer utilities {
+  .pb-safe {
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
 }

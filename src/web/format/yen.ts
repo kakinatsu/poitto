@@ -5,6 +5,10 @@ const yenNumber = new Intl.NumberFormat("ja-JP");
 /** 円の整数を `12,345円`・`-12,345円` の形にする。`-0` は `0円` にする */
 export const formatYen = (amount: number): string => `${yenNumber.format(amount + 0)}円`;
 
+/** 円の整数を符号付き（`+60,000円`・`-15,000円`・`0円`）の形にする。`-0` は `0円` にする */
+export const formatSignedYen = (amount: number): string =>
+  amount > 0 ? `+${formatYen(amount)}` : formatYen(amount);
+
 /** 入力の文字列を読んだ結果。読めないときは数にしない */
 export type ParsedYen = { readonly ok: true; readonly value: number } | { readonly ok: false };
 
