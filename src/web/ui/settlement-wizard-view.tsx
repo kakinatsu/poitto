@@ -51,6 +51,7 @@ type Props = {
     readonly samePayPeriod: boolean;
   } | null;
   readonly undoConfirmOpen: boolean;
+  readonly discardConfirmOpen: boolean;
   readonly step1: {
     readonly salaryText: string;
     readonly salaryWasUnset: boolean;
@@ -138,6 +139,8 @@ type Props = {
   readonly onCancelCompleteDialog: () => void;
   readonly onConfirmUndo: () => void;
   readonly onCancelUndo: () => void;
+  readonly onConfirmDiscard: () => void;
+  readonly onCancelDiscard: () => void;
 };
 
 const completeDialogTitle = (confirm: NonNullable<Props["completeConfirm"]>): string => {
@@ -320,6 +323,17 @@ export const SettlementWizardView = (props: Props) => {
         busy={props.busy}
         onConfirm={props.onConfirmUndo}
         onCancel={props.onCancelUndo}
+      />
+
+      <ConfirmDialog
+        open={props.discardConfirmOpen}
+        title="入力が正しくないため保存できません"
+        description="このステップの変更を破棄して移動しますか？ 破棄すると、最後に保存した内容に戻ります。"
+        confirmLabel="破棄して移動する"
+        cancelLabel="入力に戻る"
+        dismissible={false}
+        onConfirm={props.onConfirmDiscard}
+        onCancel={props.onCancelDiscard}
       />
     </>
   );

@@ -179,9 +179,14 @@ export const createStep2Form = (step2: SettlementDraftResponse["step2"]): Step2F
 
 /** 画面上部の確認件数表示用（ui-design §6.6・§7.2：業務計算は行わない） */
 export const countUnconfirmedStep2 = (rows: readonly Step2Row[]): number =>
-  rows.filter(
-    (row) => (row.kind === "pre_start" || row.kind === "variable") && row.amountText.trim() === "",
-  ).length;
+  unconfirmedStep2Names(rows).length;
+
+export const unconfirmedStep2Names = (rows: readonly Step2Row[]): readonly string[] =>
+  rows.flatMap((row) =>
+    (row.kind === "pre_start" || row.kind === "variable") && row.amountText.trim() === ""
+      ? [row.name]
+      : [],
+  );
 
 export const renewalReminderNames = (rows: readonly Step2Row[]): readonly string[] =>
   rows.flatMap((row) => (row.kind === "fixed_or_annual" && row.renewalReminder ? [row.name] : []));

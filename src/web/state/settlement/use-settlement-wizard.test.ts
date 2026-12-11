@@ -541,6 +541,91 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
     expect(result.current.phase).toBe("completed");
   });
 
+  it("保存できない入力のままステップ移動・中断すると、破棄の確認を出してから移動する", async () => {
+    const fetchMock = vi.fn<typeof fetch>((input, init) => {
+      const url = requestUrl(input);
+      if (url.endsWith("/api/settlement/draft") && init?.method === "POST") {
+        return Promise.resolve(Response.json(baseDraft({ currentStep: 1 })));
+      }
+      return Promise.resolve(Response.json({}, { status: 404 }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const onNavigate = vi.fn();
+
+    const { result } = renderHook(() => useSettlementWizard(async () => {}, onNavigate));
+    await waitFor(() => expect(result.current.phase).toBe("draft"));
+
+    // 1 億円を超える給料のまま Step 3 へ移ろうとすると、黙って捨てずに確認を出す
+    act(() => result.current.setSalaryText("200000000"));
+    await act(async () => {
+      await result.current.goToStep(3);
+    });
+    expect(result.current.discardConfirmOpen).toBe(true);
+    expect(result.current.activeStep).toBe(1);
+
+    // 「入力に戻る」なら入力を残したまま留まる
+    act(() => result.current.cancelDiscard());
+    expect(result.current.discardConfirmOpen).toBe(false);
+    expect(result.current.activeStep).toBe(1);
+    expect(result.current.step1?.salaryText).toBe("200000000");
+
+    // 「破棄して移動する」なら保存済みの内容に戻して移動する
+    await act(async () => {
+      await result.current.goToStep(3);
+    });
+    act(() => result.current.confirmDiscard());
+    expect(result.current.discardConfirmOpen).toBe(false);
+    expect(result.current.activeStep).toBe(3);
+    expect(result.current.step1?.salaryText).toBe("250000");
+
+    // 中断も同じく、確認を経てから /settlements へ戻る
+    act(() => result.current.setDebitActualText("200000000"));
+    await act(async () => {
+      await result.current.interrupt();
+    });
+    expect(result.current.discardConfirmOpen).toBe(true);
+    expect(onNavigate).not.toHaveBeenCalled();
+    act(() => result.current.confirmDiscard());
+    expect(onNavigate).toHaveBeenCalledWith("/settlements");
+
+    // どの段階でも保存 API は呼ばれていない
+    expect(fetchMock.mock.calls.some(([req]) => requestUrl(req).includes("/steps/"))).toBe(false);
+  });
+
+  it("Step 2 は未確定の項目があると「次へ」で止まり、空欄の項目名を案内する", async () => {
+    const fetchMock = vi.fn<typeof fetch>((input, init) => {
+      const url = requestUrl(input);
+      if (url.endsWith("/api/settlement/draft") && init?.method === "POST") {
+        return Promise.resolve(Response.json(baseDraft({ currentStep: 2 })));
+      }
+      if (url.endsWith("/api/settlement/draft/steps/2") && init?.method === "PUT") {
+        return Promise.resolve(Response.json(baseDraft({ currentStep: 3 })));
+      }
+      return Promise.resolve(Response.json({}, { status: 404 }));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+
+    const { result } = renderHook(() => useSettlementWizard(async () => {}, vi.fn()));
+    await waitFor(() => expect(result.current.phase).toBe("draft"));
+    expect(result.current.activeStep).toBe(2);
+
+    await act(async () => {
+      await result.current.nextStep();
+    });
+    expect(result.current.activeStep).toBe(2);
+    expect(result.current.bannerError).toBe(
+      "未確定の項目があります：電気代。金額を入れてください（なければ 0 円）。",
+    );
+    expect(fetchMock.mock.calls.some(([req]) => requestUrl(req).includes("/steps/2"))).toBe(false);
+
+    // 埋めれば進める
+    act(() => result.current.fillStep2VariablePrevious("rc-2", 6000));
+    await act(async () => {
+      await result.current.nextStep();
+    });
+    expect(result.current.activeStep).toBe(3);
+  });
+
   it("中断（interrupt）は変更があれば保存してから戻り、保存エラー時は保存せず中断できる", async () => {
     let step1Calls = 0;
     const fetchMock = vi.fn<typeof fetch>((input, init) => {

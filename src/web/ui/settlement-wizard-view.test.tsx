@@ -14,6 +14,7 @@ const baseWizardProps = () => ({
   startConfirmOpen: false,
   completeConfirm: null,
   undoConfirmOpen: false,
+  discardConfirmOpen: false,
   step1: {
     salaryText: "250000",
     salaryWasUnset: true,
@@ -138,6 +139,8 @@ const baseWizardProps = () => ({
   onCancelCompleteDialog: vi.fn(),
   onConfirmUndo: vi.fn(),
   onCancelUndo: vi.fn(),
+  onConfirmDiscard: vi.fn(),
+  onCancelDiscard: vi.fn(),
 });
 
 describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", () => {

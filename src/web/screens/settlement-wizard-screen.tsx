@@ -72,6 +72,7 @@ export const SettlementWizardScreen = ({
       startConfirmOpen={wizard.startConfirmOpen}
       completeConfirm={wizard.completeConfirm}
       undoConfirmOpen={wizard.undoConfirmOpen}
+      discardConfirmOpen={wizard.discardConfirmOpen}
       step1={{
         salaryText: step1?.salaryText ?? "",
         salaryWasUnset: step1?.salaryWasUnset ?? false,
@@ -170,6 +171,8 @@ export const SettlementWizardScreen = ({
       onCancelCompleteDialog={wizard.cancelCompleteDialog}
       onConfirmUndo={() => void wizard.confirmUndo()}
       onCancelUndo={wizard.cancelUndoDialog}
+      onConfirmDiscard={wizard.confirmDiscard}
+      onCancelDiscard={wizard.cancelDiscard}
     />
   );
 };

@@ -45,6 +45,7 @@ import {
   setStep2AdhocName,
   setStep2PreStartZero,
   toggleStep2Occasional,
+  unconfirmedStep2Names,
   updateStep2RowAmount,
 } from "./step2-form";
 
@@ -174,6 +175,7 @@ export const useSettlementWizard = (
     readonly BlockingErrorItem[] | null
   >(null);
   const [undoConfirmOpen, setUndoConfirmOpen] = useState(false);
+  const [discardTarget, setDiscardTarget] = useState<DraftStep | "exit" | null>(null);
 
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [bannerReload, setBannerReload] = useState(false);
@@ -703,9 +705,17 @@ export const useSettlementWizard = (
           return;
         }
         const payload = validateStep2(step2);
-        if (payload !== null) {
-          await saveStep2(payload, { targetStep: 3 });
+        if (payload === null) {
+          return;
         }
+        const unconfirmed = unconfirmedStep2Names(step2.rows);
+        if (unconfirmed.length > 0) {
+          setBannerError(
+            `未確定の項目があります：${unconfirmed.join("、")}。金額を入れてください（なければ 0 円）。`,
+          );
+          return;
+        }
+        await saveStep2(payload, { targetStep: 3 });
         return;
       }
       case 3: {
@@ -753,7 +763,8 @@ export const useSettlementWizard = (
               await saveStep1(payload, { targetStep: target });
               return;
             }
-            resetFormFromDraft(draft, 1);
+            setDiscardTarget(target);
+            return;
           }
           break;
         }
@@ -764,7 +775,8 @@ export const useSettlementWizard = (
               await saveStep2(payload, { targetStep: target });
               return;
             }
-            resetFormFromDraft(draft, 2);
+            setDiscardTarget(target);
+            return;
           }
           break;
         }
@@ -775,7 +787,8 @@ export const useSettlementWizard = (
               await saveStep3(payload, { targetStep: target });
               return;
             }
-            resetFormFromDraft(draft, 3);
+            setDiscardTarget(target);
+            return;
           }
           break;
         }
@@ -789,7 +802,8 @@ export const useSettlementWizard = (
               );
               return;
             }
-            resetFormFromDraft(draft, 4);
+            setDiscardTarget(target);
+            return;
           }
           break;
         }
@@ -818,6 +832,9 @@ export const useSettlementWizard = (
             if (!ok) {
               return;
             }
+          } else {
+            setDiscardTarget("exit");
+            return;
           }
         }
         onNavigate("/settlements");
@@ -831,6 +848,9 @@ export const useSettlementWizard = (
             if (!ok) {
               return;
             }
+          } else {
+            setDiscardTarget("exit");
+            return;
           }
         }
         onNavigate("/settlements");
@@ -844,6 +864,9 @@ export const useSettlementWizard = (
             if (!ok) {
               return;
             }
+          } else {
+            setDiscardTarget("exit");
+            return;
           }
         }
         onNavigate("/settlements");
@@ -860,6 +883,9 @@ export const useSettlementWizard = (
             if (!ok) {
               return;
             }
+          } else {
+            setDiscardTarget("exit");
+            return;
           }
         }
         onNavigate("/settlements");
@@ -869,6 +895,23 @@ export const useSettlementWizard = (
         onNavigate("/settlements");
         return;
     }
+  };
+
+  const confirmDiscard = () => {
+    if (discardTarget === null || draft === null) {
+      return;
+    }
+    const target = discardTarget;
+    setDiscardTarget(null);
+    if (activeStep !== 5) {
+      resetFormFromDraft(draft, activeStep);
+    }
+    clearBanners();
+    if (target === "exit") {
+      onNavigate("/settlements");
+      return;
+    }
+    setActiveStep(target);
   };
 
   // --- Step 6 transfer checklist & undo ---
@@ -965,6 +1008,7 @@ export const useSettlementWizard = (
     startConfirmOpen,
     completeConfirm,
     undoConfirmOpen,
+    discardConfirmOpen: discardTarget !== null,
     bannerError,
     bannerReload,
     allowExitWithoutSave,
@@ -1002,5 +1046,7 @@ export const useSettlementWizard = (
     openUndoDialog: () => setUndoConfirmOpen(true),
     cancelUndoDialog: () => setUndoConfirmOpen(false),
     confirmUndo,
+    confirmDiscard,
+    cancelDiscard: () => setDiscardTarget(null),
   };
 };
