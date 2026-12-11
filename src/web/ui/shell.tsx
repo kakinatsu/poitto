@@ -124,7 +124,7 @@ export const BottomNav = ({
       <button
         type="button"
         onClick={onQuickRecord}
-        className="flex min-h-11 items-center justify-center gap-1 rounded-pill bg-primary px-2 py-2 font-bold text-on-primary text-xs"
+        className="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-pill bg-primary px-1 py-1 font-bold text-on-primary text-xs whitespace-nowrap"
       >
         <PlusIcon size="sm" />
         <span>記録</span>

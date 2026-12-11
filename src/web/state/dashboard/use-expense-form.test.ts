@@ -26,9 +26,14 @@ const transit: ActiveCategory = {
   archived: false,
 };
 
-describe("useExpenseForm（state のテスト例）", () => {
+const TODAY = "2026-12-10";
+const CYCLE_START = "2026-11-25";
+
+describe("useExpenseForm（state のテスト）", () => {
   it("カテゴリを切り替えると手動変更した支払方法が切り替え先の既定値に戻る", () => {
-    const { result } = renderHook(() => useExpenseForm([food, transit], async () => {}));
+    const { result } = renderHook(() =>
+      useExpenseForm([food, transit], TODAY, CYCLE_START, async () => {}),
+    );
 
     expect(result.current.paymentKind).toBe("debit");
 
@@ -43,19 +48,65 @@ describe("useExpenseForm（state のテスト例）", () => {
     expect(result.current.paymentKind).toBe("external");
   });
 
-  it("不正な金額では API を呼ばずエラーを返す", async () => {
+  it("不正な金額や範囲外の日付では API を呼ばず項目エラーを返す", async () => {
     const fetchMock = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", fetchMock);
 
-    const { result } = renderHook(() => useExpenseForm([food, transit], async () => {}));
-    act(() => result.current.setAmountText("0"));
+    const { result } = renderHook(() =>
+      useExpenseForm([food, transit], TODAY, CYCLE_START, async () => {}),
+    );
 
+    act(() => result.current.setAmountText("0"));
+    let ok = true;
     await act(async () => {
-      await result.current.submit();
+      ok = await result.current.submit();
+    });
+    expect(ok).toBe(false);
+    expect(result.current.amountError).not.toBeNull();
+    expect(fetchMock).not.toHaveBeenCalled();
+
+    act(() => {
+      result.current.setAmountText("1200");
+      result.current.setOccurredOn("2026-11-24");
+    });
+    await act(async () => {
+      ok = await result.current.submit();
+    });
+    expect(ok).toBe(false);
+    expect(result.current.occurredOnError).toContain("11月25日");
+    expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it("API が失敗したときは入力値を残し、バナーエラーを設定して false を返す", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>(() =>
+        Promise.resolve(
+          Response.json(
+            { error: { type: "AboveTotalLimit", scope: "cycle_expenses" } },
+            { status: 422 },
+          ),
+        ),
+      ),
+    );
+
+    const { result } = renderHook(() =>
+      useExpenseForm([food, transit], TODAY, CYCLE_START, async () => {}),
+    );
+    act(() => {
+      result.current.setAmountText("1200");
+      result.current.setMemo("残るメモ");
     });
 
-    expect(result.current.error).not.toBeNull();
-    expect(fetchMock).not.toHaveBeenCalled();
+    let ok = true;
+    await act(async () => {
+      ok = await result.current.submit();
+    });
+
+    expect(ok).toBe(false);
+    expect(result.current.amountText).toBe("1200");
+    expect(result.current.memo).toBe("残るメモ");
+    expect(result.current.bannerError).toContain("1兆円");
   });
 
   it("有効な金額の送信で POST /api/expenses を呼び、成功後に入力をリセットして onRecorded を呼ぶ", async () => {
@@ -64,10 +115,10 @@ describe("useExpenseForm（state のテスト例）", () => {
         Response.json(
           {
             id: 1,
-            occurredOn: "2026-12-10",
+            occurredOn: "2026-12-09",
             amount: 1200,
-            categoryId: 1,
-            paymentKind: "debit",
+            categoryId: 2,
+            paymentKind: "external",
             memo: "昼食",
             source: "web",
           },
@@ -78,23 +129,44 @@ describe("useExpenseForm（state のテスト例）", () => {
     vi.stubGlobal("fetch", fetchMock);
     const onRecorded = vi.fn(async () => {});
 
-    const { result } = renderHook(() => useExpenseForm([food, transit], onRecorded));
+    const { result } = renderHook(() =>
+      useExpenseForm([food, transit], TODAY, CYCLE_START, onRecorded),
+    );
     act(() => {
+      result.current.selectCategory(2);
       result.current.setAmountText("1,200");
+      result.current.setOccurredOn("2026-12-09");
       result.current.setMemo("昼食");
     });
 
+    let ok = false;
     await act(async () => {
-      await result.current.submit();
+      ok = await result.current.submit();
     });
 
+    expect(ok).toBe(true);
     expect(fetchMock).toHaveBeenCalledOnce();
     const requestInit = fetchMock.mock.calls[0]?.[1];
     expect(requestInit?.method).toBe("POST");
+    expect(requestInit?.body).toBe(
+      JSON.stringify({
+        amount: 1200,
+        categoryId: 2,
+        paymentKind: "external",
+        occurredOn: "2026-12-09",
+        memo: "昼食",
+      }),
+    );
     expect(result.current.amountText).toBe("");
     expect(result.current.memo).toBe("");
-    expect(result.current.error).toBeNull();
-    expect(result.current.recorded).toEqual({ amount: 1200, categoryName: "食費" });
+    expect(result.current.occurredOn).toBe(TODAY);
+    expect(result.current.amountError).toBeNull();
+    expect(result.current.occurredOnError).toBeNull();
+    expect(result.current.bannerError).toBeNull();
+    expect(result.current.recorded).toEqual({ amount: 1200, categoryName: "交通費" });
     expect(onRecorded).toHaveBeenCalledOnce();
+
+    act(() => result.current.dismissRecorded());
+    expect(result.current.recorded).toBeNull();
   });
 });
