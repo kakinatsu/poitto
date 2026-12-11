@@ -6,6 +6,7 @@ import { AppShell, FocusShell, type NavTab } from "../ui/shell";
 import { LoadingView, UnavailableView } from "../ui/status-view";
 import { CategorySetupScreen } from "./category-setup-screen";
 import { DashboardScreen } from "./dashboard-screen";
+import { SettlementWizardScreen } from "./settlement-wizard-screen";
 import { SetupScreen } from "./setup-screen";
 
 type Props = {
@@ -121,13 +122,12 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
 
       if (path === "/settlement/wizard") {
         return (
-          <FocusShell title="月次精算" backLabel="ホーム" onBack={() => onNavigate("/")}>
-            <EmptyState
-              title="精算ウィザードは準備中です"
-              description="月次精算ウィザードは今後の段階で追加します。"
-              action={{ label: "ホームへ戻る", onClick: () => onNavigate("/") }}
-            />
-          </FocusShell>
+          <SettlementWizardScreen
+            externalLabel={state.dashboard.external.label}
+            categories={state.categories}
+            onAppStateChanged={app.refresh}
+            onNavigate={onNavigate}
+          />
         );
       }
 
