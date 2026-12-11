@@ -690,7 +690,7 @@ CI では、次の 5 つを実行する。どれか 1 つでも失敗したら�
 
 1. `biome ci --error-on-warnings .`（警告もエラーとして扱う）
 2. `tsc --noEmit`
-3. `vite build`（PR #72 で追加。それまではマージ後のデプロイでしか動かなかった）
+3. `vite build`（型チェックでは見つからない、CSS の読み込み失敗などを検出する）
 4. `vitest run --coverage`（本書 §5.1 のカバレッジの下限を、設定ファイルで強制する）
 5. `stryker run`（`src/domain/`・`src/contract/` の変異スコア 100%）
 
