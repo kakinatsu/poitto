@@ -19,7 +19,8 @@ import { sendReminders } from "./usecase/reminder/send-reminders";
 
 /** wrangler.toml のバインディングと、Worker の Secrets（ダッシュボードか wrangler secret put で登録。docs/deployment.md 手順 7） */
 export type Env = {
-  readonly VAPID_PRIVATE_JWK?: string;
+  readonly VAPID_PUBLIC_KEY?: string;
+  readonly VAPID_PRIVATE_KEY?: string;
   readonly VAPID_SUBJECT?: string;
   readonly DB: D1Database;
   /** Cloudflare Access のチームドメイン（例：myteam.cloudflareaccess.com） */
