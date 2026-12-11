@@ -7,6 +7,7 @@
 改訂：2026-12-09（PR #45 の精算下書き・ステップ 1〜4 API における作成・再開・マスタ反映・再開位置・ステップ保存の整合性保護・失敗応答、およびドメイン計算の追加分を反映）
 改訂：2026-12-09（PR #47 のショートカット支出登録に合わせて、resolveShortcutExpense の契約、重複送信・認証分岐の動作、既定カテゴリの反映状態、および CategoryNotFound の HTTP 対応を反映）
 改訂：2026-12-10（PR #58・#59・#60 の明細出力、支出・途中補充の一覧・修正・削除、精算の確定・直近の取り消しにおける動作・失敗応答を反映）
+改訂：2026-12-11（精算の履歴と振替チェックの動作・失敗応答を反映）
 
 本書は、[コード構成・コーディング規約](coding-guide.md) の層ごとに、型・計算関数・ユースケース・API の形を決める。業務要件と計算式の正本は [要件定義書](requirements.md)、テーブル定義の正本は [DBスキーマ](schema.md) である。計算式は転記せず、節番号で参照する。
 
@@ -551,8 +552,8 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 | `startSettlement`・`updateSettlementStep` | `SettlementRepository` | 要件 §5.3 |
 | `completeSettlement` | `SettlementRepository`・`Clock` | 要件 §5.3 |
 | `undoLastSettlement` | `SettlementRepository` | 要件 §5.3-6 |
-| `checkTransfer` | `SettlementRepository`・`Clock` | 要件 §5.3-6・§5.6 |
-| `listSettlements` | `SettlementRepository` | 要件 §5.6 |
+| `checkTransfer` | `SettlementRepository`・`SetupRepository`・`Clock` | 要件 §5.3-6・§5.6 |
+| `listSettlements` | `SettlementRepository`・`SetupRepository` | 要件 §5.6 |
 | `exportStatement` | `StatementRepository`・`SetupRepository` | 要件 §5.7 |
 | マスタの編集（設定・カテゴリ・定期支出） | `MasterRepository` | 要件 §5.4 |
 | `sendReminders`（Cron） | `ReminderRepository`・`PushSender`・`Clock` | 要件 §5.8 |
@@ -774,6 +775,33 @@ PR #45（#39）で扱うのは精算下書きの作成・取得・再開（`GET`
 
 - **調整分**：精算が完了したサイクルでは、その精算の未記録分と外部払い実績修正差額のうち、0 円でないものを末尾に出す。今のサイクルのように精算が完了していないサイクルでは、調整分を出さない。
 - **失敗**：初回セットアップ前は **409**（`NotSetUp`）、クエリの誤り（`cycleId` の欠落・形の誤り・余分なクエリ）は **400**（`InvalidRequest`）、存在しないサイクルは **404**（`NotFound`、`resource: "cycle"`）になる。
+
+### 7.7 精算の履歴と振替チェック（`GET /api/settlements`・`PATCH /api/settlements/:id/transfers/:transferId`）
+
+この節は、確定した精算を見返す API と、振替を銀行アプリで実行したかどうかを記録する API の動作を定める［要件 §5.3-6・§5.6］。どちらも、初回セットアップ前は **409**（`NotSetUp`）を返す（§7）。
+
+#### 7.7.1 履歴の一覧（`GET /api/settlements`）
+
+確定した精算をすべて、`200` で `{ settlements }` として返す。下書きの精算は含めない。直近の取り消しで下書きに戻した精算も、履歴から消える。
+
+- **並び**：確定日時（`completed_at`）の新しい順で、同じ日時なら ID の大きい順とする。先頭の精算は、直近の取り消し（§7.5.2）の対象と同じになる。
+- **中身**：各精算は、確定した入力・計算結果・振替の一覧を持つ。形は確定の応答（`CompleteSettlementResponse`）と同じである。定期支出の行は確定した行だけを、振替は確定したときの並び順で返す。各振替には ID と、実行した時刻（`checkedAt`、未実行なら `null`）が入る。振替が 0 件の精算も履歴に含める。
+- **値の出どころ**：どの値も、確定したときに保存した値をそのまま返す。今の設定やマスタから計算し直さない［schema §1.1・§5.1］。精算・定期支出の行・振替は、1 回の読み取りバッチでそろえて読む。
+- **件数**：上限もページ分けもない。契約に、続きの位置を示す項目がないためである。
+
+#### 7.7.2 振替のチェック（`PATCH /api/settlements/:id/transfers/:transferId`）
+
+要求本文は `{ checked: boolean }` である。`true` で実行済みにし、`false` で未実行に戻す。成功すると `200` で、更新後の振替を返す。
+
+- **実行した時刻**：`true` を送ると、`checkedAt` に今の時刻を入れる。すでに実行済みの振替に `true` を送り直しても、最初の時刻を保つ。同じ操作を再送しただけで、実行した時刻が変わらないようにするためである。`false` を送ると `null` に戻す。
+- **対象の照合**：精算が確定済みであることと、振替がその精算に属することを、更新と同じ D1 バッチで確かめる。
+
+| 状況 | 失敗（`ApiError`） | 状態コード |
+| :--- | :--- | :---: |
+| パスの ID や本文の形が契約に合わない | `InvalidRequest` | 400 |
+| 初回セットアップが完了していない | `NotSetUp` | 409 |
+| 精算が存在しない、または下書き（取り消して下書きに戻った精算を含む） | `NotFound`（`resource: "settlement"`） | 404 |
+| 確定した精算はあるが、指定した振替がその精算に属さない、または存在しない | `NotFound`（`resource: "transfer"`） | 404 |
 
 ## 8. 失敗から HTTP 応答への対応
 
