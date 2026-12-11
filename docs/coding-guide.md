@@ -7,6 +7,7 @@
 改訂：2026-12-10（段階 4 で追加した明細出力の扱い（§7）と、型検査・lint の速さの計測結果（§8）を反映）
 改訂：2026-12-10（PR #64 で決めた画面のライブラリ（wouter・swr・Testing Library・jsdom）、`web` のテストの書き方、`web` の lint と CSS の検査を反映）
 改訂：2026-12-11（CI で実行する項目に画面のビルドを追加（§6））
+改訂：2026-12-11（`runtime` で使える外部ライブラリに Web Push 用のライブラリを追加（§2.1・§2.3・§3.1））
 
 本書は、アプリのコードを書き始める前に、次の 4 点を決める。
 
@@ -99,7 +100,7 @@
 - **`src/worker.ts`**：Workers の入口。`db` と `runtime` の実装をユースケースに渡して組み立て、HTTP（`fetch`）と Cron（`scheduled`）を受ける。依存の組み立てを 1 か所に集めるため、最上位に置く。PR #12 の `wrangler.toml.example` では入口を `src/api/index.ts` と仮置きしているので、初期構築のときにこちらへ合わせる。
 - **`test/integration/`・`test/scenarios/`**：ローカルの D1 を使う結合テスト。`usecase` のテストは `db` の実装を組み立てる必要があり、`usecase` のフォルダに置くと依存の向きの禁止に触れる。そのため、ソースの横ではなく専用のフォルダに置く。
 
-Web Push の送信（VAPID の署名と暗号化）は、`runtime` に置く想定である。通知の実装に着手するときに確定させる。
+Web Push の送信（VAPID の署名と暗号化）は、`runtime` に置く（`src/runtime/push-sender.ts`）。
 
 ### 2.2 各層の責務
 
@@ -160,10 +161,12 @@ flowchart LR
 | `contract` | `zod` だけ |
 | `domain`・`contract`・`web/format` のテスト（`*.test.ts`） | その層の分に加えて、`vitest` と `fast-check` |
 | `db` | `drizzle-orm`・`zod`・`better-result` |
-| `runtime` | `better-result`（Web Push の実装に着手するときに見直す） |
+| `runtime` | `better-result`・`@block65/webcrypto-web-push` |
 | `api` | `hono`・`@hono/zod-validator`・`zod`・`better-result` |
 | `web` | `react`・`react-dom/client`・`hono/client`・`wouter`・`swr`。テストでは、さらに `vitest`・`@testing-library/react`。どのフォルダで何を使えるかは、本書 §2.5 で絞る |
 | `test/` | 上の表に加えて、`vitest`・`fast-check`・`@cloudflare/vitest-plugin` |
+
+`runtime` に `@block65/webcrypto-web-push` を許すのは、Web Push の暗号化（RFC 8291）と VAPID の署名（RFC 8292）を、アプリで保守しないためである。このライブラリは、実行時の依存が `uint8array-extras` だけで、Workers の Web Crypto の上で動く。また、暗号化した送信要求を組み立てる処理と、実際の `fetch` を分けて呼べる。
 
 禁止は「許すもの以外をすべて禁じる」形（ホワイトリスト）で書く。「禁じるものを並べる」形だと、並べ忘れたライブラリ（例：`node:crypto`）を素通りさせるためである。`usecase` のテストは `test/integration/` に置くので（本書 §2.1）、`usecase` のフォルダにはテストのファイルが無い。
 
@@ -299,6 +302,7 @@ src/web/
 | lint とフォーマット | Biome | 2.6.10 | 既定どおり。層ごとの import 禁止、型情報を使う検査、独自ルール（GritQL プラグイン）を書ける（本書 §6） |
 | 日付 | 使わない（自作の `PlainDate`） | ― | JST 固定で夏時間がないので、暦日の計算だけで足りる（本書 §4.5） |
 | 画面 | React ＋ Vite ＋ Tailwind CSS | 19.3.1 ／ 8.4.1 ／ ― | 既定どおり |
+| Web Push の暗号化と署名 | `@block65/webcrypto-web-push` | 2.0.0 | Workers の Web Crypto だけで、RFC 8291 の暗号化（`aes128gcm`）と RFC 8292 の VAPID 署名ができる（本書 §2.3） |
 | 画面の切り替え（ルーター） | wouter | 3.13.0 | 軽く、この規模の画面には機能が足りる（本書 §3.3）。2026-12-10 の段階 5 の着手時（PR #64）に選んだ |
 | データ取得 | swr | 2.5.1 | 画面の根元に Provider を置かずに使え、`state` の中で完結する（本書 §3.3）。PR #64 で選んだ |
 | 画面のテスト | `@testing-library/react` ＋ jsdom | 16.3.3 ／ 31.1.0 | `ui`・`state`・`screens` のテストを Node.js の上で動かす（本書 §2.5・§3.3）。PR #64 で選んだ |
