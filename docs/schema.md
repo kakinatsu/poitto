@@ -6,6 +6,7 @@
 改訂：2026-12-09（PR #45 の `settlements`・`settlement_cost_lines` 実装に合わせて CHECK 制約と下書き再開時の反映タイミングを反映）
 改訂：2026-12-10（PR #60 のマイグレーション 0004 に合わせて、`settlement_transfers` と精算完了時の照合トリガーを反映）
 改訂：2026-12-11（マイグレーション 0005 の `push_subscriptions` に合わせて、再登録と無効な購読の削除の扱いを反映）
+改訂：2026-12-11（マイグレーション 0006 の `cycles.reflection_started`・`reflection_deliveries` と、振り返り通知の配信記録を反映）
 
 本ドキュメントは、Cloudflare D1（SQLite）上のテーブル定義と、それぞれが要件のどこに対応するかを定める。業務要件と計算式の正本は [要件定義書](requirements.md)、技術構成と型規約の正本は [アーキテクチャ・開発ガイドライン](architecture.md) であり、ここでは転記せず節番号で参照する。前提とする要件は、2026-12-06 時点の要件定義書である。
 
@@ -70,16 +71,18 @@ erDiagram
   settlements ||--o{ settlement_cost_lines : "定期支出・臨時"
   settlements ||--o{ settlement_transfers : "振替"
   recurring_costs |o--o{ settlement_cost_lines : "写し元"
+  cycles ||--o{ reflection_deliveries : "振り返りの配信先"
+  push_subscriptions ||--o{ reflection_deliveries : "配信先"
 ```
 
-テーブルは役割で 4 群（計 10 テーブル）に分かれる。
+テーブルは役割で 4 群（計 11 テーブル）に分かれる。
 
 | 群 | テーブル | 役割 |
 | :--- | :--- | :--- |
 | マスタ | `settings` / `categories` / `recurring_costs` | 予算マスタ（要件 §5.4）。現在の設定 |
 | 日次の記録 | `cycles` / `expenses` / `debit_top_ups` | ダッシュボード（要件 §5.1）と記録（要件 §5.2） |
 | 精算と履歴 | `settlements` / `settlement_cost_lines` / `settlement_transfers` | 精算ウィザード（要件 §5.3）・履歴（要件 §5.6） |
-| 通知 | `push_subscriptions` | Web Push の購読情報（要件 §5.8、architecture §4.1） |
+| 通知 | `push_subscriptions` / `reflection_deliveries` | Web Push の購読情報と、振り返り通知の配信記録（要件 §5.8、architecture §4.1） |
 
 次のものは DB に持たない。
 
@@ -181,6 +184,7 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 | `variable_budget` | INTEGER | `>= 0` | このサイクルの変動費枠（開始時の写し）［要件 §5.4］ |
 | `debit_change_count` | INTEGER | NOT NULL, 既定 0 | デビット関連の変更回数（本書 §4.4） |
 | `closed_at` | TEXT | NULL 可 | 精算を完了した時刻。NULL のサイクルが「今のサイクル」 |
+| `reflection_started` | INTEGER | NOT NULL, 既定 0 | このサイクルの振り返り通知の配信先を、`reflection_deliveries` に固定したか（0／1）（本書 §6.2） |
 
 - 開いているサイクル（`closed_at IS NULL`）は常に 1 件だけとする。SQLite の部分ユニークインデックスで強制する予定だが、Drizzle での書き方は実装時に確認する。
 - 精算が完了すると、そのサイクルを閉じ、次のサイクルを作る。次のサイクルの `debit_opening_balance` と `variable_budget` は、どちらも精算時の「次のサイクルの変動費枠」（要件の「来月の変動費枠」）になる。補充（または回収）で、デビット残高をちょうど枠に合わせるためである［要件 §6 デビット口座への来月補充額］。
@@ -387,8 +391,21 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 
 - 端末ごとに 1 行になる。iPhone と PC の両方で購読すれば 2 行になる。
 - `endpoint` の一意性は、インデックス `push_subscriptions_endpoint_unique` で守る。同じ `endpoint` が登録し直されたら、行を増やさずに `p256dh`・`auth` を置き換える（`created_at` は最初の登録のまま）。
-- 送信時にプッシュサービスが「購読は無効」（404・410）と返したら、その行を削除する。削除するのは、`endpoint` と鍵の両方が送信に使った値と一致する行だけである。一時的な失敗では削除しない［domain-design §7.8.2］。
-- 通知を出すかどうか（目安日か（本書 §3.1.1）、今のサイクルが精算済みか、完了の翌日か）は、`settings`・`cycles`・`settlements` から計算する。通知の送信履歴は持たない［仮定 A6］。
+- 送信が恒久的に失敗したら、その行を削除する。恒久的な失敗とは、プッシュサービスが「購読は無効」（404・410）と返した場合と、購読の鍵の形が不正な場合である。削除するのは、`endpoint` と鍵の両方が送信に使った値と一致する行だけである。一時的な失敗では削除しない［domain-design §7.8.2］。
+- 通知を出すかどうか（目安日か（本書 §3.1.1）、今のサイクルが精算済みか、完了の翌日か）は、`settings`・`cycles`・`settlements` から計算する。目安日の通知には送信の記録を持たない。振り返りの通知だけは、次の §6.2 の配信記録で、1 つのサイクルにつき購読ごとに 1 回に絞る［仮定 A6］。
+
+### 6.2 `reflection_deliveries`（振り返り通知の配信記録）
+
+| 列 | 型 | 制約 | 意味・根拠 |
+| :--- | :--- | :--- | :--- |
+| `cycle_id` | INTEGER | PK（`subscription_id` との複合）, FK → `cycles`（`ON DELETE CASCADE`） | 振り返りの対象のサイクル |
+| `subscription_id` | INTEGER | PK（`cycle_id` との複合）, FK → `push_subscriptions`（`ON DELETE CASCADE`） | 配信先の購読 |
+| `claimed` | INTEGER | NOT NULL, 既定 0 | この購読への送信を確保したか（0／1） |
+
+- サイクルの振り返りを初めて判定したとき、そのとき登録されている購読ごとに 1 行を作り、同じバッチで `cycles.reflection_started` を 1 にする。どちらも `reflection_started = 0` を条件にするので、並行して判定しても行は 1 回しか作られない。あとから登録した購読には、そのサイクルの振り返りを送らない。
+- 送る前に、`claimed = 0` を条件にして 1 に更新できた場合だけ送る。一時的に失敗したら 0 に戻し、次の判定で送り直す。
+- サイクルか購読が消えると、行も連鎖して消える。
+- マイグレーション 0006 は、適用した日（JST）より前に通知日（完了の翌日）を過ぎた完了済みの精算のサイクルを `reflection_started = 1` にする。それらのサイクルには、振り返りをさかのぼって送らない。
 
 ## 7. 仮定の一覧
 
@@ -399,7 +416,7 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 | A3 | 定期支出の区分は `living`／`subscription`／`debt_minimum`／`other` の 4 種で足りる | 区分を足す（`default` なしの `switch` と網羅性の lint で漏れを検出できる［coding-guide §4.4］） |
 | A4 | ショートカットは二重送信しうるので、任意の `client_request_id` で重複を弾く。空文字は API の入口で NULL にそろえる | 不要なら列を削る |
 | A5 | 請求がないサイクルの `occasional` も 0円の行として残し、次の精算のヒントに使う | 行を作らない方式にしても計算結果は同じ |
-| A6 | 通知がまれに 2 回届いても許容する。Cron の二重起動や、「目安日翌日のチェックイン」の後に精算して「完了翌日のチェックイン」が届く場合がありうる。そのため送信履歴は持たない | 厳密に 1 回にしたいなら、送信履歴のテーブルを足す |
+| A6 | 振り返りの通知は、1 つのサイクルにつき購読ごとに 1 回に絞る（本書 §6.2）。ただし外部のプッシュサービスと D1 は 1 つのトランザクションにできないので、端末への厳密な 1 回の配達は保証しない。送信を確保したあとに処理が止まると届かず、プッシュサービスが受け付けたあとに応答が失われると 2 回届きうる。目安日の通知は送信の記録を持たない | 厳密に 1 回にしたいなら、送信と記録を結び付ける仕組みが要る |
 
 ## 8. 決定事項（2026-12-04、利用者の判断）
 
