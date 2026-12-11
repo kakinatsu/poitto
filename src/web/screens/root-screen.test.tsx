@@ -107,11 +107,49 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
     expect(screen.getByRole("status").textContent).toContain("1,200円（食費）を記録しました");
   });
 
-  it("未実装画面（/records・/settlements・/settings・/settlement/wizard）、未知パス、カテゴリ登録へ遷移できる", async () => {
+  it("未実装画面（/records・/settlements・/settings）、/settlement/wizard、未知パス、カテゴリ登録へ遷移できる", async () => {
     vi.stubGlobal(
       "fetch",
-      vi.fn<typeof fetch>((input) => {
-        if (requestUrl(input).endsWith("/api/dashboard")) {
+      vi.fn<typeof fetch>((input, init) => {
+        const url = requestUrl(input);
+        if (url.endsWith("/api/settlement/draft") && init?.method === "POST") {
+          return Promise.resolve(
+            Response.json({
+              cycleId: 1,
+              currentStep: 1,
+              isFirstSettlement: false,
+              samePayPeriod: false,
+              step1: {
+                salary: null,
+                defaultSalary: 250_000,
+                extraIncome: 0,
+                extraIncomeMemo: null,
+              },
+              step2: {
+                lines: [],
+                previousActuals: [],
+                occasionalHints: [],
+                renewalReminders: [],
+              },
+              step3: {
+                debitOpeningBalance: 50_000,
+                topUpTotal: 0,
+                debitRecordedTotal: 0,
+                debitTheoreticalBalance: 50_000,
+                actualBalance: null,
+              },
+              step4: {
+                recordedTotal: 0,
+                byCategory: [],
+                confirmed: null,
+              },
+              nextVariableBudget: 50_000,
+              sweepRule: { kind: "savings_only" },
+              preview: { kind: "not_ready", errors: [{ type: "SalaryMissing" }] },
+            }),
+          );
+        }
+        if (url.endsWith("/api/dashboard")) {
           return Promise.resolve(
             Response.json({
               today: "2026-12-10",
@@ -161,7 +199,7 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
 
     cleanup();
     render(<TestRouter initialPath="/settlement/wizard" />);
-    expect(await screen.findByText("精算ウィザードは準備中です")).toBeDefined();
+    expect(await screen.findByRole("heading", { name: "収入の確認" })).toBeDefined();
 
     cleanup();
     render(<TestRouter initialPath="/unknown-page" />);
