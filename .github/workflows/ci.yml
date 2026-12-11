@@ -2,9 +2,10 @@
 #
 # 次をすべて実行し、1 つでも失敗したらチェックを失敗させる。
 #   1. biome ci --error-on-warnings .
-#   2. tsc --noEmit（本番の設定と、test/integration/ の設定の 2 回）
-#   3. vitest run --coverage（カバレッジの下限は vitest.config.ts で強制する）
-#   4. stryker run（src/domain/・src/contract/ の変異スコア 100%）
+#   2. tsc --noEmit（本番・test/integration/・src/web/ の 3 つの設定）
+#   3. vite build（画面のビルド。型検査では見つからない CSS の読み込み失敗などを、マージ前に見つける）
+#   4. vitest run --coverage（カバレッジの下限は vitest.config.ts で強制する）
+#   5. stryker run（src/domain/・src/contract/ の変異スコア 100%）
 # 加えて、検査のしくみそのものが効いているかを確かめる。
 #   - Biome の設定が、coding-guide §6.1 の禁止を本当に検出するか
 #   - domain・usecase に抑制コメントがないか
@@ -46,6 +47,10 @@ jobs:
 
       - name: 型チェック
         run: npm run typecheck
+
+      # Deploy でもビルドするが、それはマージの後になる。PR の段階で落とすため、ここでも動かす
+      - name: 画面のビルド
+        run: npm run build
 
       - name: テストとカバレッジ
         run: npx vitest run --coverage
