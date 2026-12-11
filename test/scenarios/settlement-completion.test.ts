@@ -3,7 +3,12 @@ import { beforeAll, expect, it } from "vitest";
 import { createApp } from "../../src/api/app";
 import { ErrorResponse } from "../../src/contract/error";
 import { RecordExpenseResponse } from "../../src/contract/expense";
-import { CompleteSettlementResponse } from "../../src/contract/settlement";
+import { GetSettingsResponse } from "../../src/contract/settings";
+import {
+  CheckTransferResponse,
+  CompleteSettlementResponse,
+  ListSettlementsResponse,
+} from "../../src/contract/settlement";
 import { SettlementDraftResponse } from "../../src/contract/settlement-draft";
 import { ShortcutExpenseResponse } from "../../src/contract/shortcut";
 import { completeSettlement } from "../../src/usecase/settlement/settlement-completion";
@@ -209,4 +214,94 @@ it("確定・取消の予期しないDB障害は500になる", async () => {
     "CREATE TRIGGER test_failure BEFORE DELETE ON settlement_transfers BEGIN SELECT RAISE(ABORT,'test fault'); END",
   ).run();
   expect(error(await undo(call), 500)).toEqual({ type: "InternalError" });
+});
+
+const history = async (call: Call) => {
+  const response = await call("GET", "/api/settlements");
+  expect(response.status).toBe(200);
+  return ListSettlementsResponse.parse(response.body).settlements;
+};
+const check = (call: Call, settlement: number, transfer: number, checked: boolean) =>
+  call("PATCH", `/api/settlements/${settlement}/transfers/${transfer}`, { checked });
+
+it("確定時の明細と振替を新しい順に返し、チェックの再送・解除・取消を保存する", async () => {
+  const { call, deps } = await setup();
+  expect(await history(call)).toEqual([]);
+  const settings = GetSettingsResponse.parse((await call("GET", "/api/settings")).body);
+  expect(
+    (
+      await call("PUT", "/api/settings", {
+        ...settings,
+        sweepRule: { kind: "fixed", label: "返済先", amount: 500 },
+      })
+    ).status,
+  ).toBe(200);
+  await prepare(call);
+  const first = success(await complete(call));
+  const transfer = first.transfers.find((row) => row.kind === "extra_repayment");
+  if (!transfer) throw new Error("追加返済の振替がない");
+  deps.clock.set(jst("2027-01-10T08:00"));
+  const checked = CheckTransferResponse.parse(
+    (await check(call, first.id, transfer.id, true)).body,
+  );
+  expect(checked).toEqual({ ...transfer, checkedAt: "2027-01-09T23:00:00.000Z" });
+  deps.clock.set(jst("2027-01-11T08:00"));
+  expect((await check(call, first.id, transfer.id, true)).body).toEqual(checked);
+  SettlementDraftResponse.parse((await call("POST", root, {})).body);
+  await step(call, 1, { salary: 0, extraIncome: 0, extraIncomeMemo: null });
+  await step(call, 3, { debitActualBalance: 0 });
+  await step(call, 4, { recordedTotal: 0, externalActual: 0 });
+  const second = success(await complete(call));
+  expect(await history(call)).toEqual([
+    second,
+    { ...first, transfers: first.transfers.map((row) => (row.id === transfer.id ? checked : row)) },
+  ]);
+  expect(error(await check(call, second.id, transfer.id, false), 404)).toEqual({
+    type: "NotFound",
+    resource: "transfer",
+  });
+  expect(error(await check(call, first.id, 999, false), 404)).toEqual({
+    type: "NotFound",
+    resource: "transfer",
+  });
+  expect(error(await check(call, 999, transfer.id, false), 404)).toEqual({
+    type: "NotFound",
+    resource: "settlement",
+  });
+  expect((await check(call, first.id, transfer.id, false)).body).toEqual(transfer);
+  expect(await history(call)).toEqual([second, first]);
+  const target = second.transfers[0];
+  if (!target) throw new Error("赤字補填の振替がない");
+  expect((await check(call, second.id, target.id, true)).status).toBe(200);
+  expect((await undo(call)).status).toBe(200);
+  expect(await history(call)).toEqual([first]);
+  expect(error(await check(call, second.id, target.id, false), 404)).toEqual({
+    type: "NotFound",
+    resource: "settlement",
+  });
+});
+
+it("振替と費用行のない確定済み精算も返す", async () => {
+  const { call } = await setup();
+  await prepare(call);
+  success(await complete(call));
+  SettlementDraftResponse.parse((await call("POST", root, {})).body);
+  await step(call, 1, { salary: 0, extraIncome: 0, extraIncomeMemo: null });
+  await step(call, 3, { debitActualBalance: 30000 });
+  await step(call, 4, { recordedTotal: 0, externalActual: 0 });
+  const second = success(await complete(call));
+  expect(second.transfers).toEqual([]);
+  expect((await history(call))[0]).toEqual(second);
+});
+
+it("確定済みの必須列が欠けたデータは履歴として返さない", async () => {
+  const { call } = await setup();
+  await prepare(call);
+  success(await complete(call));
+  // 破損した読取結果を模擬する。テスト専用 DB に同名のビューを作る。
+  await env.DB.prepare("ALTER TABLE settlements RENAME TO saved_settlements").run();
+  await env.DB.prepare(
+    "CREATE VIEW settlements AS SELECT NULL AS salary, s.* FROM saved_settlements s",
+  ).run();
+  expect(error(await call("GET", "/api/settlements"), 500)).toEqual({ type: "InternalError" });
 });

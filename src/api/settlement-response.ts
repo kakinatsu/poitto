@@ -97,3 +97,12 @@ export const settlementDraftResponse = (view: DraftView): SettlementDraftRespons
     preview: previewResponse(view.preview),
   };
 };
+
+export const confirmedCostLines = (lines: readonly CostLine[]) =>
+  lines
+    .map(costLine)
+    .flatMap((line) =>
+      line.state === "confirmed"
+        ? [{ source: line.source, name: line.name, amount: line.amount }]
+        : [],
+    );

@@ -8,7 +8,7 @@ import type { PlainDate } from "../domain/calendar/plain-date";
 import type { Category, CategoryWrite } from "../domain/category/category";
 import type { OpenCycle } from "../domain/cycle/cycle";
 import type { DebitTopUp, Expense, NewExpense } from "../domain/expense/expense";
-import type { CategoryId, CycleId, SettlementId } from "../domain/ids";
+import type { CategoryId, CycleId, Id, SettlementId } from "../domain/ids";
 import type { BoundedYen } from "../domain/money/yen";
 import type { NonEmptyText } from "../domain/non-empty-text";
 import type { CostLine, PreviousActuals } from "../domain/recurring-cost/cost-line";
@@ -180,7 +180,33 @@ export type UndoContext = {
   topUpCount: number;
 };
 
+export type SavedTransfer = import("../domain/settlement/transfer").Transfer & {
+  readonly id: Id<"Transfer">;
+  readonly checkedAt: Instant | null;
+};
+export type SettlementHistoryEntry = {
+  readonly id: SettlementId;
+  readonly cycleId: CycleId;
+  readonly completedAt: Instant;
+  readonly input: {
+    readonly salary: BoundedYen;
+    readonly extraIncome: BoundedYen;
+    readonly extraIncomeMemo: NonEmptyText | null;
+    readonly costLines: readonly CostLine[];
+    readonly debitActualBalance: BoundedYen;
+    readonly external: { readonly recordedTotal: BoundedYen; readonly actual: BoundedYen };
+    readonly nextVariableBudget: BoundedYen;
+  };
+  readonly result: Omit<SettlementResult, "transfers">;
+  readonly transfers: readonly SavedTransfer[];
+};
 export interface SettlementRepository {
+  listCompleted(): Promise<readonly SettlementHistoryEntry[]>;
+  setTransferCheck(
+    id: SettlementId,
+    transferId: Id<"Transfer">,
+    at: Instant | null,
+  ): Promise<SavedTransfer | "settlement" | "transfer">;
   complete(write: CompletionWrite): Promise<readonly number[] | null>;
   latestUndoContext(): Promise<UndoContext | null>;
   undo(plan: UndoPlan, nextCycleId: CycleId): Promise<boolean>;
