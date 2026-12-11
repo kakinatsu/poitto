@@ -8,6 +8,7 @@
 改訂：2026-12-09（PR #47 のショートカット支出登録に合わせて、resolveShortcutExpense の契約、重複送信・認証分岐の動作、既定カテゴリの反映状態、および CategoryNotFound の HTTP 対応を反映）
 改訂：2026-12-10（PR #58・#59・#60 の明細出力、支出・途中補充の一覧・修正・削除、精算の確定・直近の取り消しにおける動作・失敗応答を反映）
 改訂：2026-12-11（精算の履歴と振替チェックの動作・失敗応答を反映）
+改訂：2026-12-11（Web Push の購読と精算リマインダーの動作を反映）
 
 本書は、[コード構成・コーディング規約](coding-guide.md) の層ごとに、型・計算関数・ユースケース・API の形を決める。業務要件と計算式の正本は [要件定義書](requirements.md)、テーブル定義の正本は [DBスキーマ](schema.md) である。計算式は転記せず、節番号で参照する。
 
@@ -556,7 +557,7 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 | `listSettlements` | `SettlementRepository`・`SetupRepository` | 要件 §5.6 |
 | `exportStatement` | `StatementRepository`・`SetupRepository` | 要件 §5.7 |
 | マスタの編集（設定・カテゴリ・定期支出） | `MasterRepository` | 要件 §5.4 |
-| `sendReminders`（Cron） | `ReminderRepository`・`PushSender`・`Clock` | 要件 §5.8 |
+| `sendReminders`（Cron） | `ReminderRepository`・`SetupRepository`・`PushSender`・`Clock` | 要件 §5.8 |
 
 ## 7. API
 
@@ -581,7 +582,7 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 | `GET /api/settlements` | `listSettlements` |
 | `GET /api/statement` | `exportStatement`（サイクルを指定。任意の期間の指定は未対応） |
 | `GET`・`PUT /api/settings`、`/api/categories`、`/api/recurring-costs` | マスタの編集 |
-| `POST`・`DELETE /api/push-subscriptions` | Web Push の購読 |
+| `POST`・`DELETE /api/push-subscriptions` | Web Push の購読（§7.8） |
 
 ### 7.1 契約の細部（`src/contract/`）
 
@@ -623,14 +624,14 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 
 `PUT /api/settings` は全項目を `settings` へ保存する（部分更新はしない）。単一行の全置換であり版番号は持たないため、2 つの更新が同時に届いた場合は、後から確定した 1 回分が有効になる。
 
-なお、設定を保存できることと、その値を参照する後続機能が動くことは分けて扱う。PR #60 時点で保存後に動作へ効くのは、ダッシュボード（`GET /api/dashboard`）の再取得への反映、カテゴリ更新（`PUT /api/categories`）での既定カテゴリ保護、ショートカット支出登録（`POST /api/shortcut/expenses`）での既定カテゴリ参照、および精算下書き・ステップ API（`GET`・`POST /api/settlement/draft`、`PUT /api/settlement/draft/steps/:step`）での参照・見込み計算、および精算の確定（`POST /api/settlement/draft/complete`）での配分と次サイクルへの反映である。通知は、通知機能の実装後に効く。
+設定を保存すると、その値は次の機能から参照される。ダッシュボード（`GET /api/dashboard`）の再取得、カテゴリ更新（`PUT /api/categories`）での既定カテゴリ保護、ショートカット支出登録（`POST /api/shortcut/expenses`）での既定カテゴリ参照、精算下書き・ステップ API（`GET`・`POST /api/settlement/draft`、`PUT /api/settlement/draft/steps/:step`）での参照・見込み計算、精算の確定（`POST /api/settlement/draft/complete`）での配分と次サイクルへの反映、および通知の判定（Cron の `sendReminders`、§7.8）である。
 
 | 設定項目 | 反映されるタイミング（仕様） | 振る舞いと理由 | 参照する機能の状態 |
 | :--- | :--- | :--- | :--- |
-| `payday`（給料日）<br/>`reminderOffsetDays`（精算目安日までの日数） | **即時**（ダッシュボード再取得に反映） | 今のサイクルの開始日（`cycles.started_at`）は変えず、最新の値から精算目安日と 1 日あたりペースを計算し直す［schema §3.1.1］ | ダッシュボード、精算下書きの同一給料期間判定、確定時の明示確認のいずれも実装済み |
+| `payday`（給料日）<br/>`reminderOffsetDays`（精算目安日までの日数） | **即時**（ダッシュボード再取得に反映） | 今のサイクルの開始日（`cycles.started_at`）は変えず、最新の値から精算目安日と 1 日あたりペースを計算し直す。通知の目安日も、次の判定から新しい値で求める［schema §3.1.1］ | ダッシュボード、精算下書きの同一給料期間判定、確定時の明示確認のいずれも実装済み |
 | `dailyCapAmount`（1 日キャップ上限額）<br/>`externalPaymentLabel`（外部払いの表示名） | **即時**（ダッシュボード再取得に反映） | 精算計算には影響しないため、設定をそのまま表示に反映する［要件 §5.4］ | 実装済み（ダッシュボード） |
 | `shortcutDefaultCategoryId`（ショートカット既定カテゴリ） | **即時**（次のショートカット登録から） | カテゴリ省略時の補完で最新の設定を参照する。アーカイブ禁止の保護（§7.2.3）は保存直後から効く | 実装済み（既定カテゴリの保護・ショートカット登録） |
-| `pushEnabled`（プッシュ通知の有効／無効） | **即時**（次の通知判定から） | 通知の要否を判定するときに最新の設定を参照する［schema §6.1］ | **通知機能の実装後**（段階 4 の対象外） |
+| `pushEnabled`（プッシュ通知の有効／無効） | **即時**（次の通知判定から） | 通知の要否を判定するときに最新の設定を参照する［schema §6.1］ | 実装済み（Cron の通知判定、§7.8） |
 | `defaultSalary`（給料の目安） | **精算ステップ 1 の初期値** | 精算ウィザードのステップ 1 の初期値として参照する。確定済みの精算履歴は変わらない［schema §1.1・§3.1］ | 実装済み（精算下書きの `step1.defaultSalary`） |
 | `sweepRule`（配分ルール） | **精算確定時点の設定** | 下書き作成後に変更した場合も、精算を確定する時点の設定で配分と振替を計算する。確定済みの精算履歴は当時の結果を保つため変わらない［schema §1.1・§5.1］ | 下書きの `preview`・表示、確定への適用のいずれも実装済み |
 | `variableBudget`（変動費の月枠） | **精算確定時点の設定 → 次のサイクルから** | `settings` だけを更新し、今のサイクルの `cycles.variable_budget` は変えない。精算確定時点の設定値が、次のサイクルの変動費枠（`next_variable_budget`）として使われる［要件 §5.4、schema §3.1・§5.1］ | 現サイクルの据え置き、下書きの `preview`・表示、次サイクルへの適用のいずれも実装済み |
@@ -802,6 +803,44 @@ PR #45（#39）で扱うのは精算下書きの作成・取得・再開（`GET`
 | 初回セットアップが完了していない | `NotSetUp` | 409 |
 | 精算が存在しない、または下書き（取り消して下書きに戻った精算を含む） | `NotFound`（`resource: "settlement"`） | 404 |
 | 確定した精算はあるが、指定した振替がその精算に属さない、または存在しない | `NotFound`（`resource: "transfer"`） | 404 |
+
+### 7.8 通知（Web Push の購読と精算リマインダー）
+
+この節は、端末の購読を登録・削除する API と、Cron で精算リマインダーを送る処理の動作を定める［要件 §5.8］。配信の時刻と VAPID 鍵の登録手順は、[自動デプロイ手順書](deployment.md) にある。
+
+#### 7.8.1 購読の登録と削除（`POST`・`DELETE /api/push-subscriptions`）
+
+| 操作 | 要求本文 | 成功時の応答 |
+| :--- | :--- | :--- |
+| `POST /api/push-subscriptions` | ブラウザの `PushSubscription.toJSON()` の形（`endpoint`・`keys.p256dh`・`keys.auth`。`expirationTime` は受け付けるが保存しない） | **204**（本文なし） |
+| `DELETE /api/push-subscriptions` | `{ endpoint }` | **204**（本文なし） |
+
+- **同じ端末の再登録**：同じ `endpoint` を `POST` し直すと、行を増やさずに鍵（`p256dh`・`auth`）だけを新しい値に置き換える。
+- **削除**：指定した `endpoint` の行を消す。登録されていない `endpoint` を指定しても **204** を返す。
+- **失敗**：初回セットアップ前は **409**（`NotSetUp`）、本文の形の誤り（`https` でない `endpoint`、base64url でない鍵、長さの上限超過［§7.1］など）は **400**（`InvalidRequest`）になる。
+
+#### 7.8.2 精算リマインダーの配信（`sendReminders`）
+
+Worker の Cron（`scheduled`）が 1 日に 1 回 `sendReminders` を呼ぶ。今日の日付には、実際に動いた時刻ではなく、Cron が予定していた時刻（`event.scheduledTime`）の JST の日付を使う。
+
+送るかどうかは、次の順に決める。
+
+1. 初回セットアップ前か、`settings.pushEnabled` が無効なら、何もしない。
+2. 開いているサイクルの開始日と、最新の `payday`・`reminderOffsetDays` から、精算目安日を求める［schema §3.1.1］。
+3. 次の条件に当てはまる文を集める。どれにも当てはまらなければ、何もしない。
+   - 今日が目安日なら、「精算の目安日です。」
+   - 今日が目安日の翌日か、直近に確定した精算の確定日の翌日なら、「昨日の振り返りをしましょう。」
+4. 集めた文を 1 つにつなげ、登録されているすべての購読へ送る。
+
+精算を確定すると新しいサイクルが開くので、目安日も新しいサイクルの開始日から求め直す。そのため、精算を済ませたサイクルの目安日には通知しない［要件 §5.8］。通知を送った記録は持たない。送るかどうかは、毎回その日の状態から計算する［schema §6.1］。
+
+送信の結果は、購読ごとに次のように扱う。1 つの購読の失敗で、ほかの購読への送信は止まらない。
+
+| プッシュサービスの応答 | 扱い |
+| :--- | :--- |
+| 成功 | そのまま |
+| **404**・**410**（購読が無効） | 送信に使った鍵と一致する行だけを削除する。送信中に同じ `endpoint` が新しい鍵で登録し直されていれば、その行は残る |
+| そのほかの失敗、または VAPID の設定がない | 購読を残す。すべての購読を試したあと、Cron の実行を失敗として終える（Cloudflare のログに残る） |
 
 ## 8. 失敗から HTTP 応答への対応
 

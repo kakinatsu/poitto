@@ -5,6 +5,7 @@
 改訂：2026-12-08（段階 3 の本番実機確認の結果を §6 と手順 6・7 に反映）
 改訂：2026-12-09（PR #47 のショートカット連携に合わせて、Access 例外・SHORTCUT_TOKEN・iPhone ショートカットの設定と動作確認手順を追加）
 改訂：2026-12-11（検査の中身に画面のビルドを追加（§1））
+改訂：2026-12-11（精算リマインダーの Cron と VAPID 鍵の登録手順を追加（§1・手順 7・§6））
 
 本書は、main ブランチへのマージで Cloudflare Workers と D1 に自動デプロイするしくみについて、次の 3 点を定める。
 
@@ -21,7 +22,7 @@ main に push されると（PR をマージすると）、GitHub Actions が次
 1. **検査**：PR と同じ検査（`.github/workflows/ci.yml`）を実行する。中身は `biome ci --error-on-warnings .`、`tsc --noEmit`、`vite build`、`vitest run --coverage`、`stryker run` などである［architecture §5.2、coding-guide §6］。
 2. **wrangler.toml の生成**：`wrangler.toml.example` の `__D1_DATABASE_ID__` を、Secrets の値で置き換える［architecture §4.2］。
 3. **D1 マイグレーションの適用**：`wrangler d1 migrations apply poitto --remote` を実行する。
-4. **Worker のデプロイ**：`wrangler deploy` を実行する。
+4. **Worker のデプロイ**：`wrangler deploy` を実行する。`wrangler.toml.example` の `[triggers]` に書いた Cron（`crons = ["0 0 * * *"]`）も、このときに Worker へ登録される。この Cron は毎日 UTC 0 時（09:00 JST）に精算リマインダーの判定を動かす［domain-design §7.8.2］。
 
 リポジトリ変数 `DEPLOY_ENABLED` が `true` になるまで、ワークフローは何もせずスキップされる。アプリのコードと Cloudflare 側の準備が揃う前に、main への push のたびに失敗するのを避けるためである。
 
@@ -142,7 +143,9 @@ Cloudflare Access の JWT 検証に使う設定値や、ショートカット用
 | `ACCESS_TEAM_DOMAIN` | 手順 6 で控えた Access のチームドメイン（**`https://`・末尾 `/` なし、`.cloudflareaccess.com` まで含める**。例：`myteam.cloudflareaccess.com`） | 段階 3（必須） |
 | `ACCESS_AUD` | 手順 6 で控えた Access アプリケーションの AUD タグ | 段階 3（必須） |
 | `SHORTCUT_TOKEN` | ショートカット登録専用のトークン。信頼できる端末で生成した十分な長さの乱数（例：`openssl rand -hex 32` で作る 32 バイト・64 桁の 16 進文字列。Bearer として送れる RFC 6750 の `b64token` 形式の文字を使う） | 段階 4（#40。この連携を使う場合。未設定・空文字・空白のみの場合はショートカット登録が `401` になる） |
-| VAPID 鍵など | 該当機能の実装時に名前と値を決定 | 通知機能の追加時 |
+| `VAPID_PUBLIC_KEY` | VAPID 鍵ペアの公開鍵。P-256 の非圧縮点（65 バイト）を base64url で書いたもの（下の「精算リマインダーの VAPID 鍵」） | 通知を使う場合 |
+| `VAPID_PRIVATE_KEY` | 同じ鍵ペアの秘密鍵。P-256 のスカラー（32 バイト）を base64url で書いたもの | 通知を使う場合 |
+| `VAPID_SUBJECT` | プッシュサービスが運営者に連絡するための URI（例：`mailto:admin@example.com`） | 通知を使う場合 |
 
 `ACCESS_TEAM_DOMAIN` または `ACCESS_AUD` が未設定（または `ACCESS_AUD` の値違い）だと、Cloudflare Access のログインを通過しても Worker 側の JWT 検証（`src/worker.ts`・`src/api/access-auth.ts`）が**ショートカット登録以外の API リクエスト**を `401` で拒否する。例外として、`POST /api/shortcut/expenses` は `ACCESS_TEAM_DOMAIN`・`ACCESS_AUD` の有無にかかわらず、`SHORTCUT_TOKEN` だけで独立に認証する。`SHORTCUT_TOKEN` が未設定・空文字・空白のみの場合は `401` を返す。
 
@@ -162,6 +165,16 @@ npx wrangler secret put <SECRET_NAME>
 
 1. GitHub Actions から Deploy を再実行し、①Custom Domain が `Active` のまま消えていないこと、②`workers.dev` とプレビュー URL が無効であること、③公開 Actions ログに意図しない URL や機密情報が出ていないことを確かめる。
 2. カスタムドメインへアクセスし、①未認証アクセスが Cloudflare Access で遮断されること、②本人のアカウントでログインしたあと、API を呼ぶ画面操作（初回セットアップなど）が `401` や `500` にならず通ることを確かめる。
+
+#### 精算リマインダーの VAPID 鍵
+
+Web Push で通知を送るには、送り手を示す VAPID の鍵ペアが要る。管理者が一度だけ作り、Worker の Secrets に登録する。
+
+1. 信頼できる端末で、P-256 の鍵ペアを作る。公開鍵は非圧縮点（65 バイト）、秘密鍵はスカラー（32 バイト）を、それぞれ base64url で書き出す。
+2. 公開鍵を `VAPID_PUBLIC_KEY`、秘密鍵を `VAPID_PRIVATE_KEY`、連絡先の URI を `VAPID_SUBJECT` として、上の基本手順で Secret に登録する。
+3. 端末で購読するときにも、同じ公開鍵を使う。鍵ペアを作り直すと、それまでの購読には届かなくなる。
+
+鍵の値は、リポジトリにも Issue・PR にも書かない［architecture §4.2］。3 つのどれかが未設定のまま通知を有効にすると、送信のたびに失敗し、Cron の実行が失敗として Cloudflare のログに残る。通知の設定（`pushEnabled`）は既定で無効なので、有効にしない限り送信は起きない。
 
 #### iPhone ショートカットの設定と動作確認
 
@@ -307,6 +320,7 @@ npx wrangler d1 time-travel restore poitto --timestamp=<Summary に出ている�
 | Access の JWT 検証用設定値の渡し方 | 確認済み（2026-12-08、PR #32・#34）：Worker の Secrets（`ACCESS_TEAM_DOMAIN`・`ACCESS_AUD`）を Cloudflare ダッシュボードから登録する（本書 手順 7）。再デプロイ後も Secrets が保持され、未認証・未許可メールが Access で遮断されること、およびログイン後に初回セットアップ・カテゴリ登録・支出 1 件記録の API が通ることを実機で確かめた | ― |
 | API トークンの最小権限 | テンプレート＋D1 Edit で案内している。どこまで削れるかは未確認 | 段階 5 完了後（トークン見直し時） |
 | `wrangler deploy` のログに出る情報 | 確認済み（2026-12-08）：`workers_dev = false`・`preview_urls = false`・`routes` なしの構成では、初回・再デプロイとも `No targets deployed for poitto` が出力され、カスタムドメイン名・`workers.dev`・Worker Secrets の名前と値は公開 Actions ログに出なかった。`D1_DATABASE_ID`・`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID` も `***` で伏せ字になることを確かめた | ― |
+| 精算リマインダーの本番配信 | 未確認：VAPID 鍵の本番登録、デプロイ用 API トークンで Cron Triggers を登録できること、Cron が 09:00 JST に動くこと、iPhone のホーム画面に追加した PWA で通知を受け取れることは、本番で確かめていない | 通知を有効にするとき |
 | iPhone ショートカットの本番接続・Access バイパス | 未確認（PR #47 で実装済み）：`SHORTCUT_TOKEN` の本番登録、`/api/shortcut/expenses` のみの Access バイパス設定、他 API が引き続き Access で保護されること、および iPhone 実機からの登録・同一 ID 再送の確認は本番で未実施 | PR #47・#48 マージ後の本番設定時 |
 
 ## 7. 提案：PR ごとのプレビュー（未採用）
