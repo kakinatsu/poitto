@@ -1,10 +1,8 @@
 import { useState } from "react";
-import { useExpenseForm } from "../state/dashboard/use-expense-form";
 import type { ActiveCategory, DashboardData } from "../state/session/use-app-state";
 import { DashboardView } from "../ui/dashboard-view";
-import { BottomSheet } from "../ui/dialog";
-import { ExpenseFormView } from "../ui/expense-form-view";
 import type { NavTab } from "../ui/shell";
+import { QuickRecordScreen } from "./quick-record-screen";
 
 type Props = {
   readonly dashboard: DashboardData;
@@ -28,7 +26,7 @@ const pathForTab = (tab: NavTab): string => {
 
 export const DashboardScreen = ({ dashboard, categories, onRecorded, onNavigate }: Props) => {
   const [sheetOpen, setSheetOpen] = useState(false);
-  const form = useExpenseForm(categories, dashboard.today, dashboard.cycleStartedOn, onRecorded);
+
   const nameOf = new Map(categories.map((category) => [category.id, category.name]));
 
   return (
@@ -47,52 +45,18 @@ export const DashboardScreen = ({ dashboard, categories, onRecorded, onNavigate 
         over: limit.over,
       }))}
       dailyCap={dashboard.dailyCap}
-      recorded={form.recorded}
-      onDismissRecorded={form.dismissRecorded}
       onNavigateTab={(tab) => onNavigate(pathForTab(tab))}
       onOpenQuickRecord={() => setSheetOpen(true)}
       onOpenSettlement={() => onNavigate("/settlement/wizard")}
       quickRecordSheet={
-        <BottomSheet
+        <QuickRecordScreen
           open={sheetOpen}
-          title="記録する"
-          dismissible={!form.submitting}
           onClose={() => setSheetOpen(false)}
-        >
-          <ExpenseFormView
-            amountText={form.amountText}
-            categories={categories}
-            categoryId={form.categoryId}
-            paymentKind={form.paymentKind}
-            externalLabel={dashboard.external.label}
-            occurredOn={form.occurredOn}
-            today={dashboard.today}
-            cycleStartedOn={dashboard.cycleStartedOn}
-            memo={form.memo}
-            amountError={form.amountError}
-            occurredOnError={form.occurredOnError}
-            memoError={form.memoError}
-            bannerError={form.bannerError}
-            submitting={form.submitting}
-            onAmount={form.setAmountText}
-            onCategory={form.selectCategory}
-            onPaymentKind={form.setPaymentKind}
-            onOccurredOn={form.setOccurredOn}
-            onMemo={form.setMemo}
-            onOpenCategorySetup={() => {
-              setSheetOpen(false);
-              onNavigate("/settings/categories");
-            }}
-            onSubmit={() => {
-              void (async () => {
-                const ok = await form.submit();
-                if (ok) {
-                  setSheetOpen(false);
-                }
-              })();
-            }}
-          />
-        </BottomSheet>
+          dashboard={dashboard}
+          categories={categories}
+          onRecorded={onRecorded}
+          onNavigate={onNavigate}
+        />
       }
     />
   );

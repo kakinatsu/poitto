@@ -120,6 +120,7 @@ describe("useExpenseForm（state のテスト）", () => {
             categoryId: 2,
             paymentKind: "external",
             memo: "昼食",
+            createdAt: "2026-12-10T09:00:00.000Z",
             source: "web",
           },
           { status: 201 },

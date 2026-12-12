@@ -82,16 +82,6 @@ describe("ExpenseFormView（ui-design §6.3 クイック記録シート）", () 
     expect(onSubmit).toHaveBeenCalledOnce();
   });
 
-  it("途中補充タブでは準備中案内を表示し、「支出に戻る」で戻れる", () => {
-    render(<ExpenseFormView {...baseProps} />);
-
-    fireEvent.click(screen.getByRole("button", { name: "途中補充" }));
-    expect(screen.getByText("途中補充の記録は準備中です")).toBeDefined();
-
-    fireEvent.click(screen.getByRole("button", { name: "支出に戻る" }));
-    expect(screen.getByRole("textbox", { name: "金額" })).toBeDefined();
-  });
-
   it("カテゴリ 0 件時は先にカテゴリを登録するボタンのみ出す", () => {
     const onOpenCategorySetup = vi.fn();
     render(

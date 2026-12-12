@@ -155,6 +155,7 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
               categoryId: 1,
               paymentKind: "debit",
               memo: null,
+              createdAt: "2026-12-10T09:00:00.000Z",
               source: "web",
             },
             { status: 201 },
@@ -206,11 +207,13 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
     expect(screen.getByRole("status").textContent).toContain("1,200円（食費）を記録しました");
   });
 
-  it("未実装画面（/records・/settlements）、設定ハブ配下、/settlement/wizard、未知パスへ遷移できる", async () => {
+  it("明細・未実装の精算画面、設定ハブ配下、/settlement/wizard、未知パスへ遷移できる", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof fetch>((input, init) => {
         const url = requestUrl(input);
+        if (url.endsWith("/api/expenses")) return Promise.resolve(Response.json({ expenses: [] }));
+        if (url.endsWith("/api/top-ups")) return Promise.resolve(Response.json({ topUps: [] }));
         if (url.endsWith("/api/settlement/draft") && init?.method === "POST") {
           return Promise.resolve(
             Response.json({
@@ -302,8 +305,8 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
     expect(await screen.findByText("10,000円")).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "明細" }));
-    expect(screen.getByText("この画面は準備中です")).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "ホームへ戻る" }));
+    expect(await screen.findByText("このサイクルの記録はまだありません")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "ホーム" }));
     expect(screen.getByText("10,000円")).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "精算" }));

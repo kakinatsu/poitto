@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { positiveInputAmount } from "./amount";
-import { plainDate } from "./calendar";
+import { instant, plainDate } from "./calendar";
 import { entityId, entityIdParam } from "./id";
 import { PaymentKind } from "./payment-kind";
 import { optionalText } from "./text";
@@ -12,6 +12,7 @@ export type ExpenseSource = z.infer<typeof ExpenseSource>;
 /** 応答の支出（schema §4.2） */
 export const Expense = z.strictObject({
   id: entityId,
+  createdAt: instant,
   occurredOn: plainDate,
   amount: positiveInputAmount,
   categoryId: entityId,

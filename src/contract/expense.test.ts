@@ -117,6 +117,7 @@ describe("応答の支出", () => {
     categoryId: 1,
     paymentKind: "debit",
     memo: null,
+    createdAt: "2026-12-10T09:00:00.000Z",
     source: "shortcut",
   };
   it("一覧と 1 件の形", () => {

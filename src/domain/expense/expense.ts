@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 import type { CalendarTotal, CycleTotal } from "../budget/dashboard";
+import type { Instant } from "../calendar/instant";
 import type { PlainDate } from "../calendar/plain-date";
 import type { Category } from "../category/category";
 import type { OpenCycle } from "../cycle/cycle";
@@ -14,6 +15,7 @@ export type ExpenseSource = "web" | "shortcut";
 /** 支出（domain-design §3.2、schema §4.2） */
 export type Expense = {
   readonly id: ExpenseId;
+  readonly createdAt: Instant;
   readonly cycleId: CycleId;
   readonly occurredOn: PlainDate;
   readonly amount: PositiveBoundedYen;
@@ -24,7 +26,7 @@ export type Expense = {
 };
 
 /** これから記録する支出。ID は DB が決める */
-export type NewExpense = Omit<Expense, "id">;
+export type NewExpense = Omit<Expense, "id" | "createdAt">;
 
 /** 記録の入力。発生日は resolveOccurredOn で確かめたもの */
 export type ExpenseEntry = {
@@ -80,6 +82,9 @@ export const newExpense = (
   });
 };
 
-export type DebitTopUp = Pick<Expense, "cycleId" | "occurredOn" | "amount" | "memo"> & {
+export type DebitTopUp = Pick<
+  Expense,
+  "createdAt" | "cycleId" | "occurredOn" | "amount" | "memo"
+> & {
   readonly id: import("../ids").DebitTopUpId;
 };

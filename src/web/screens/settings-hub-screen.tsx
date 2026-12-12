@@ -5,6 +5,7 @@ import type { NavTab } from "../ui/shell";
 import { LoadingView, UnavailableView } from "../ui/status-view";
 
 type Props = {
+  readonly onQuickRecord?: () => void;
   readonly settlementNotice: boolean;
   readonly onNavigate: (to: string) => void;
   readonly onNotSetUp: () => Promise<void>;
@@ -23,7 +24,12 @@ const pathForTab = (tab: NavTab): string => {
   }
 };
 
-export const SettingsHubScreen = ({ settlementNotice, onNavigate, onNotSetUp }: Props) => {
+export const SettingsHubScreen = ({
+  settlementNotice,
+  onNavigate,
+  onNotSetUp,
+  onQuickRecord,
+}: Props) => {
   const hub = useSettingsHub();
   const onNotSetUpRef = useRef(onNotSetUp);
   onNotSetUpRef.current = onNotSetUp;
@@ -53,7 +59,7 @@ export const SettingsHubScreen = ({ settlementNotice, onNavigate, onNotSetUp }: 
           archivedRecurringCostCount={hub.state.archivedRecurringCostCount}
           settlementNotice={settlementNotice}
           onNavigateTab={(tab) => onNavigate(pathForTab(tab))}
-          onQuickRecord={() => onNavigate("/")}
+          onQuickRecord={onQuickRecord ?? (() => onNavigate("/"))}
           onOpenRecurringCosts={() => onNavigate("/settings/recurring-costs")}
           onOpenCategories={() => onNavigate("/settings/categories")}
           onOpenGeneral={() => onNavigate("/settings/general")}

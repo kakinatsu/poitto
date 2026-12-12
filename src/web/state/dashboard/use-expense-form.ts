@@ -5,7 +5,7 @@ import { RecordExpenseResponse } from "../../../contract/expense";
 import type { PaymentKind } from "../../../contract/payment-kind";
 import { MEMO_MAX_LENGTH } from "../../../contract/text";
 import { formatDate } from "../../format/date";
-import { parseYen } from "../../format/yen";
+import { formatYen, parseYen } from "../../format/yen";
 import { api } from "../api-client";
 import { call } from "../call";
 import { classifyFailure, failureMessage } from "../error-message";
@@ -121,6 +121,10 @@ export const useExpenseForm = (
     bannerError,
     submitting,
     recorded,
+    recordedMessage:
+      recorded === null
+        ? null
+        : `${formatYen(recorded.amount)}（${recorded.categoryName}）を記録しました`,
     setAmountText: (text: string) => {
       setAmountText(text);
       setAmountError(null);
