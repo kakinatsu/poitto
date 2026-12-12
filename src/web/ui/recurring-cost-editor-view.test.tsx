@@ -92,7 +92,7 @@ const baseProps = () => ({
 });
 
 describe("RecurringCostEditorView（定期支出マスタ・初回案内の表示部品）", () => {
-  it("50 文字項目・1 億円・サーバー計算済み月割り積立額・未保存時案内と操作ボタンを描画する", () => {
+  it("50 文字項目・1 億円・サーバー計算済み月割り積立額・未保存時の目安と操作ボタンを描画する", () => {
     const props = baseProps();
     render(<RecurringCostEditorView {...props} savedNotice="定期支出を保存しました" />);
 
@@ -100,7 +100,7 @@ describe("RecurringCostEditorView（定期支出マスタ・初回案内の表�
     expect(screen.getByText("毎月 100,000,000円")).toBeDefined();
     expect(screen.getByText("年額 5,000円（11月更新）")).toBeDefined();
     expect(screen.getByText("月割り積立 417円")).toBeDefined();
-    expect(screen.getByText("月割り積立額は保存時に自動計算されます")).toBeDefined();
+    expect(screen.getByText("月割り積立の目安：1,000円（保存時に確定）")).toBeDefined();
     expect(screen.getByText("未保存")).toBeDefined();
     expect(screen.getByRole("status").textContent).toContain("定期支出を保存しました");
 
@@ -151,6 +151,7 @@ describe("RecurringCostEditorView（定期支出マスタ・初回案内の表�
     );
     expect(screen.getByRole("dialog", { name: "定期支出を追加" })).toBeDefined();
     expect(screen.getByLabelText("更新月")).toBeDefined();
+    expect(screen.getByText("月割り積立の目安：1,000円（保存時に確定）")).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "あとで登録する" }));
     expect(props.onSkipOnboarding).toHaveBeenCalledTimes(1);

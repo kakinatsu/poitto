@@ -132,6 +132,10 @@ type Props = {
   readonly onCancelDiscard: () => void;
 };
 
+// 保存前の目安表示に限る（ui-design §7.2）。確定値は保存後のサーバー応答 installment を正とする。
+const estimatedInstallmentNote = (annualAmount: number): string =>
+  `月割り積立の目安：${formatYen(Math.ceil(annualAmount / 12))}（保存時に確定）`;
+
 const annualEditorInstallmentNote = (editor: RecurringCostEditorView): string => {
   const parsed = parseYen(editor.annualAmountText);
   if (
@@ -141,6 +145,9 @@ const annualEditorInstallmentNote = (editor: RecurringCostEditorView): string =>
     editor.originalInstallment !== null
   ) {
     return `月割り積立額：${formatYen(editor.originalInstallment)}`;
+  }
+  if (parsed.ok && parsed.value > 0) {
+    return estimatedInstallmentNote(parsed.value);
   }
   return "月割り積立額は保存時に自動計算されます";
 };
@@ -226,7 +233,7 @@ export const RecurringCostEditorView = (props: Props) => {
                       <p className="break-words text-muted text-xs tabular-nums">
                         {item.installment !== null
                           ? `月割り積立 ${formatYen(item.installment)}`
-                          : "月割り積立額は保存時に自動計算されます"}
+                          : estimatedInstallmentNote(item.annualAmount)}
                       </p>
                     ) : null}
                   </div>
