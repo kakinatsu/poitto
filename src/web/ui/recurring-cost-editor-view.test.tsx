@@ -1,0 +1,158 @@
+import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import { RecurringCostEditorView } from "./recurring-cost-editor-view";
+
+afterEach(cleanup);
+
+const sampleActive = [
+  {
+    key: "existing-1",
+    id: 1,
+    name: "あ".repeat(50),
+    costGroup: "living" as const,
+    kind: "fixed" as const,
+    amount: 100_000_000,
+    annualAmount: 0,
+    renewalMonth: 1,
+    installment: null,
+    referenceAmount: null,
+  },
+  {
+    key: "existing-2",
+    id: 2,
+    name: "年払いサービス",
+    costGroup: "subscription" as const,
+    kind: "annual_reserve" as const,
+    amount: 0,
+    annualAmount: 5000,
+    renewalMonth: 11,
+    installment: 417,
+    referenceAmount: null,
+  },
+  {
+    key: "new-1",
+    id: null,
+    name: "年払い新規",
+    costGroup: "other" as const,
+    kind: "annual_reserve" as const,
+    amount: 0,
+    annualAmount: 12_000,
+    renewalMonth: 3,
+    installment: null,
+    referenceAmount: null,
+  },
+];
+
+const baseProps = () => ({
+  mode: "settings" as const,
+  activeItems: sampleActive,
+  archivedItems: [
+    {
+      key: "existing-9",
+      id: 9,
+      name: "解約済み",
+      costGroup: "subscription" as const,
+      kind: "occasional" as const,
+      amount: 0,
+      annualAmount: 0,
+      renewalMonth: 1,
+      installment: null,
+      referenceAmount: null,
+    },
+  ],
+  dirty: true,
+  saving: false,
+  bannerError: null,
+  bannerReload: false,
+  savedNotice: null,
+  editor: null,
+  discardConfirmOpen: false,
+  onRequestBack: vi.fn(),
+  onSkipOnboarding: vi.fn(),
+  onReload: vi.fn(),
+  onDismissSavedNotice: vi.fn(),
+  onOpenAdd: vi.fn(),
+  onOpenEdit: vi.fn(),
+  onCloseEditor: vi.fn(),
+  onChangeName: vi.fn(),
+  onChangeCostGroup: vi.fn(),
+  onChangeKind: vi.fn(),
+  onChangeAmountText: vi.fn(),
+  onChangeAnnualAmountText: vi.fn(),
+  onChangeRenewalMonth: vi.fn(),
+  onChangeReferenceAmountText: vi.fn(),
+  onApplyEditor: vi.fn(),
+  onMoveUp: vi.fn(),
+  onMoveDown: vi.fn(),
+  onArchive: vi.fn(),
+  onRestore: vi.fn(),
+  onSave: vi.fn(),
+  onConfirmDiscard: vi.fn(),
+  onCancelDiscard: vi.fn(),
+});
+
+describe("RecurringCostEditorView（定期支出マスタ・初回案内の表示部品）", () => {
+  it("50 文字項目・1 億円・サーバー計算済み月割り積立額・未保存時案内と操作ボタンを描画する", () => {
+    const props = baseProps();
+    render(<RecurringCostEditorView {...props} savedNotice="定期支出を保存しました" />);
+
+    expect(screen.getByText("あ".repeat(50))).toBeDefined();
+    expect(screen.getByText("毎月 100,000,000円")).toBeDefined();
+    expect(screen.getByText("年額 5,000円（11月更新）")).toBeDefined();
+    expect(screen.getByText("月割り積立 417円")).toBeDefined();
+    expect(screen.getByText("月割り積立額は保存時に自動計算されます")).toBeDefined();
+    expect(screen.getByText("未保存")).toBeDefined();
+    expect(screen.getByRole("status").textContent).toContain("定期支出を保存しました");
+
+    fireEvent.click(screen.getByRole("button", { name: "年払いサービスを上に移動" }));
+    expect(props.onMoveUp).toHaveBeenCalledWith("existing-2");
+    fireEvent.click(screen.getByRole("button", { name: "年払い新規を削除" }));
+    expect(props.onArchive).toHaveBeenCalledWith("new-1");
+
+    // アーカイブ済みの折りたたみを開いて復元
+    fireEvent.click(screen.getByRole("button", { name: /アーカイブ済み/ }));
+    fireEvent.click(screen.getByRole("button", { name: "解約済みを復元" }));
+    expect(props.onRestore).toHaveBeenCalledWith("existing-9");
+  });
+
+  it("初回導入モードではスキップと完了ボタンを出し、編集シートの年払い入力を表示できる", () => {
+    const props = baseProps();
+    render(
+      <RecurringCostEditorView
+        {...props}
+        mode="onboarding"
+        activeItems={[]}
+        archivedItems={[]}
+        dirty={false}
+        editor={{
+          mode: "add",
+          name: "年払い",
+          costGroup: "subscription",
+          kind: "annual_reserve",
+          amountText: "",
+          annualAmountText: "12000",
+          renewalMonth: 6,
+          referenceAmountText: "",
+          originalAnnualAmount: null,
+          originalInstallment: null,
+          nameError: null,
+          amountError: null,
+          annualAmountError: null,
+          renewalMonthError: null,
+          referenceAmountError: null,
+        }}
+      />,
+    );
+
+    expect(screen.getByText("導入 3 / 3")).toBeDefined();
+    expect(screen.getByText("使用中の定期支出はありません")).toBeDefined();
+    expect(screen.getByRole("button", { name: "登録して完了" }).hasAttribute("disabled")).toBe(
+      true,
+    );
+    expect(screen.getByRole("dialog", { name: "定期支出を追加" })).toBeDefined();
+    expect(screen.getByLabelText("更新月")).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "あとで登録する" }));
+    expect(props.onSkipOnboarding).toHaveBeenCalledTimes(1);
+  });
+});

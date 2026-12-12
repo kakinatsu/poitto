@@ -68,7 +68,6 @@ describe("useAppState（SWR によるセッション・ダッシュボード取�
     if (result.current.state.kind === "ready") {
       expect(result.current.state.dashboard.spendableRemaining).toBe(42_000);
       expect(result.current.state.categories.map((c) => c.name)).toEqual(["食費"]);
-      expect(result.current.state.categorySetup).toBe(false);
     }
 
     remaining = 40_800;
@@ -78,6 +77,25 @@ describe("useAppState（SWR によるセッション・ダッシュボード取�
     expect(result.current.state.kind).toBe("ready");
     if (result.current.state.kind === "ready") {
       expect(result.current.state.dashboard.spendableRemaining).toBe(40_800);
+    }
+  });
+
+  it("カテゴリが 0 件でも ready のまま categories が空配列になる", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>((input) => {
+        const url = requestUrl(input);
+        if (url.endsWith("/api/dashboard")) {
+          return Promise.resolve(Response.json(makeDashboard(50_000)));
+        }
+        return Promise.resolve(Response.json({ categories: [] }));
+      }),
+    );
+
+    const { result } = renderHook(() => useAppState(), { wrapper });
+    await waitFor(() => expect(result.current.state.kind).toBe("ready"));
+    if (result.current.state.kind === "ready") {
+      expect(result.current.state.categories).toEqual([]);
     }
   });
 
