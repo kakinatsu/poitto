@@ -1,11 +1,15 @@
-// 状態と URL に応じて画面を切り替える（要件 §5.9、ui-design §3.3・§5.2）
-import { useEffect } from "react";
+// 状態と URL に応じて画面を切り替える（要件 §5.4・§5.9、ui-design §3.3・§5.2・§6.1・§6.8）
+import { useEffect, useState } from "react";
 import { useAppState } from "../state/session/use-app-state";
 import { EmptyState } from "../ui/feedback";
 import { AppShell, FocusShell, type NavTab } from "../ui/shell";
 import { LoadingView, UnavailableView } from "../ui/status-view";
+import { CategorySettingsScreen } from "./category-settings-screen";
 import { CategorySetupScreen } from "./category-setup-screen";
 import { DashboardScreen } from "./dashboard-screen";
+import { GeneralSettingsScreen } from "./general-settings-screen";
+import { RecurringCostsScreen } from "./recurring-costs-screen";
+import { SettingsHubScreen } from "./settings-hub-screen";
 import { SettlementWizardScreen } from "./settlement-wizard-screen";
 import { SetupScreen } from "./setup-screen";
 
@@ -27,7 +31,7 @@ const pathForTab = (tab: NavTab): string => {
   }
 };
 
-type PlaceholderRoute = "/records" | "/settlements" | "/settings";
+type PlaceholderRoute = "/records" | "/settlements";
 
 const placeholderMeta = (
   route: PlaceholderRoute,
@@ -37,22 +41,39 @@ const placeholderMeta = (
       return { title: "明細", tab: "records" };
     case "/settlements":
       return { title: "精算", tab: "settlements" };
-    case "/settings":
-      return { title: "設定", tab: "settings" };
   }
 };
 
 export const RootScreen = ({ path, onNavigate }: Props) => {
   const app = useAppState();
   const { state } = app;
+  const [pendingPathAfterSetup, setPendingPathAfterSetup] = useState<string | null>(null);
 
   useEffect(() => {
     if (state.kind === "not_set_up" && path !== "/setup") {
       onNavigate("/setup", true);
-    } else if (state.kind === "ready" && path === "/setup") {
+      return;
+    }
+    if (state.kind !== "ready") {
+      return;
+    }
+    if (pendingPathAfterSetup !== null) {
+      if (path !== pendingPathAfterSetup) {
+        onNavigate(pendingPathAfterSetup, true);
+      } else {
+        setPendingPathAfterSetup(null);
+      }
+      return;
+    }
+    if (path === "/setup") {
       onNavigate("/", true);
     }
-  }, [state.kind, path, onNavigate]);
+  }, [state.kind, path, pendingPathAfterSetup, onNavigate]);
+
+  const handleNotSetUp = async () => {
+    await app.refresh();
+    onNavigate("/setup", true);
+  };
 
   switch (state.kind) {
     case "loading":
@@ -63,6 +84,10 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
       return (
         <SetupScreen
           onDone={async () => {
+            setPendingPathAfterSetup("/setup/categories");
+            await app.refresh();
+          }}
+          onAlreadySetUp={async () => {
             await app.refresh();
             onNavigate("/", true);
           }}
@@ -70,22 +95,34 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
       );
     case "ready": {
       const settlementNotice = state.dashboard.pace.kind === "settlement_due";
-      if (
-        path === "/setup/categories" ||
-        path === "/settings/categories" ||
-        (path === "/" && state.categorySetup)
-      ) {
+
+      if (path === "/setup" && pendingPathAfterSetup !== null) {
+        return <LoadingView />;
+      }
+
+      if (path === "/setup/categories") {
         return (
           <CategorySetupScreen
             externalLabel={state.dashboard.external.label}
+            existingCategoryCount={state.categories.length}
             onDone={async () => {
-              await app.categoriesSaved();
-              onNavigate("/", true);
+              await app.refresh();
+              onNavigate("/setup/recurring-costs", true);
             }}
-            onSkip={() => {
-              app.skipCategorySetup();
-              onNavigate("/", true);
-            }}
+            onSkip={() => onNavigate("/setup/recurring-costs", true)}
+            onOpenCategorySettings={() => onNavigate("/settings/categories")}
+            onNotSetUp={handleNotSetUp}
+            onReload={() => void app.refresh()}
+          />
+        );
+      }
+
+      if (path === "/setup/recurring-costs") {
+        return (
+          <RecurringCostsScreen
+            mode="onboarding"
+            onNavigate={onNavigate}
+            onNotSetUp={handleNotSetUp}
           />
         );
       }
@@ -101,7 +138,7 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
         );
       }
 
-      if (path === "/records" || path === "/settlements" || path === "/settings") {
+      if (path === "/records" || path === "/settlements") {
         const meta = placeholderMeta(path);
         return (
           <AppShell
@@ -117,6 +154,63 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
               action={{ label: "ホームへ戻る", onClick: () => onNavigate("/") }}
             />
           </AppShell>
+        );
+      }
+
+      if (path === "/settings") {
+        return (
+          <SettingsHubScreen
+            settlementNotice={settlementNotice}
+            onNavigate={(to) => onNavigate(to)}
+            onNotSetUp={handleNotSetUp}
+          />
+        );
+      }
+
+      if (path === "/settings/recurring-costs") {
+        return (
+          <RecurringCostsScreen
+            mode="settings"
+            onNavigate={onNavigate}
+            onNotSetUp={handleNotSetUp}
+          />
+        );
+      }
+
+      if (path === "/settings/categories") {
+        return (
+          <CategorySettingsScreen
+            externalLabel={state.dashboard.external.label}
+            onAppStateChanged={app.refresh}
+            onNavigate={onNavigate}
+            onNotSetUp={handleNotSetUp}
+          />
+        );
+      }
+
+      if (path === "/settings/general") {
+        return (
+          <GeneralSettingsScreen
+            onAppStateChanged={app.refresh}
+            onNavigate={onNavigate}
+            onNotSetUp={handleNotSetUp}
+          />
+        );
+      }
+
+      if (path === "/settings/notifications") {
+        return (
+          <FocusShell
+            title="通知・PWA 設定"
+            backLabel="設定"
+            onBack={() => onNavigate("/settings")}
+          >
+            <EmptyState
+              title="この画面は準備中です"
+              description="通知・PWA 設定は後続の段階で追加します。"
+              action={{ label: "設定へ戻る", onClick: () => onNavigate("/settings") }}
+            />
+          </FocusShell>
         );
       }
 

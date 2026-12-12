@@ -1,4 +1,4 @@
-// 初回セットアップの 4 問を、1 問ずつ進める（要件 §5.9）
+// 初回セットアップの 4 問を、1 問ずつ進める（要件 §5.9、ui-design §5.2・§6.1）
 import { useState } from "react";
 import { INPUT_AMOUNT_LIMIT } from "../../../contract/amount";
 import { SetUpResponse } from "../../../contract/setup";
@@ -6,7 +6,7 @@ import { parseDayOfMonth } from "../../format/date";
 import { parseYen } from "../../format/yen";
 import { api } from "../api-client";
 import { call } from "../call";
-import { failureMessage } from "../error-message";
+import { classifyFailure, failureMessage } from "../error-message";
 
 /** 質問の順（要件 §5.9 の 1〜4） */
 export const SETUP_STEPS = ["payday", "salary", "budget", "balance"] as const;
@@ -31,7 +31,10 @@ const errorFor = (step: SetupStep): string =>
  * 4 問目（今のデビット口座の残高）は、利用者が触るまで 3 問目（変動費の月枠）と同じ値を出す（要件 §5.9 の初期値）。
  * 分からなければ、そのまま進めば月枠と同じ額で始まる
  */
-export const useSetupWizard = (onDone: () => Promise<void>) => {
+export const useSetupWizard = (
+  onDone: () => Promise<void>,
+  onAlreadySetUp: () => Promise<void>,
+) => {
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<Answers>({
     payday: "",
@@ -40,7 +43,9 @@ export const useSetupWizard = (onDone: () => Promise<void>) => {
     balance: "",
   });
   const [balanceTouched, setBalanceTouched] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [fieldError, setFieldError] = useState<string | null>(null);
+  const [bannerError, setBannerError] = useState<string | null>(null);
+  const [unavailableError, setUnavailableError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
 
   const step = SETUP_STEPS[index] ?? "payday";
@@ -52,11 +57,13 @@ export const useSetupWizard = (onDone: () => Promise<void>) => {
       setBalanceTouched(true);
     }
     setAnswers({ ...answers, [step]: text });
-    setError(null);
+    setFieldError(null);
+    setBannerError(null);
   };
 
   const back = () => {
-    setError(null);
+    setFieldError(null);
+    setBannerError(null);
     setIndex(Math.max(0, index - 1));
   };
 
@@ -66,10 +73,13 @@ export const useSetupWizard = (onDone: () => Promise<void>) => {
     const budget = readAmount(answers.budget);
     const balance = readAmount(answerOf("balance"));
     if (payday === null || salary === null || budget === null || balance === null) {
-      setError("入力に読めない値があります。前の質問に戻って確かめてください。");
+      setBannerError("入力に読めない値があります。前の質問に戻って確かめてください。");
       return;
     }
     setSubmitting(true);
+    setFieldError(null);
+    setBannerError(null);
+    setUnavailableError(null);
     const result = await call(
       () =>
         api.setup.$post({
@@ -87,20 +97,52 @@ export const useSetupWizard = (onDone: () => Promise<void>) => {
       await onDone();
       return;
     }
-    setSubmitting(false);
-    setError(failureMessage(result));
+    const action = classifyFailure(result);
+    switch (action.pattern) {
+      case "transition":
+        if (action.to === "/") {
+          await onAlreadySetUp();
+          return;
+        }
+        setSubmitting(false);
+        setBannerError(failureMessage(result));
+        return;
+      case "inline":
+        setSubmitting(false);
+        setFieldError(action.message);
+        return;
+      case "banner":
+        setSubmitting(false);
+        setBannerError(action.message);
+        return;
+      case "unavailable":
+        setSubmitting(false);
+        setUnavailableError(action.message);
+        return;
+      case "blocking_list":
+      case "confirm":
+        setSubmitting(false);
+        setBannerError(failureMessage(result));
+        return;
+    }
   };
 
   const next = async () => {
     if (readStep(step, answerOf(step)) === null) {
-      setError(errorFor(step));
+      setFieldError(errorFor(step));
       return;
     }
     if (index < SETUP_STEPS.length - 1) {
-      setError(null);
+      setFieldError(null);
+      setBannerError(null);
       setIndex(index + 1);
       return;
     }
+    await submit();
+  };
+
+  const retry = async () => {
+    setUnavailableError(null);
     await submit();
   };
 
@@ -111,10 +153,13 @@ export const useSetupWizard = (onDone: () => Promise<void>) => {
     value: answerOf(step),
     /** 4 問目で表示する、3 問目の金額（初期値の説明に使う） */
     budgetText: answers.budget,
-    error,
+    fieldError,
+    bannerError,
+    unavailableError,
     submitting,
     change,
     back,
     next,
+    retry,
   };
 };
