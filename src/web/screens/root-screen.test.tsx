@@ -155,6 +155,7 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
               categoryId: 1,
               paymentKind: "debit",
               memo: null,
+              createdAt: "2026-12-10T09:00:00.000Z",
               source: "web",
             },
             { status: 201 },

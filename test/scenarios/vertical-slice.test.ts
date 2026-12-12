@@ -85,6 +85,7 @@ describe("初回セットアップから支出の記録まで", () => {
       categoryId: 1,
       paymentKind: "debit",
       memo: "ランチ",
+      createdAt: "2026-12-10T03:30:00.000Z",
       source: "web",
     });
 

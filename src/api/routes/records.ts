@@ -19,10 +19,11 @@ import { fail } from "../respond";
 import { toId, toPlainDate, toPositiveAmount, toText } from "../to-domain";
 import { expenseResponse } from "../to-response";
 
-const topUpResponse = ({ id, amount, occurredOn, memo }: DebitTopUp) => ({
+const topUpResponse = ({ id, amount, occurredOn, memo, createdAt }: DebitTopUp) => ({
   id,
   amount,
   memo,
+  createdAt: new Date(createdAt).toISOString(),
   occurredOn: PlainDate.toIsoString(occurredOn),
 });
 const patchFields = (body: EditTopUpRequest) => ({

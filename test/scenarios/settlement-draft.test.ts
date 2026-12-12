@@ -300,6 +300,28 @@ const viewMaster = ({ status, body }: Awaited<ReturnType<Call>>) => {
 };
 
 describe("明細操作からダッシュボードと精算下書きまで", () => {
+  it("既存行の登録時刻を UTC で返し、編集後も保持する", async () => {
+    const { call } = await setup();
+    await env.DB.exec(
+      "INSERT INTO expenses (id,cycle_id,occurred_on,amount,category_id,payment_kind,source,created_at,updated_at) VALUES (30,1,'2026-12-10',100,1,'debit','web','2026-12-10T09:00:00Z','2026-12-10T09:00:00Z')",
+    );
+    await env.DB.exec(
+      "INSERT INTO debit_top_ups (id,cycle_id,occurred_on,amount,created_at,updated_at) VALUES (3,1,'2026-12-10',500,'2026-12-10T21:00:00.000Z','2026-12-10T21:00:00.000Z')",
+    );
+    for (const [route, key, id, createdAt] of [
+      ["expenses", "expenses", 30, "2026-12-10T09:00:00.000Z"],
+      ["top-ups", "topUps", 3, "2026-12-10T21:00:00.000Z"],
+    ] as const) {
+      const path = `/api/${route}`;
+      const row = { id, occurredOn: "2026-12-10", createdAt };
+      expect((await call("GET", path)).body).toMatchObject({ [key]: [row] });
+      expect((await call("PATCH", `${path}/${id}`, { memo: "編集" })).body).toMatchObject({
+        ...row,
+        memo: "編集",
+      });
+      expect((await call("GET", path)).body).toMatchObject({ [key]: [{ ...row, memo: "編集" }] });
+    }
+  });
   it.each(["debit", "external"] as const)(
     "%s 支出の修正と削除で対応する照合だけが陳腐化する",
     async (paymentKind) => {

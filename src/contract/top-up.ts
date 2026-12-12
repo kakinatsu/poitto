@@ -1,12 +1,13 @@
 import { z } from "zod";
 import { positiveInputAmount } from "./amount";
-import { plainDate } from "./calendar";
+import { instant, plainDate } from "./calendar";
 import { entityId, entityIdParam } from "./id";
 import { optionalText } from "./text";
 
 /** 応答の途中補充（schema §4.3） */
 export const DebitTopUp = z.strictObject({
   id: entityId,
+  createdAt: instant,
   occurredOn: plainDate,
   amount: positiveInputAmount,
   memo: optionalText,

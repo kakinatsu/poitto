@@ -67,6 +67,7 @@ describe("recordExpense（要件 §5.2）", () => {
       Result.ok({
         id: 1,
         cycleId: 1,
+        createdAt: deps.clock.now(),
         occurredOn: date(2026, 12, 7),
         amount: 1_200,
         categoryId: 1,

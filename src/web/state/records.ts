@@ -33,7 +33,10 @@ const loadRecords = async () => {
     ...expenses.value.expenses.map((row) => ({ ...row, kind: "expense" as const })),
     ...topUps.value.topUps.map((row) => ({ ...row, kind: "top-up" as const })),
   ];
-  rows.sort((a, b) => b.occurredOn.localeCompare(a.occurredOn) || b.id - a.id);
+  // API は UTC のミリ秒まで揃えた時刻を返す。同時刻は安定ソートで支出が先に残る。
+  rows.sort(
+    (a, b) => b.occurredOn.localeCompare(a.occurredOn) || b.createdAt.localeCompare(a.createdAt),
+  );
   const groups = new Map<string, RecordRow[]>();
   for (const row of rows) {
     const group = groups.get(row.occurredOn);

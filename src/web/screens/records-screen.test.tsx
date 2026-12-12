@@ -23,15 +23,22 @@ const categories = [
   { id: 2, name: "食費", archived: false },
 ].map((c) => ({ ...c, defaultPaymentKind: "debit", countsTowardDailyCap: true, cycleLimit: null }));
 const expense = {
-  id: 2,
+  id: 30,
   amount: 890,
   memo: "保存済み",
   categoryId: 1,
   paymentKind: "external",
+  createdAt: "2026-12-10T09:00:00.000Z",
   source: "shortcut",
   occurredOn: dashboard.today,
 };
-const topUp = { id: 3, amount: 1200, memo: null, occurredOn: dashboard.today };
+const topUp = {
+  createdAt: "2026-12-10T21:00:00.000Z",
+  id: 3,
+  amount: 1200,
+  memo: null,
+  occurredOn: dashboard.today,
+};
 const setup = (mutation: (url: string, init: RequestInit) => Response = () => Response.error()) => {
   let removed = false;
   const fetcher = vi.fn<typeof fetch>(async (input, init) => {
@@ -64,7 +71,7 @@ const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("butto
 const change = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 describe("明細と記録の入口", () => {
-  it("同日のID降順、保存済みのアーカイブ名・SC・支払方法、カテゴリだけの変更を確認する", async () => {
+  it("同日の登録時刻降順、保存済みのアーカイブ名・SC・支払方法、カテゴリだけの変更を確認する", async () => {
     const mutation = vi.fn(() => Response.json({ ...expense, categoryId: 2 }));
     const { refresh } = setup(mutation);
     await screen.findByText("支出 1 件・途中補充 1 件");
@@ -78,7 +85,7 @@ describe("明細と記録の入口", () => {
     click("保存");
     await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
     expect(mutation).toHaveBeenCalledWith(
-      expect.stringMatching(/expenses\/2$/),
+      expect.stringMatching(/expenses\/30$/),
       expect.objectContaining({ method: "PATCH", body: '{"categoryId":2}' }),
     );
   });
@@ -91,8 +98,8 @@ describe("明細と記録の入口", () => {
           ? Response.json({ error: { type: "InternalError" } }, { status: 500 })
           : Response.json({
               expenses: [
-                { ...expense, occurredOn: "2026-12-01" },
-                { ...expense, id: 4 },
+                { ...expense, createdAt: "2026-12-11T00:00:00.000Z", occurredOn: "2026-12-01" },
+                { ...expense, id: 1, createdAt: topUp.createdAt },
               ],
             });
       return url.endsWith("/categories")
@@ -115,6 +122,9 @@ describe("明細と記録の入口", () => {
     failed.mockReturnValue(false);
     click("もう一度読み込む");
     await screen.findByText("支出 2 件・途中補充 1 件");
+    const rows = within(screen.getByRole("main")).getAllByRole("button");
+    expect(rows[0]?.textContent).toContain("旧カテゴリ");
+    expect(rows[1]?.textContent).toContain("+1,200円");
     expect(screen.getAllByRole("heading", { level: 2 }).map((node) => node.textContent)).toEqual([
       "12月10日(木)",
       "12月1日(火)",
