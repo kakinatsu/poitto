@@ -377,7 +377,7 @@ React 19 と TS 7.0.2 で、`wouter`（`Route`・`Switch`・`useLocation`）と 
 | :--- | :--- | :--- | :--- |
 | `Yen` | 符号付きの円 | 安全な整数（`Number.isSafeInteger`）。総スイープ額・未記録分・来月補充額など | `domain/money/` |
 | `NonNegativeYen` | 0 以上の円 | 給料・実残高・変動費枠など［要件 §6 金額の制約］ | 同上 |
-| `PositiveYen` | 1 以上の円 | 日次支出・途中補充・年額など［要件 §6 金額の制約］ | 同上 |
+| `PositiveYen` | 1 以上の円 | ショートカットの支出額・年額など［要件 §6 金額の制約］ | 同上 |
 | `BoundedYen` | 合計の上限（1兆円）以下の、0 以上の円 | 入力の値と 1 サイクルの合計。精算・ダッシュボードの入力［要件 §6 合計の上限、domain-design §1.2］ | 同上 |
 | `RatioBp` | 比率（ベーシスポイント） | 0〜10000 の整数。10000 が 100%［schema §1.3］ | 同上 |
 | `PlainDate` | JST の暦日 | 実在する日付だけ（2 月 30 日は作れない） | `domain/calendar/` |
@@ -548,7 +548,7 @@ function daysUntilTarget(today: PlainDate, target: PlainDate): number { /* ... *
 `contract` のスキーマは、次を守る。
 
 - オブジェクトは `z.strictObject` で書き、知らないキーを含む入力を拒む。キーの綴り間違い（例：`ammount`）を、黙って無視しないためである。
-- 金額には上限（1億円）を設ける［要件 §6 金額の制約］。ただし、精算ステップ 4 の外部払い実績のみ上限を 1兆円とする［要件 §6 外部払い実績］。
+- 金額には上限（1億円）を設ける［要件 §6 金額の制約］。
 
 DB から読んだ行も、信用せずに検証してからドメインの型に変換する［schema §9］。
 
@@ -560,21 +560,23 @@ DB から読んだ行も、信用せずに検証してからドメインの型�
 | :--- | :--- |
 | 精算サイクル | `Cycle` |
 | 精算 ／ 精算の下書き | `Settlement` ／ `SettlementDraft` |
-| 支出 ／ 途中補充 | `Expense` ／ `DebitTopUp`（URL のパスとユースケースの名前では `top-ups`・`recordTopUp` と略してよい） |
-| 支払方法（デビット・外部払い） | `PaymentKind`（`"debit"`・`"external"`） |
+| 支出 ／ 使ったポイント | `Expense` ／ `pointsUsed` |
+| 予算の枠（平日型・期間型） | `BudgetBox`（`"weekday"`・`"period"`） |
+| クレジットカード | `Card` |
 | 定期支出 ／ 臨時固定費 | `RecurringCost` ／ `AdhocCost` |
 | 発生パターン（毎月定額・年払い積立・毎月変動・不定期） | `RecurringCostKind`（`"fixed"`・`"annual_reserve"`・`"variable"`・`"occasional"`） |
 | 定期支出の区分 | `CostGroup`（フィールド名は列名どおり `costGroup`） |
 | 年払いの年額 | `annualAmount`（列は `recurring_costs.amount` を発生パターンで共用するが、型では意味ごとに名前を分ける） |
-| 変動費枠 | `variableBudget` |
-| デビット開始残高 ／ 理論残高 ／ 精算時実残高 | `debitOpeningBalance` ／ `debitTheoreticalBalance` ／ `debitActualBalance` |
-| デビット支払い実績 ／ 未記録分 | `debitSpent` ／ `unrecordedAmount` |
-| 外部払い実績 | `externalActual` |
-| メイン口座の余り ／ 変動費の余り | `mainSurplus` ／ `variableSurplus` |
+| 変動費の枠 | `variableBudget` |
+| 引き落とし日 | `chargeDay` |
+| 残高を写す場所 ／ 写した残高 | `BalancePlace` ／ `Balances` |
+| 正味残高 ／ 見込みの正味残高 ／ 記録漏れ | `netBalance` ／ `expectedNetBalance` ／ `unrecordedAmount` |
+| 期間中に引き落とされた定期支出 ／ 前回の外への振替 | `chargedCostTotal` ／ `previousOutflow` |
+| 出入りから出したスイープ額 ／ メイン口座に必要な額 | `flowSweep` ／ `mainRequired` |
 | 総スイープ額 | `totalSweep` |
 | デビット口座への来月補充額 | `debitRefill` |
 | 追加返済 ／ 貯金 | `extraRepayment` ／ `savings` |
-| 実質あと使える額 | `spendableRemaining` |
+| 今週の枠 | `weekAllowance` |
 | 精算目安日 ／ 給料月 | `settlementTargetDate` ／ `payMonth` |
 
 - 型と class は `PascalCase`、関数と変数は `camelCase` にする。
@@ -679,10 +681,10 @@ Stryker は、`src/domain/`・`src/contract/` のコードをわざと壊し（�
 
 | シナリオ | 確かめること |
 | :--- | :--- |
-| 精算の途中でショートカットからデビット支出が入る | 完了しようとすると「実残高の入れ直し」で拒まれ、入れ直すと完了できる［要件 §5.3-3、schema §4.4］ |
-| 精算の途中で外部払いが入る | 完了しようとすると、ステップ4 の確認し直しで拒まれる［schema §5.1］ |
+| 精算の途中でショートカットから支出が入る | 完了しようとすると「残高の写し直し」で拒まれ、写し直すと完了できる［要件 §5.3-3、schema §4.4］ |
+| 精算の途中でカードを追加する | 完了しようとすると、ステップ 3 の写し直しで拒まれる［domain-design §7.3.4］ |
 | 精算の中断と再開 | 再開時に、中断中の支出を含めて再集計される［要件 §5.3］ |
-| 直近の精算の取り消し | 次のサイクルが空なら取り消せ、1 件でも支出があれば拒まれる［要件 §5.3-6］ |
+| 直近の精算の取り消し | 次のサイクルが空なら取り消せ、1 件でも支出があれば拒まれる［要件 §5.3-5］ |
 | ショートカットの認証 | トークンがない・誤っていると 401、正しければ登録される［architecture §4.1］ |
 | ショートカットの既定カテゴリ未設定 | カテゴリを省略した登録はエラーになる［schema §8 Q3］ |
 
