@@ -35,6 +35,30 @@ export const formatShortDate = (isoDate: string): string => {
   return `${month}/${day}`;
 };
 
+const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
+
+const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/u;
+
+/**
+ * ISO 8601 の日時文字列（例：`2026-12-27T15:00:00.000Z`）を JST 固定で `2026年12月28日(月)` の形にする。
+ * 日時は API から受け取った正しい値だけを渡す前提で、形の違う文字列は例外にする
+ */
+export const formatInstantDate = (isoInstant: string): string => {
+  if (!ISO_INSTANT.test(isoInstant)) {
+    throw new Error(`日時の形ではありません：${isoInstant}`);
+  }
+  const timestampMs = Date.parse(isoInstant);
+  if (Number.isNaN(timestampMs)) {
+    throw new Error(`日時の形ではありません：${isoInstant}`);
+  }
+  const jst = new Date(timestampMs + JST_OFFSET_MS);
+  const year = jst.getUTCFullYear();
+  const month = jst.getUTCMonth() + 1;
+  const day = jst.getUTCDate();
+  const weekday = WEEKDAYS[jst.getUTCDay()];
+  return `${year}年${month}月${day}日(${weekday})`;
+};
+
 /**
  * 給料日の入力を、毎月の日（1〜31）に読む。前後の空白・全角数字・末尾の「日」を受け付ける（例：`"25日"` → 25）。
  * 読めないか範囲の外なら null

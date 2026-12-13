@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { formatDate, formatShortDate, parseDayOfMonth } from "./date";
+import { formatDate, formatInstantDate, formatShortDate, parseDayOfMonth } from "./date";
 
 describe("formatDate", () => {
   test.each([
@@ -28,6 +28,25 @@ describe("formatShortDate", () => {
   test("暦日の形でなければ例外", () => {
     expect(() => formatShortDate("2026-12")).toThrow("暦日の形ではありません");
   });
+});
+
+describe("formatInstantDate", () => {
+  test.each([
+    ["2026-12-27T03:00:00.000Z", "2026年12月27日(日)"],
+    ["2026-12-27T15:00:00.000Z", "2026年12月28日(月)"],
+    ["2026-12-31T15:00:00.000Z", "2027年1月1日(金)"],
+    ["2024-02-28T15:30:00.000Z", "2024年2月29日(木)"],
+    ["2026-12-28T00:30:00+09:00", "2026年12月28日(月)"],
+  ])("%s → %s", (iso, text) => {
+    expect(formatInstantDate(iso)).toBe(text);
+  });
+
+  test.each(["2026-12-27", "invalid", "", "2026-99-99T00:00:00.000Z"])(
+    "%j は日時の形でなければ例外",
+    (text) => {
+      expect(() => formatInstantDate(text)).toThrow("日時の形ではありません");
+    },
+  );
 });
 
 describe("parseDayOfMonth", () => {
