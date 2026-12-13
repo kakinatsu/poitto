@@ -8,7 +8,7 @@
 改訂：2026-12-11（マイグレーション 0005 の `push_subscriptions` に合わせて、再登録と無効な購読の削除の扱いを反映）
 改訂：2026-12-11（マイグレーション 0006 の `cycles.reflection_started`・`reflection_deliveries` と、振り返り通知の配信記録を反映）
 
-本ドキュメントは、Cloudflare D1（SQLite）上のテーブル定義と、それぞれが要件のどこに対応するかを定める。業務要件と計算式の正本は [要件定義書](requirements.md)、技術構成と型規約の正本は [アーキテクチャ・開発ガイドライン](architecture.md) であり、ここでは転記せず節番号で参照する。前提とする要件は、2026-12-06 時点の要件定義書である。
+本ドキュメントは、Cloudflare D1（SQLite）上のテーブル定義と、それぞれが要件のどこに対応するかを定める。業務要件と計算式の正本は [要件定義書](requirements.md)、技術構成と型規約の正本は [アーキテクチャ・開発ガイドライン](architecture.md) であり、ここでは転記せず節番号で参照する。前提とする要件は、2026-12-13 時点の要件定義書である。
 
 ## 0. この草案の読み方
 
@@ -31,15 +31,14 @@
 マスタを適用開始日つきで履歴管理する方式（effective dating）は採らない。過去時点のマスタを参照する機能が要件にないためである［仮定 A1］。
 
 ### 1.2 期間は日付ではなく「精算サイクル」の行で区切る
-要件は、期間を日付ではなく「前回精算〜今回精算」の給料1サイクルで区切ると定めている［要件 §4 設計原則］。そこで、サイクルを `cycles` テーブルの行として持ち、支出と途中補充をサイクルに紐づける。精算日当日の支出でも、精算の完了前に記録したものは今のサイクルに入る［要件 §5.3］。
+要件は、期間を日付ではなく「前回精算〜今回精算」の給料1サイクルで区切ると定めている［要件 §4 設計原則］。そこで、サイクルを `cycles` テーブルの行として持ち、支出をサイクルに紐づける。精算日当日の支出でも、精算の完了前に記録したものは今のサイクルに入る［要件 §5.3］。
 
-このため、本書は暦月を区切りに使わない。要件の「今月」「来月」「月枠」は、それぞれ「今のサイクル」「次のサイクル」「1 サイクルあたりの枠」を指す［要件 §4 用語］。列名にも `monthly` を使わない。暦の月が出てくるのは、給料日と年払いの更新月の 2 か所だけである（本書 §3.1.1・§3.3）。
+このため、本書は暦月を区切りに使わない。要件の「今月」「来月」「月枠」は、それぞれ「今のサイクル」「次のサイクル」「1 サイクルあたりの枠」を指す［要件 §4 用語］。列名にも `monthly` を使わない。暦の月が出てくるのは、給料日、定期支出の引き落とし日、年払いの更新月の 3 か所だけである（本書 §3.1.1・§3.3）。
 
 ### 1.3 金額・率はすべて整数で持つ
 - 金額は `INTEGER`（円）で持つ［要件 §6 端数処理ルール］。
 - 追加返済の比率は `INTEGER` のベーシスポイント（1 = 0.01%、10000 = 100%）で持つ。配分額は `floor(総スイープ額 × 比率bp ÷ 10000)` で、浮動小数点を使わずに計算できる［要件 §6］。
 - 各金額の下限（1 以上／0 以上／符号付き）と、入力する金額の上限（`<= 100000000`）は、要件 §6 の「金額の制約」に従って `CHECK` で強制する。計算結果の列（符号付き）には上限の `CHECK` を付けない。
-- 例外として、外部払い実績（`settlements.external_actual`）および確認時点の日次入力合計の写し（`external_recorded_total`）のみ、上限を `<= 1000000000000`（1兆円）とする［要件 §6 外部払い実績］。
 - 合計の上限（1兆円）［要件 §6 合計の上限］は DB 制約では強制せず、入力時にユースケース層で判定する。判定から書き込みまでの間に別リクエストが割り込むと上限をわずかに超える可能性はあるが、1兆円は家計の実運用で到達しない水準のため許容する（2026-12-06 決定）。
 
 ### 1.4 日付と時刻
@@ -50,44 +49,48 @@
 SQLite には列挙型がないため、`TEXT` 列に `CHECK (col IN (...))` を付ける。Drizzle の `text({ enum: [...] })` は TypeScript の型を絞るだけで DB 制約を作らないため、`check()` を併記する。読み出し時は Zod で検証してからドメイン型へ変換する［architecture §2・§3］。
 
 ### 1.6 編集と削除の扱い
-- 支出・途中補充は、今のサイクル（未精算）に属するものだけ修正・削除できる。確定済みサイクルの行に対する変更は API 層で拒否し、DB 側でもトリガーで防止する（本書 §4.5）［要件 §5.2］。
-- マスタ（カテゴリ・定期支出）は、過去の行から参照されるため物理削除しない。`archived_at` を入れて画面から隠す［要件 §5.4］。
+- 支出は、今のサイクル（未精算）に属するものだけ修正・削除できる。確定済みサイクルの行に対する変更は API 層で拒否し、DB 側でもトリガーで防止する（本書 §4.5）［要件 §5.2］。
+- マスタ（カテゴリ・定期支出・カード）は、過去の行から参照されるため物理削除しない。`archived_at` を入れて画面から隠す［要件 §5.4］。
 
 ### 1.7 NULL と外部キーの共通ルール
 - 表で「NULL 可」と書いていない列には、すべて `NOT NULL` を付ける。SQLite の `CHECK (col >= 0)` や `CHECK (col IN (...))` は、NULL を拒否しないためである。
 - 「空文字不可」と書いた TEXT 列は、`CHECK (length(trim(col)) > 0)` で空白だけの値も拒否する。
 - 外部キーは、すべて `ON DELETE RESTRICT`（既定の動作）とし、`CASCADE` を使わない。子の行が残っているのに親を消す操作は、DB がエラーにする。D1 が外部キー制約を既定で検査することは、実装時に確かめる。
-- SQLite は外部キー列にインデックスを自動で作らない。本書で別にインデックスを挙げていない外部キー列（`debit_top_ups.cycle_id`・`settlement_cost_lines.settlement_id`・`settlement_transfers.settlement_id`）にも、インデックスを張る。
+- SQLite は外部キー列にインデックスを自動で作らない。本書で別にインデックスを挙げていない外部キー列（`categories.budget_box_id`・`cycle_budget_boxes.budget_box_id`・`settlement_cost_lines.settlement_id`・`settlement_balances.settlement_id`・`settlement_transfers.settlement_id`）にも、インデックスを張る。
 
 ## 2. 全体像
 
 ```mermaid
 erDiagram
+  budget_boxes ||--o{ categories : "属する"
+  budget_boxes ||--o{ cycle_budget_boxes : "写し元"
+  cycles ||--o{ cycle_budget_boxes : "サイクルの枠"
   cycles ||--o{ expenses : "含む"
-  cycles ||--o{ debit_top_ups : "含む"
   cycles ||--o| settlements : "締める"
   categories ||--o{ expenses : "分類"
   categories |o--o| settings : "ショートカットの既定"
   settlements ||--o{ settlement_cost_lines : "定期支出・臨時"
+  settlements ||--o{ settlement_balances : "写した残高"
   settlements ||--o{ settlement_transfers : "振替"
   recurring_costs |o--o{ settlement_cost_lines : "写し元"
+  cards |o--o{ settlement_balances : "写し元"
   cycles ||--o{ reflection_deliveries : "振り返りの配信先"
   push_subscriptions ||--o{ reflection_deliveries : "配信先"
 ```
 
-テーブルは役割で 4 群（計 11 テーブル）に分かれる。
+テーブルは役割で 4 群（計 14 テーブル）に分かれる。
 
 | 群 | テーブル | 役割 |
 | :--- | :--- | :--- |
-| マスタ | `settings` / `categories` / `recurring_costs` | 予算マスタ（要件 §5.4）。現在の設定 |
-| 日次の記録 | `cycles` / `expenses` / `debit_top_ups` | ダッシュボード（要件 §5.1）と記録（要件 §5.2） |
-| 精算と履歴 | `settlements` / `settlement_cost_lines` / `settlement_transfers` | 精算ウィザード（要件 §5.3）・履歴（要件 §5.6） |
+| マスタ | `settings` / `budget_boxes` / `categories` / `recurring_costs` / `cards` | 予算マスタ（要件 §5.4）。現在の設定 |
+| 日次の記録 | `cycles` / `cycle_budget_boxes` / `expenses` | ダッシュボード（要件 §5.1）と記録（要件 §5.2） |
+| 精算と履歴 | `settlements` / `settlement_cost_lines` / `settlement_balances` / `settlement_transfers` | 精算ウィザード（要件 §5.3）・履歴（要件 §5.6） |
 | 通知 | `push_subscriptions` / `reflection_deliveries` | Web Push の購読情報と、振り返り通知の配信記録（要件 §5.8、architecture §4.1） |
 
 次のものは DB に持たない。
 
 - API トークンと VAPID の鍵：Workers Secrets で管理する［architecture §4.2］。
-- 外部払い枠の独立したテーブル：要件の改訂で、外部払いの枠はカテゴリの任意の個別枠に統合された［要件 §4 用語・§5.4］。
+- 国民の祝日・振替休日の表：コード（`src/domain/calendar/`）に持ち、年に 1 回更新する［要件 §7］。
 
 ## 3. マスタ
 
@@ -97,19 +100,18 @@ erDiagram
 | :--- | :--- | :--- | :--- |
 | `id` | INTEGER | PK, `CHECK (id = 1)` | 単一行を保証する |
 | `default_salary` | INTEGER | `>= 0` | 精算ステップ1の初期値［要件 §5.3-1］ |
-| `variable_budget` | INTEGER | `>= 0` | 変動費枠（1 サイクルあたり。例：50,000）。次回の精算から適用する［要件 §5.4］ |
-| `daily_cap_amount` | INTEGER | NULL 可, `>= 0` | 1日キャップの上限額（例：1,000）。NULL はキャップなし［要件 §5.4］ |
 | `payday` | INTEGER | `BETWEEN 1 AND 31` | 給料日（毎月の日。例：25）。その月にない日は月末日として扱い、土日祝の前倒しは扱わない［要件 §5.4］ |
-| `reminder_offset_days` | INTEGER | `BETWEEN 0 AND 27` | 給料日から精算目安日までの日数 N（例：3）。通知とペース判定にだけ使い、締め日としては使わない［要件 §4 設計原則・§5.4］ |
+| `reminder_offset_days` | INTEGER | `BETWEEN 0 AND 27` | 給料日から精算目安日までの日数 N（例：3）。通知と予算の日数計算にだけ使い、締め日としては使わない［要件 §4 設計原則・§5.4］ |
 | `push_enabled` | INTEGER | `IN (0,1)` | プッシュ通知の有効／無効［要件 §5.4］ |
-| `external_payment_label` | TEXT | 空文字不可 | 外部払いの表示名（例：`Suica`）［要件 §4 用語・§5.4］ |
 | `shortcut_default_category_id` | INTEGER | NULL 可, FK → `categories.id` | ショートカットでカテゴリを省略したときの既定カテゴリ［要件 §5.2・§5.4、決定 Q3、Q5］ |
 | `sweep_rule` | TEXT | `IN ('savings_only','fixed','ratio')` | 配分ルール。`savings_only` は全額貯金［要件 §5.4・§6］ |
 | `sweep_repay_label` | TEXT | NULL 可 | 追加返済先の名称。MVP では最大 1 件［要件 §5.4］ |
 | `sweep_repay_fixed` | INTEGER | NULL 可, `>= 1` | `fixed` のときの追加返済額［要件 §6 金額の制約］ |
 | `sweep_repay_ratio_bp` | INTEGER | NULL 可, `BETWEEN 0 AND 10000` | `ratio` のときの追加返済比率 |
-| `category_revision` | INTEGER | NOT NULL, 既定 0, `>= 0` | カテゴリ一覧の同時更新を検知する版番号（更新のたびに +1。本書 §4.5） |
-| `recurring_cost_revision` | INTEGER | NOT NULL, 既定 0 | 定期支出マスタ一覧の同時更新を検知する版番号（更新のたびに +1。本書 §4.5） |
+| `budget_box_revision` | INTEGER | NOT NULL, 既定 0, `>= 0` | 予算の枠の一覧の同時更新を検知する版番号（更新のたびに +1。本書 §4.4） |
+| `category_revision` | INTEGER | NOT NULL, 既定 0, `>= 0` | カテゴリ一覧の同時更新を検知する版番号（更新のたびに +1。本書 §4.4） |
+| `recurring_cost_revision` | INTEGER | NOT NULL, 既定 0 | 定期支出マスタ一覧の同時更新を検知する版番号（更新のたびに +1。本書 §4.4） |
+| `card_revision` | INTEGER | NOT NULL, 既定 0, `>= 0` | カード一覧の同時更新を検知する版番号（更新のたびに +1。本書 §4.4） |
 | `updated_at` | TEXT | NOT NULL | |
 
 表全体に `CHECK` を付け、`sweep_rule` に応じて次の組み合わせを強制する。こうすると「比率モードなのに比率が未設定」という状態を DB が受け付けない。
@@ -118,9 +120,7 @@ erDiagram
 - `fixed`：名称が非 NULL かつ空文字でない（`length(trim(sweep_repay_label)) > 0`）、固定額が非 NULL、比率は NULL
 - `ratio`：名称が非 NULL かつ空文字でない、比率が非 NULL、固定額は NULL
 
-このテーブルの行は、初回セットアップ［要件 §5.9］時に初回サイクルと同一バッチで 1 回だけ作成する（マイグレーションでは初期行を投入しない）。行が存在しない状態は未セットアップとみなす。セットアップ時に入力を求めない列は、要件 §5.9 の既定値（`reminder_offset_days = 3`、`external_payment_label = 'Suica'`、`sweep_rule = 'savings_only'`、`push_enabled = 0`）で初期化する。
-
-変動費枠を変えても、今のサイクルには影響しない。今のサイクルの枠は `cycles.variable_budget` に写してあるためである（本書 §4.1）。
+このテーブルの行は、初回セットアップ［要件 §5.9］時に初回サイクル・予算の枠・カードと同一バッチで 1 回だけ作成する（マイグレーションでは初期行を投入しない）。行が存在しない状態は未セットアップとみなす。セットアップ時に入力を求めない列は、要件 §5.9 の既定値（`reminder_offset_days = 3`、`sweep_rule = 'savings_only'`、`push_enabled = 0`）で初期化する。
 
 #### 3.1.1 給料日・精算目安日・給料月の求め方
 これらの日付は列に持たず、`settings` とサイクルの開始日から計算する。日付はすべて JST とする［要件 §6］。
@@ -128,26 +128,36 @@ erDiagram
 - **給料日の実日付**：ある月の給料日は `min(payday, その月の日数)` 日である。
 - **精算目安日**：今のサイクルの開始日（`cycles.started_at` の JST の日付）より後で最初に来る給料日に、`reminder_offset_days` を足した日［要件 §5.4］。例：給料日 25日・N=3 で 12月27日に精算を終えたら、次の目安日は 1月28日になる。
 - **給料月**：精算を始めた日以前で、直近の給料日が属する月［要件 §4 用語］。年払いの更新月の判定に使う（本書 §3.3）。
+- **引き落とし日の実日付**：ある月の引き落とし日は `min(charge_day, その月の日数)` 日である（本書 §3.3）。
 
 N の上限 27 は、給料日の間隔が最短 28 日であることから決まる。この範囲なら、目安日が次の給料日を追い越さない。
 
-### 3.2 `categories`（支出カテゴリ）
+### 3.2 `budget_boxes`（予算の枠）
 
 | 列 | 型 | 制約 | 意味・根拠 |
 | :--- | :--- | :--- | :--- |
 | `id` | INTEGER | PK | |
-| `name` | TEXT | NOT NULL, UNIQUE | 例：食費・平日の昼ごはん・外食・日用品・交通費 |
-| `default_payment_kind` | TEXT | `IN ('debit','external')` | 既定の支払方法［要件 §4 用語・§5.2］ |
-| `cycle_limit` | INTEGER | NULL 可, `>= 0` | 個別枠（1 サイクルあたり。例：平日の昼ごはん 10,000）。NULL は枠なし。要件の「月枠（任意）」にあたる［要件 §5.1・§5.4］ |
-| `counts_toward_daily_cap` | INTEGER | `IN (0,1)` | 1日キャップの対象か（例：食費・日用品は 1）［要件 §5.4］ |
+| `name` | TEXT | NOT NULL, UNIQUE, 空文字不可 | 例：昼ごはん・それ以外 |
+| `kind` | TEXT | `IN ('weekday','period')` | 型。`weekday` は平日型、`period` は期間型［要件 §4 用語］ |
+| `amount` | INTEGER | `BETWEEN 0 AND 100000000` | `weekday` は 1 日の目安額、`period` はサイクルあたりの額［要件 §5.4・§6］ |
+| `sort_order` | INTEGER | NOT NULL | 表示順 |
+
+- 初回セットアップで「昼ごはん」（`weekday`）と「それ以外」（`period`）の 2 行を作る。初期版では行の追加・削除をせず、名前と額だけを変える［要件 §5.4・§8］。後から枠を足すときは、行を足すだけで済む構造にしてある［要件 §7］。
+- `amount` を変えても、今のサイクルには影響しない。今のサイクルの枠は `cycle_budget_boxes` に写してあるためである（本書 §4.2）［要件 §5.4］。
+
+### 3.3 `categories`（支出カテゴリ）
+
+| 列 | 型 | 制約 | 意味・根拠 |
+| :--- | :--- | :--- | :--- |
+| `id` | INTEGER | PK | |
+| `name` | TEXT | NOT NULL, UNIQUE | 例：昼ごはん・食費・外食・日用品・交通費 |
+| `budget_box_id` | INTEGER | FK → `budget_boxes.id`, NOT NULL | 属する予算の枠［要件 §4 用語・§5.4］ |
 | `sort_order` | INTEGER | NOT NULL | 入力画面での並び順 |
 | `archived_at` | TEXT | NULL 可 | |
 
-- 個別枠と 1日キャップの変更は、今のサイクルのダッシュボードに即時反映する［要件 §5.4］。そのため、これらはサイクルに写さず、ダッシュボードはこの表を直接読む。
-- 個別枠の合計と変動費枠の一致は DB で強制しない。個別枠は一部のカテゴリにだけ付く任意の枠だからである［仮定 A2］。
-- 支払方法は、要件どおり `debit` と `external` の 2 区分だけとする［要件 §4 用語］。外部払いの手段が複数あっても、内部では区別しない。
+- カテゴリの枠を変えると、今のサイクルのダッシュボードにもすぐ反映する。ダッシュボードは、支出をこの表の `budget_box_id` で枠ごとに集計する。
 
-### 3.3 `recurring_costs`（定期支出マスタ）
+### 3.4 `recurring_costs`（定期支出マスタ）
 
 家賃・光熱費・サブスク・年払い積立・最低返済額を 1 つのマスタで持つ［要件 §5.4］。ルームシェアの立替精算額も、ここに「毎月変動」の 1 項目として登録する［要件 §8］。
 
@@ -159,6 +169,7 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 | `kind` | TEXT | `IN ('fixed','annual_reserve','variable','occasional')` | 発生パターン［要件 §4 用語］ |
 | `amount` | INTEGER | NULL 可, `>= 0` | 基準額。`fixed` は 1 サイクルあたりの額、`annual_reserve` は年額、`variable`・`occasional` は任意の目安額 |
 | `renewal_month` | INTEGER | NULL 可, `BETWEEN 1 AND 12` | `annual_reserve` のときの更新月 |
+| `charge_day` | INTEGER | `BETWEEN 1 AND 31` | 引き落とし日（月の日）。年払いは更新月のこの日［要件 §4 用語・§5.4］ |
 | `sort_order` | INTEGER | NOT NULL | |
 | `archived_at` | TEXT | NULL 可 | 完済・解約後に隠す［要件 §5.4］ |
 
@@ -172,6 +183,17 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 
 更新月のリマインドは、精算の給料月（本書 §3.1.1）が `renewal_month` と一致するときに出す［要件 §4 用語・§5.3-2］。精算日の暦月で判定しないのは、月初に精算したときに更新月の案内が 1 か月ずれるためである。
 
+### 3.5 `cards`（クレジットカード）
+
+| 列 | 型 | 制約 | 意味・根拠 |
+| :--- | :--- | :--- | :--- |
+| `id` | INTEGER | PK | |
+| `name` | TEXT | NOT NULL, UNIQUE, 空文字不可 | 例：A カード |
+| `sort_order` | INTEGER | NOT NULL | 精算ステップ3 での並び順 |
+| `archived_at` | TEXT | NULL 可 | 使わなくなったカードを隠す［要件 §5.4］ |
+
+- アーカイブしていないカードは最大 10 枚とする［要件 §5.4］。数の上限は DB では強制せず、一覧の更新時にユースケース層で判定する［仮定 A7］。
+
 ## 4. 日次の記録
 
 ### 4.1 `cycles`（精算サイクル）
@@ -180,58 +202,62 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 | :--- | :--- | :--- | :--- |
 | `id` | INTEGER | PK | |
 | `started_at` | TEXT | NOT NULL | 前の精算を完了した時刻。初回は導入時刻 |
-| `debit_opening_balance` | INTEGER | `>= 0` | デビット開始残高［要件 §6 平時ダッシュボード］ |
-| `variable_budget` | INTEGER | `>= 0` | このサイクルの変動費枠（開始時の写し）［要件 §5.4］ |
-| `debit_change_count` | INTEGER | NOT NULL, 既定 0 | デビット関連の変更回数（本書 §4.4） |
+| `opening_net_balance` | INTEGER | NOT NULL | 前回の正味残高。初回はセットアップで写した正味残高、2 回目以降は前の精算の `net_balance` の写し［要件 §6］ |
+| `expense_change_count` | INTEGER | NOT NULL, 既定 0 | 支出の変更回数（本書 §4.4） |
 | `closed_at` | TEXT | NULL 可 | 精算を完了した時刻。NULL のサイクルが「今のサイクル」 |
 | `reflection_started` | INTEGER | NOT NULL, 既定 0 | このサイクルの振り返り通知の配信先を、`reflection_deliveries` に固定したか（0／1）（本書 §6.2） |
 
-- 開いているサイクル（`closed_at IS NULL`）は常に 1 件だけとする。SQLite の部分ユニークインデックスで強制する予定だが、Drizzle での書き方は実装時に確認する。
-- 精算が完了すると、そのサイクルを閉じ、次のサイクルを作る。次のサイクルの `debit_opening_balance` と `variable_budget` は、どちらも精算時の「次のサイクルの変動費枠」（要件の「来月の変動費枠」）になる。補充（または回収）で、デビット残高をちょうど枠に合わせるためである［要件 §6 デビット口座への来月補充額］。
-- 初回サイクルに限り、初回セットアップで利用者が入力した開始残高を用いて作成し、`variable_budget` にも同額を設定する。月の途中から利用を始めても、「実質あと使える額」がデビット口座の実際の残高と一致するようにするためである。なお、開始残高の入力初期値は変動費枠と同額とする［要件 §5.4・§5.9］。
+- 開いているサイクル（`closed_at IS NULL`）は常に 1 件だけとする。部分ユニークインデックスで強制する。
+- 精算が完了すると、そのサイクルを閉じ、次のサイクルを作る。次のサイクルの `opening_net_balance` は、その精算の `net_balance` である。同じバッチで、次のサイクルの `cycle_budget_boxes` を作る（本書 §4.2）。
+- 「前回の精算日」は、このサイクルの `started_at` の JST の日付である。期間中に引き落とされた定期支出の判定に使う［要件 §6］。
 
-### 4.2 `expenses`（支出）
+### 4.2 `cycle_budget_boxes`（サイクルの予算の枠）
+
+サイクルの開始時に、予算の枠ごとの額を写す。
+
+| 列 | 型 | 制約 | 意味・根拠 |
+| :--- | :--- | :--- | :--- |
+| `cycle_id` | INTEGER | PK（`budget_box_id` との複合）, FK → `cycles.id` | |
+| `budget_box_id` | INTEGER | PK（`cycle_id` との複合）, FK → `budget_boxes.id` | |
+| `kind` | TEXT | `IN ('weekday','period')` | 型の写し |
+| `daily_amount` | INTEGER | NULL 可, `BETWEEN 0 AND 100000000` | `weekday` のときの 1 日の目安額の写し。`period` は NULL |
+| `cycle_amount` | INTEGER | `>= 0` | このサイクルの枠の額［要件 §6］ |
+
+- `weekday` の `cycle_amount` は、`daily_amount × サイクル内の平日数` である。平日数は、サイクルの開始日から、その時点の次回精算目安日の前日までで数える［要件 §6］。開始時に確定し、あとで給料日の設定を変えても変わらない。
+- `period` の `cycle_amount` は、開始時の `budget_boxes.amount` である。初回サイクルだけは、セットアップで入力した額にする［要件 §5.9］。
+- 表全体の `CHECK` で、`kind = 'weekday'` なら `daily_amount` が非 NULL、`period` なら NULL を強制する。
+- サイクルの変動費の枠は、このサイクルの行の `cycle_amount` の合計である。列には持たない。
+- 精算で使う「来月の変動費の枠」は、確定時の `budget_boxes` から計算し、`settlements.next_variable_budget` に写す（本書 §5.1）。次のサイクルの行は、同じ計算で作る。
+
+### 4.3 `expenses`（支出）
 
 | 列 | 型 | 制約 | 意味・根拠 |
 | :--- | :--- | :--- | :--- |
 | `id` | INTEGER | PK | |
 | `cycle_id` | INTEGER | FK → `cycles.id`, NOT NULL | 所属するサイクル。登録時点で開いているサイクル［要件 §5.3］ |
-| `occurred_on` | TEXT | NOT NULL | 支出日（JST）。1日キャップと明細出力に使う |
-| `amount` | INTEGER | `>= 1` | 金額［要件 §6 金額の制約］ |
+| `occurred_on` | TEXT | NOT NULL | 支出日（JST）。今日・今週の残りと明細出力に使う |
+| `amount` | INTEGER | `BETWEEN 0 AND 100000000` | 支出額。ポイントの分を差し引いた額［要件 §5.2・§6 金額の制約］ |
+| `points_used` | INTEGER | `BETWEEN 0 AND 100000000`, 既定 0 | 使ったポイント［要件 §5.2］ |
 | `category_id` | INTEGER | FK → `categories.id`, NOT NULL | ［要件 §5.2］ |
-| `payment_kind` | TEXT | `IN ('debit','external')` | 支払方法。省略時はカテゴリの既定［要件 §5.2］ |
 | `memo` | TEXT | NULL 可 | 用途メモ［要件 §5.2・§5.7］ |
 | `source` | TEXT | `IN ('web','shortcut')` | 登録経路 |
 | `client_request_id` | TEXT | NULL 可, UNIQUE | ショートカットの二重送信対策［仮定 A4］ |
 | `created_at` / `updated_at` | TEXT | NOT NULL | |
 
+- 表全体の `CHECK` で `amount + points_used >= 1` を強制する。全額ポイントなら `amount = 0` になる［要件 §5.2］。元の金額は `amount + points_used` で求まるので、列に持たない。
+- ショートカットからの登録では `points_used = 0` とする［要件 §5.2］。
+
 インデックスは次の 2 つを張る。
 
-- `(cycle_id, payment_kind)`：ダッシュボードと精算の集計
-- `(occurred_on)`：1日キャップの「今日」「今週（月〜日）」と明細出力の期間指定。今週はサイクルの境目をまたぐことがあるため、サイクルではなく日付で引く［要件 §5.1］
+- `(cycle_id, category_id)`：ダッシュボードの枠ごとの集計と、精算の支出合計
+- `(occurred_on)`：今日・今週（月〜日）の残りと明細出力の期間指定。今週はサイクルの境目をまたぐことがあるため、サイクルではなく日付で引く［要件 §5.1］
 
-### 4.3 `debit_top_ups`（途中補充）
+### 4.4 支出の変更回数
 
-| 列 | 型 | 制約 | 意味・根拠 |
-| :--- | :--- | :--- | :--- |
-| `id` | INTEGER | PK | |
-| `cycle_id` | INTEGER | FK → `cycles.id`, NOT NULL | |
-| `occurred_on` | TEXT | NOT NULL | |
-| `amount` | INTEGER | `>= 1` | メイン → デビットの移動額［要件 §5.2・§6］ |
-| `memo` | TEXT | NULL 可 | |
-| `created_at` / `updated_at` | TEXT | NOT NULL | |
+精算のステップ3で残高を入れた後に、支出が追加・修正・削除されたら、残高を無効にして入れ直させる［要件 §5.3-3］。これを判定するために、`cycles.expense_change_count` を持つ。
 
-途中補充は Web UI からだけ登録する［要件 §5.2］。そのため `source` 列は持たない。
-
-### 4.4 デビット関連の変更回数
-
-精算のステップ3で実残高を入れた後に、デビット支出か途中補充が追加・修正・削除されたら、実残高を無効にして入れ直させる［要件 §5.3-3］。これを判定するために、`cycles.debit_change_count` を持つ。
-
-- 次の操作のたびに、そのサイクルの `debit_change_count` を 1 増やす。
-  - `payment_kind = 'debit'` の支出の追加・修正・削除
-  - 支払方法を `debit` から、または `debit` へ変える修正
-  - 途中補充の追加・修正・削除
-- 精算は、実残高を入れた時点の回数を `settlements.debit_balance_change_count` に写す。2 つが一致するときだけ、実残高は有効とみなす。
+- そのサイクルの支出の追加・修正・削除のたびに、`expense_change_count` を 1 増やす。
+- 精算は、残高を入れた時点の回数を `settlements.balances_change_count` に写す。2 つが一致するときだけ、残高は有効とみなす。
 - 時刻の比較で判定しないのは、削除された行は時刻を残さず、検知できないためである。
 
 増やす処理は SQLite のトリガーで行う［決定 Q1］。
@@ -240,23 +266,16 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 
 Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな読み書きトランザクションを実行できない。D1 のバッチ実行は全体が成功するかロールバックされるかを保証するものの、途中で読み取った値に応じて処理を分岐させることはできない。そのため、「事前条件を照合してから書き込む」必要がある次の 4 点については、SQLite トリガー内の `RAISE(ABORT, ...)` で書き込み（バッチの場合は全体）を中断させる。
 
-- **閉じたサイクルへの書き込み防止**：`expenses`・`debit_top_ups` に対する追加・修正・削除時、対象サイクルの `closed_at` が NULL でなければ失敗させる。精算完了でサイクルが閉じる瞬間に、ショートカット経由の支出が確定済みサイクルへ紛れ込むのを防ぐ［要件 §5.2］。
-- **精算完了時の最新状態照合**（`verify_settlement_completion`）：`settlements.status` を `draft` から `completed` へ更新する際、以下のいずれかに該当すれば失敗させる（本書 §5.1）。照合には `IS NOT` を使うので、片方が NULL の場合も一致しないとみなす。
-  - `debit_balance_change_count` が対象サイクルの `debit_change_count` と一致しない。
-  - `external_recorded_total` が対象サイクルの最新の外部払い合計と一致しない。
+- **閉じたサイクルへの書き込み防止**：`expenses` に対する追加・修正・削除時、対象サイクルの `closed_at` が NULL でなければ失敗させる。精算完了でサイクルが閉じる瞬間に、ショートカット経由の支出が確定済みサイクルへ紛れ込むのを防ぐ［要件 §5.2］。
+- **精算完了時の最新状態照合**（`verify_settlement_completion`）：`settlements.status` を `draft` から `completed` へ更新する際、`balances_change_count` が対象サイクルの `expense_change_count` と一致しなければ失敗させる（本書 §5.1）。照合には `IS NOT` を使うので、片方が NULL の場合も一致しないとみなす。
   - 下書きの入力・明細行や設定の照合はトリガーでは行わず、確定バッチの各文の条件で行う［domain-design §7.5.1］。
-- **マスタ一覧の同時更新検知**（`settings_category_revision_guard`・`settings_recurring_cost_revision_guard`）：`categories`・`recurring_costs` の一括更新バッチの先頭で `settings.category_revision` または `settings.recurring_cost_revision` を「読んだ版 + 1」へ更新する。その前に別の更新が割り込んで版が進んでいれば中断し、バッチ全体を取り消す［domain-design §7.2.1］。
+- **マスタ一覧の同時更新検知**：`budget_boxes`・`categories`・`recurring_costs`・`cards` の一括更新バッチの先頭で、`settings` の対応する版番号（`budget_box_revision`・`category_revision`・`recurring_cost_revision`・`card_revision`）を「読んだ版 + 1」へ更新する。その前に別の更新が割り込んで版が進んでいれば中断し、バッチ全体を取り消す［domain-design §7.2.1］。
 - **ショートカット既定カテゴリとアーカイブの整合性保護**（`settings_shortcut_category_guard`・`categories_shortcut_default_guard`）：
   - `settings.shortcut_default_category_id` を非 NULL に更新するとき、対象カテゴリが存在しないかアーカイブ済みなら中断する。
   - `categories.archived_at` を非 NULL に更新するとき、そのカテゴリが `settings.shortcut_default_category_id` に設定中なら中断する［決定 Q5］。
   - これにより、「設定で既定に選ぶ更新」と「そのカテゴリをアーカイブする更新」が同時に届いても、アーカイブ済みのカテゴリが既定に残らない［domain-design §7.2.3］。
 
 ユースケース層で事前検証を行う処理では、トリガーが事前照合から書き込みまでの割り込みに対する最終防衛線となる。設定の既定カテゴリ更新のように単一の `UPDATE` で完結する処理では、トリガー自体で存在・アーカイブ状態を照合し、失敗理由をアプリ層へ返す。
-
-段階 3 では次の 2 点を実動作で確認する。
-
-- D1 バッチの途中でトリガーが `RAISE(ABORT, ...)` を発生させた際、バッチ全体がロールバックされること。
-- `db` 層でその失敗を他のエラーと識別できること（エラーメッセージによる判別を想定）。
 
 ## 5. 精算と履歴
 
@@ -269,38 +288,37 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 | `id` | INTEGER | PK | |
 | `cycle_id` | INTEGER | FK, UNIQUE, NOT NULL | 締めるサイクル |
 | `status` | TEXT | `IN ('draft','completed')` | |
-| `current_step` | INTEGER | `BETWEEN 1 AND 6` | 再開位置［要件 §5.3］ |
+| `current_step` | INTEGER | `BETWEEN 1 AND 5` | 再開位置［要件 §5.3］ |
 | `salary` | INTEGER | NULL 可, `BETWEEN 0 AND 100000000` | ステップ1 |
 | `extra_income` | INTEGER | `BETWEEN 0 AND 100000000`, 既定 0 | 臨時収入［要件 §5.3-1］ |
 | `extra_income_memo` | TEXT | NULL 可 | |
-| `debit_actual_balance` | INTEGER | NULL 可, `BETWEEN 0 AND 100000000` | ステップ3 のデビット精算時実残高 |
-| `debit_balance_change_count` | INTEGER | NULL 可, `>= 0` | 実残高を入れた時点の変更回数（本書 §4.4） |
-| `external_recorded_total` | INTEGER | NULL 可, `BETWEEN 0 AND 1000000000000` | ステップ4 で確認した時点の、外部払いの日次入力合計の写し |
-| `external_actual` | INTEGER | NULL 可, `BETWEEN 0 AND 1000000000000` | ステップ4 で確定した外部払い実績［要件 §5.3-4］ |
-| `next_variable_budget` | INTEGER | NULL 可, `BETWEEN 0 AND 100000000` | 次のサイクルの変動費枠（確定時の写し） |
-| `debit_spent` | INTEGER | NULL 可 | 計算結果：デビット支払い実績 |
-| `unrecorded_amount` | INTEGER | NULL 可 | 計算結果：未記録分（負も許す）［要件 §6］ |
-| `main_surplus` | INTEGER | NULL 可 | 計算結果：メイン口座の余り |
-| `variable_surplus` | INTEGER | NULL 可 | 計算結果：変動費の余り |
+| `balances_change_count` | INTEGER | NULL 可, `>= 0` | ステップ3 で残高を入れた時点の支出の変更回数（本書 §4.4）。NULL は残高が未入力 |
+| `next_variable_budget` | INTEGER | NULL 可, `>= 0` | 次のサイクルの変動費の枠（確定時の写し） |
+| `net_balance` | INTEGER | NULL 可 | 計算結果：正味残高 |
+| `charged_cost_total` | INTEGER | NULL 可, `>= 0` | 計算結果：期間中に引き落とされた定期支出 |
+| `previous_outflow` | INTEGER | NULL 可 | 計算結果：前回の外への振替 |
+| `expected_net_balance` | INTEGER | NULL 可 | 計算結果：見込みの正味残高 |
+| `unrecorded_amount` | INTEGER | NULL 可 | 計算結果：記録漏れ（負も許す）［要件 §6］ |
+| `flow_sweep` | INTEGER | NULL 可 | 計算結果：出入りから出したスイープ額 |
+| `main_required` | INTEGER | NULL 可, `>= 0` | 計算結果：メイン口座に必要な額 |
 | `total_sweep` | INTEGER | NULL 可 | 計算結果：総スイープ額（負は赤字） |
-| `debit_refill` | INTEGER | NULL 可 | 計算結果：デビットへの補充額（負は余剰回収） |
+| `debit_refill` | INTEGER | NULL 可 | 計算結果：デビットに移す額（負は余剰回収） |
 | `extra_repayment` | INTEGER | NULL 可, `>= 0` | 計算結果：追加返済額 |
 | `savings` | INTEGER | NULL 可, `>= 0` | 計算結果：貯金額 |
 | `started_at` / `completed_at` | TEXT | `completed_at` は NULL 可 | |
 
-表全体の `CHECK` で、次の 3 点を強制する。
+表全体の `CHECK` で、次の 2 点を強制する。
 
-- `status = 'completed'` なら、次の列がすべて非 NULL：`salary`・`debit_actual_balance`・`debit_balance_change_count`・`external_recorded_total`・`external_actual`・`next_variable_budget`・計算結果の 8 列（`debit_spent`〜`savings`）・`completed_at`。`extra_income_memo` だけは完了後も NULL を許す。
-- `status = 'draft'` なら、`next_variable_budget`・計算結果の 8 列・`completed_at` はすべて NULL。これらは完了時に 1 回だけ書く列である。
-- `debit_actual_balance` と `debit_balance_change_count` は、両方 NULL か両方非 NULL。`external_recorded_total` と `external_actual` も同様とする。
+- `status = 'completed'` なら、次の列がすべて非 NULL：`salary`・`balances_change_count`・`next_variable_budget`・計算結果の 11 列（`net_balance`〜`savings`）・`completed_at`。`extra_income_memo` だけは完了後も NULL を許す。
+- `status = 'draft'` なら、`next_variable_budget`・計算結果の 11 列・`completed_at` はすべて NULL。これらは完了時に 1 回だけ書く列である。
 
-完了するときは、ステップ3・4 で確認した値が現在も有効かを API 層で確認したうえで、DB 側でもトリガーにより再検証する（本書 §4.5）。下書きを中断している間に、ショートカットなどから支出が追加される可能性があるためである。
+完了するときは、ステップ3 で入れた残高が現在も有効かを API 層で確認したうえで、DB 側でもトリガーにより再検証する（本書 §4.5）。下書きを中断している間に、ショートカットなどから支出が追加される可能性があるためである。`balances_change_count` がサイクルの `expense_change_count` と一致しなければ、ステップ3 に戻して残高を入れ直させる（本書 §4.4）。
 
-- `debit_balance_change_count` がサイクルの `debit_change_count` と一致しなければ、ステップ3 に戻して実残高を入れ直させる（本書 §4.4）。
-- `external_recorded_total` が、今のサイクルの外部払いの最新の合計と一致しなければ、ステップ4 に戻して外部払い実績を確認し直させる。ステップ 4 を保存する `UPDATE` でも `WHERE` 句で現在の外部払い合計との一致を照合し、検証と書き込みの間に外部払いが入っていた場合は何も書かずに 409 で拒む［domain-design §7.3.4］。外部払いは実残高と違って合計額そのものを比べられるので、変更回数は要らない。たとえばステップ4 で合計 8,000円を確認して中断し、その間に 500円が追加されたら、完了時に 8,500円との不一致で気づける。これを見逃すと、明細出力の合計（8,500円）と精算の外部払い実績（8,000円）が食い違ったまま確定する。
-- 外部払いの修正差額（`external_actual − external_recorded_total`）は列にせず、計算で出す。明細出力の末尾に併記する調整分に使う［要件 §5.7］。カテゴリ別の内訳は参考表示なので、写さない［要件 §5.3-4］。
 - 計算結果を保存するのは、履歴（要件 §5.6）を「当時の計算」のまま残すためである。入力から毎回再計算する方式だと、将来計算式を直したときに過去の履歴まで変わる。代わりに、入力と結果が食い違う余地が生まれる。これは、結果を書くのを完了時の 1 回だけにし、完了後は更新しないことで抑える。
-- `extra_repayment` と `savings` を持つのは、0円の振替をチェックリストから省いても、サマリには 0円と表示するためである［要件 §5.3-5］。
+- `net_balance` は次のサイクルの `opening_net_balance` になる（本書 §4.1）。
+- `flow_sweep` と `main_required` を持つのは、メイン口座に必要な額を確保するために総スイープ額を減らしたとき、その差額と理由を履歴でも示すためである［要件 §5.3-4・§6］。
+- `extra_repayment` と `savings` を持つのは、0円の振替をチェックリストから省いても、サマリには 0円と表示するためである［要件 §5.3-4］。
+- 記録漏れの確認（マイナスか 5,000円以上）［要件 §5.3-4］の同意は列に持たない。低い変動費の確認と同じく、確定のリクエストで受け取って検証する［domain-design §7.5.1］。
 
 ### 5.2 `settlement_cost_lines`（精算時の定期支出・臨時固定費の行）
 
@@ -310,22 +328,28 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 | :--- | :--- | :--- | :--- |
 | `id` | INTEGER | PK | |
 | `settlement_id` | INTEGER | FK, NOT NULL | |
-| `source` | TEXT | `IN ('recurring_cost','adhoc','pre_start')` | 行の種別。`adhoc` は臨時固定費［要件 §4 用語］、`pre_start` は初回精算時のみ表示する「使い始める前の利用分」［要件 §5.9］ |
-| `recurring_cost_id` | INTEGER | NULL 可, FK | `recurring_cost` のとき必須、`adhoc`・`pre_start` のとき NULL |
+| `source` | TEXT | `IN ('recurring_cost','adhoc')` | 行の種別。`adhoc` は臨時固定費［要件 §4 用語］ |
+| `recurring_cost_id` | INTEGER | NULL 可, FK | `recurring_cost` のとき必須、`adhoc` のとき NULL |
 | `rule_kind` | TEXT | NULL 可, `IN ('fixed','annual_reserve','variable','occasional')` | 発生パターンの写し |
 | `cost_group` | TEXT | NULL 可, `IN ('living','subscription','debt_minimum','other')` | 区分の写し |
 | `name` | TEXT | NOT NULL, 空文字不可 | 名称の写し |
-| `amount` | INTEGER | NULL 可, `BETWEEN 0 AND 100000000` | このサイクルの実績額。未確定の `variable`・`pre_start` は NULL |
+| `charge_day` | INTEGER | NULL 可, `BETWEEN 1 AND 31` | 引き落とし日の写し。`adhoc` は NULL |
+| `renewal_month` | INTEGER | NULL 可, `BETWEEN 1 AND 12` | 更新月の写し。`annual_reserve` のときだけ非 NULL |
+| `annual_amount` | INTEGER | NULL 可, `>= 1` | 年額の写し。`annual_reserve` のときだけ非 NULL |
+| `amount` | INTEGER | NULL 可, `BETWEEN 0 AND 100000000` | このサイクルの実績額。未確定の `variable` は NULL |
 | `confirmed` | INTEGER | `IN (0,1)` | 確定済みか［要件 §5.3-2］ |
 | `edited` | INTEGER | `IN (0,1)`, 既定 0 | 利用者が手動で金額を上書き・入力したか。下書き再開時にマスタ変更を反映するかの判定に使う［要件 §5.3］ |
 | `sort_order` | INTEGER | NOT NULL | |
 
-表全体の `CHECK` で、次の 2 点を強制する。
+表全体の `CHECK` で、次の 3 点を強制する。
 
-- `source = 'recurring_cost'` なら `recurring_cost_id`・`rule_kind`・`cost_group` が非 NULL、`adhoc`・`pre_start` ならすべて NULL
-- `confirmed = 1` なら `amount` が 0〜1億円の整数（`BETWEEN 0 AND 100000000`）、`confirmed = 0` なら `amount IS NULL` かつ `edited = 0` かつ（`source = 'pre_start'` または `rule_kind = 'variable'`）
+- `source = 'recurring_cost'` なら `recurring_cost_id`・`rule_kind`・`cost_group`・`charge_day` が非 NULL、`adhoc` ならすべて NULL
+- `rule_kind = 'annual_reserve'` なら `renewal_month`・`annual_amount` が非 NULL、それ以外ならどちらも NULL
+- `confirmed = 1` なら `amount` が 0〜1億円の整数（`BETWEEN 0 AND 100000000`）、`confirmed = 0` なら `amount IS NULL` かつ `edited = 0` かつ `rule_kind = 'variable'`
 
-あわせて `UNIQUE (settlement_id, recurring_cost_id)` を張り、同じ精算に同じ定期支出の行が 2 つできるのを防ぐ。SQLite の `UNIQUE` は NULL どうしを重複とみなさないので、`recurring_cost_id` が NULL の臨時固定費は何行でも作れる。一方、`pre_start` の行は部分ユニークインデックス（`settlement_id` に対し `WHERE source = 'pre_start'`）によって 1 精算あたり最大 1 行に制限する。
+あわせて `UNIQUE (settlement_id, recurring_cost_id)` を張り、同じ精算に同じ定期支出の行が 2 つできるのを防ぐ。SQLite の `UNIQUE` は NULL どうしを重複とみなさないので、`recurring_cost_id` が NULL の臨時固定費は何行でも作れる。
+
+`charge_day`・`renewal_month`・`annual_amount` を写すのは、精算の計算（期間中に引き落とされた定期支出、まだ引き落とされていない今月の定期支出、年払いの積立残高）を、マスタの今の値ではなく、その精算の時点の値で行うためである［要件 §6］。
 
 下書きを作るときの各行の初期状態は、次のとおりとする［要件 §5.3-2］。
 
@@ -334,44 +358,64 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 - `variable`：`amount = NULL`、`confirmed = 0`。入力して確定すると `confirmed = 1` になる
 - `occasional`：`amount = 0` で `confirmed = 1`（既定は「今月なし」）［仮定 A5］
 - `adhoc`：追加時に金額を必須とし、`confirmed = 1` で作る
-- `pre_start`：初回精算（完了済みの精算がまだ 1 件もない場合）の下書きにのみ、`amount = NULL`・`confirmed = 0` で 1 行作成する。金額（0円を含む）を入力すると `confirmed = 1` になる［要件 §5.9］
 
-下書きの再開時は、予算マスタにおける定期支出の変更を応答と見込み計算へ反映する［要件 §5.3］。未確定の行と `edited = 0` の `recurring_cost` 行は最新のマスタ値で再生成し、アーカイブされた定期支出の行は除外、下書きに存在しない使用中の新規定期支出は末尾へ追加する。`confirmed = 1` かつ `edited = 1` の行（アーカイブ済みを含む）、`adhoc`、および `pre_start` はそのまま維持する。`GET` および既存下書きへの `POST` ではこの再反映結果を DB へ書き込まず、ステップ 2 を保存したときに送信された行の並びで `settlement_cost_lines` を置き換える［domain-design §7.3.2］。
+下書きの再開時は、予算マスタにおける定期支出の変更を応答と見込み計算へ反映する［要件 §5.3］。未確定の行と `edited = 0` の `recurring_cost` 行は最新のマスタ値で再生成し、アーカイブされた定期支出の行は除外、下書きに存在しない使用中の新規定期支出は末尾へ追加する。`confirmed = 1` かつ `edited = 1` の行（アーカイブ済みを含む）と `adhoc` はそのまま維持する。`GET` および既存下書きへの `POST` ではこの再反映結果を DB へ書き込まず、ステップ 2 を保存したときに送信された行の並びで `settlement_cost_lines` を置き換える［domain-design §7.3.2］。
 
-次の 2 つは、直前の完了済み精算の行を `recurring_cost_id` で引いて求める。専用の列は持たない［要件 §5.3-2］。
+次の 3 つは、過去の完了済み精算の行を `recurring_cost_id` で引いて求める。専用の列は持たない［要件 §5.3-2・§6］。
 
 - `variable` の前回実績（要件の「前月実績」。参考値と、0円・50% 未満の確認ダイアログの判定）
 - `occasional` の「今月請求の可能性あり」のヒント（前回の精算で 0円だった項目に出す）
+- 年払いの積立残高（前回の更新月の引き落とし日より後の精算で差し引いた、その項目の月割り積立額の合計）
 
-### 5.3 `settlement_transfers`（振替チェックリスト）
+### 5.3 `settlement_balances`（精算で写した残高）
+
+ステップ3 で写した残高を、場所ごとに 1 行で持つ［要件 §5.3-3］。
 
 | 列 | 型 | 制約 | 意味・根拠 |
 | :--- | :--- | :--- | :--- |
 | `id` | INTEGER | PK | |
 | `settlement_id` | INTEGER | FK, NOT NULL | |
-| `kind` | TEXT | `IN ('debit_refill','debit_return','extra_repayment','savings','savings_withdrawal')` | 振替の種類［要件 §5.3-5］ |
+| `place` | TEXT | `IN ('main','debit','suica','paypay','cash','card')` | 残高を写す場所［要件 §4 用語］ |
+| `card_id` | INTEGER | NULL 可, FK → `cards.id` | `place = 'card'` のとき必須、それ以外は NULL |
+| `name` | TEXT | NULL 可 | `card` のときのカード名の写し。それ以外は NULL |
+| `amount` | INTEGER | `BETWEEN 0 AND 100000000` | 残高。`card` は未払い合計（未確定分を含む） |
+
+- 表全体の `CHECK` で、`place = 'card'` なら `card_id` と空文字でない `name` が非 NULL、それ以外ならどちらも NULL であることを強制する。
+- 部分ユニークインデックスで、`card` 以外の場所は 1 精算あたり 1 行、`card` はカードごとに 1 行に制限する。
+- ステップ3 を保存すると、その精算の行をすべて置き換え、同じバッチで `settlements.balances_change_count` にサイクルの `expense_change_count` を写す。ステップ3 では、5 つの場所と、アーカイブしていないすべてのカードの行がそろっていることを求める。
+- 正味残高は、`card` 以外の行の合計から `card` の行の合計を引いて求める［要件 §6］。
+- 初回セットアップで写した残高は行として残さず、正味残高だけを初回サイクルの `opening_net_balance` に入れる（本書 §4.1）。
+
+### 5.4 `settlement_transfers`（振替チェックリスト）
+
+| 列 | 型 | 制約 | 意味・根拠 |
+| :--- | :--- | :--- | :--- |
+| `id` | INTEGER | PK | |
+| `settlement_id` | INTEGER | FK, NOT NULL | |
+| `kind` | TEXT | `IN ('debit_refill','debit_return','extra_repayment','savings','savings_withdrawal')` | 振替の種類［要件 §5.3-4］ |
 | `label` | TEXT | NULL 可 | `extra_repayment` のときの返済先の名称（写し）。それ以外は NULL |
 | `amount` | INTEGER | `>= 1` | 振替額 |
 | `checked_at` | TEXT | NULL 可 | 銀行アプリで実行済みにした時刻 |
 | `sort_order` | INTEGER | NOT NULL | |
 
-- 振替額が 0円の項目は行を作らない［要件 §5.3-5］。そのため `amount >= 1` とする。
+- 振替額が 0円の項目は行を作らない［要件 §5.3-4］。そのため `amount >= 1` とする。
 - 表全体の `CHECK` で、`kind = 'extra_repayment'` なら `label` が空文字でない非 NULL、それ以外なら `label` が NULL であることを強制する。
-- `debit_return` は「デビット口座 → メイン口座（余剰回収）」、`savings_withdrawal` は赤字時の「貯金口座 → メイン口座（補填）」である［要件 §5.3-5］。
-- 行は精算の完了時に作る。チェック状態は、完了後も履歴画面から更新できる［要件 §5.3-6・§5.6］。
+- `debit_return` は「デビット口座 → メイン口座（余剰回収）」、`savings_withdrawal` は赤字時の「貯金口座 → メイン口座（補填）」である［要件 §5.3-4］。
+- 行は精算の完了時に作る。チェック状態は、完了後も履歴画面から更新できる［要件 §5.3-5・§5.6］。
+- 次の精算の「前回の外への振替」は、この表のチェック済み（`checked_at` が非 NULL）の `savings`・`extra_repayment`・`savings_withdrawal` の行から求める［要件 §6］。
 - `settlement_id` の外部キーは `ON DELETE RESTRICT` とし、インデックス `settlement_transfers_settlement` を張る（本書 §1.7）。
 
-### 5.4 直近の精算の取り消し
+### 5.5 直近の精算の取り消し
 
-要件は、直近の確定済み精算を 1 回だけ取り消せると定めている。条件は、次のサイクルに支出・途中補充が 1 件もないことである［要件 §5.3-6］。DB では、次の操作を 1 つのバッチ（トランザクション）で、子の行から順に行う。
+要件は、直近の確定済み精算を 1 回だけ取り消せると定めている。条件は、次のサイクルに支出が 1 件もないことである［要件 §5.3-5］。DB では、次の操作を 1 つのバッチ（トランザクション）で、子の行から順に行う。
 
-1. 次のサイクル（空の今のサイクル）に下書きの精算があれば、その `settlement_cost_lines`、精算の順に削除する。
-2. 次のサイクルを削除する。
+1. 次のサイクル（空の今のサイクル）に下書きの精算があれば、その `settlement_cost_lines`・`settlement_balances`、精算の順に削除する。
+2. 次のサイクルの `cycle_budget_boxes` を削除し、次のサイクルを削除する。
 3. 直近のサイクルの `closed_at` を NULL に戻す。
 4. 直近の精算の `settlement_transfers` の行を削除する。チェック状態も消える［決定 Q4］。
-5. 直近の精算の `status` を `draft` に戻し、`next_variable_budget`・計算結果の 8 列・`completed_at` を NULL に戻す。入力列（給料・実残高など）と `settlement_cost_lines` は残す。
+5. 直近の精算の `status` を `draft` に戻し、`next_variable_budget`・計算結果の 11 列・`completed_at` を NULL に戻す。入力列（給料・`balances_change_count` など）と `settlement_cost_lines`・`settlement_balances` は残す。
 
-`next_variable_budget` も NULL に戻すのは、再確定のときに最新のマスタから取り直すためである。たとえば変動費枠の直し忘れに気づいて取り消し、マスタを直してから再確定する場合に、古い枠が残らない。実残高と外部払いの確認値は残すが、再確定の時点で本書 §5.1 の照合をもう一度通す。
+`next_variable_budget` も NULL に戻すのは、再確定のときに最新のマスタから取り直すためである。たとえば予算の枠の直し忘れに気づいて取り消し、マスタを直してから再確定する場合に、古い枠が残らない。写した残高は残すが、再確定の時点で本書 §5.1 の照合をもう一度通す。
 
 空かどうかの確認からバッチの実行までの間に、ショートカットから次のサイクルへ支出が入る可能性がある。その場合も、外部キーが `RESTRICT` なので手順 2 の削除がエラーになり、バッチ全体が取り消される（本書 §1.7）。
 
@@ -412,17 +456,17 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 | ID | 仮定 | 崩れたときの影響 |
 | :--- | :--- | :--- |
 | A1 | マスタの過去時点の値を参照する機能は不要。精算の写しで履歴は足りる | マスタに適用開始日を持たせる改修が要る |
-| A2 | 個別枠の合計と変動費枠の一致は強制しない | 強制するなら保存時の検証を足す |
 | A3 | 定期支出の区分は `living`／`subscription`／`debt_minimum`／`other` の 4 種で足りる | 区分を足す（`default` なしの `switch` と網羅性の lint で漏れを検出できる［coding-guide §4.4］） |
 | A4 | ショートカットは二重送信しうるので、任意の `client_request_id` で重複を弾く。空文字は API の入口で NULL にそろえる | 不要なら列を削る |
 | A5 | 請求がないサイクルの `occasional` も 0円の行として残し、次の精算のヒントに使う | 行を作らない方式にしても計算結果は同じ |
+| A7 | アーカイブしていないカードの数（最大 10 枚）は、DB ではなくユースケース層で判定する。同時に 2 つの更新が届くと、わずかに超える可能性がある | 厳密にするなら、版番号の照合と同じバッチで数を検査するトリガーを足す |
 | A6 | 振り返りの通知は、1 つのサイクルにつき購読ごとに 1 回に絞る（本書 §6.2）。ただし外部のプッシュサービスと D1 は 1 つのトランザクションにできないので、端末への厳密な 1 回の配達は保証しない。送信を確保したあとに処理が止まると届かず、プッシュサービスが受け付けたあとに応答が失われると 2 回届きうる。目安日の通知は送信の記録を持たない | 厳密に 1 回にしたいなら、送信と記録を結び付ける仕組みが要る |
 
 ## 8. 決定事項（2026-12-04、利用者の判断）
 
 草案で挙げた未決事項は、すべて次のとおり決まった。
 
-- **Q1 デビット関連の変更回数は、SQLite のトリガーで増やす**
+- **Q1 支出の変更回数は、SQLite のトリガーで増やす**
   - 理由：どの経路（Web UI・ショートカット API・将来の一括取り込み）から変更しても、増やし忘れが起きない。
   - 代償：Drizzle はトリガーを生成しないので、マイグレーションに SQL を手で書く。トリガーの動作は、`src/db/` 側のテストで確かめる。
 - **Q2 精算目安日は「給料日から N 日後」で決める**
@@ -431,13 +475,13 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
   - API は入力不備を返し、登録しない。初期設定の画面で既定カテゴリを必ず選ばせる。
   - 理由：勝手にカテゴリを決めて登録すると、明細出力で誤った分類のまま残るため。
 - **Q4 精算を取り消したら、振替のチェック状態は残さない**
-  - 理由：取り消し後に金額が変わりうるので、古いチェックが残ると「実行済み」と誤認するおそれがある。要件どおり、振替済みなら手動で調整する旨を確認表示する［要件 §5.3-6］。
+  - 理由：取り消し後に金額が変わりうるので、古いチェックが残ると「実行済み」と誤認するおそれがある。要件どおり、振替済みなら手動で調整する旨を確認表示する［要件 §5.3-5］。
 - **Q5 ショートカットの既定カテゴリに設定中のカテゴリは、アーカイブできない**
   - 先に既定カテゴリを変えるよう促す。
 
 ## 9. ドメイン層との対応（実装時の指針）
 
 - `src/db/` のリポジトリは、DB の行を Zod で検証したうえで、Branded Types を持つドメイン型へ変換して返す。追加返済の比率は `RatioBp` のような型にし、円の金額と混ざらないようにする［architecture §3.2］。
-- 計算結果（本書 §5.1 の結果列・§5.3 の振替）と、取り消しの可否判定は、`src/domain/` の純粋関数が作る。DB 層は計算をしない。
+- 計算結果（本書 §5.1 の結果列・§5.4 の振替）、サイクルの枠の額（本書 §4.2）と、取り消しの可否判定は、`src/domain/` の純粋関数が作る。DB 層は計算をしない。
 - 定期支出の発生パターンは、ドメイン層で判別共用体（`fixed`／`annual_reserve`／`variable`／`occasional`）として表し、下書き行の初期状態の生成と未確定チェックに使う。
-- `status`・`kind`・`rule_kind`・`cost_group`・`sweep_rule`・`payment_kind` などの列挙値は、`default` なしの `switch` で分岐し、Biome の `useExhaustiveSwitchCases` で網羅性を検査する［coding-guide §4.4］。
+- `status`・`kind`・`rule_kind`・`cost_group`・`sweep_rule`・`place` などの列挙値は、`default` なしの `switch` で分岐し、Biome の `useExhaustiveSwitchCases` で網羅性を検査する［coding-guide §4.4］。
