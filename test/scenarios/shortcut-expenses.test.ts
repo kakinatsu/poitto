@@ -101,6 +101,7 @@ describe("iPhone ショートカットの API（ローカル D1）", () => {
         categoryId: 2,
         paymentKind: "external",
         memo: "切符",
+        createdAt: "2026-12-10T15:05:00.000Z",
         source: "shortcut",
       },
       categoryName: "交通費",

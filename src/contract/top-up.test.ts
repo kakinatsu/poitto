@@ -47,7 +47,15 @@ describe("TopUpParams と応答", () => {
     expect(TopUpParams.safeParse({ id: "x" }).success).toBe(false);
   });
   it("一覧と 1 件の形", () => {
-    const topUp = { id: 1, occurredOn: "2026-12-06", amount: 10_000, memo: null };
+    const topUp = {
+      createdAt: "2026-12-06T21:00:00.000Z",
+      id: 3,
+      occurredOn: "2026-12-06",
+      amount: 10_000,
+      memo: null,
+    };
+    expect(DebitTopUp.safeParse({ ...topUp, createdAt: undefined }).success).toBe(false);
+    expect(DebitTopUp.safeParse({ ...topUp, createdAt: "2026-12-06" }).success).toBe(false);
     expect(DebitTopUp.parse(topUp)).toEqual(topUp);
     expect(ListTopUpsResponse.parse({ topUps: [topUp] })).toEqual({ topUps: [topUp] });
     expect(DebitTopUp.safeParse({ ...topUp, amount: 0 }).success).toBe(false);

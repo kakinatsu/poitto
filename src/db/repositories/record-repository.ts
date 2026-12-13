@@ -5,6 +5,7 @@ import {
   readBounded,
   readDate,
   readId,
+  readInstant,
   readOptionalText,
   readPositiveInputAmount,
   writeDate,
@@ -15,6 +16,7 @@ import { readExpense } from "./expense-repository";
 
 const readTopUp = (row: typeof debitTopUps.$inferSelect) => ({
   id: readId<"DebitTopUp">(row.id, "debit_top_ups.id"),
+  createdAt: readInstant(row.createdAt, "debit_top_ups.created_at"),
   cycleId: readId<"Cycle">(row.cycleId, "debit_top_ups.cycle_id"),
   occurredOn: readDate(row.occurredOn, "debit_top_ups.occurred_on"),
   memo: readOptionalText(row.memo, "debit_top_ups.memo"),

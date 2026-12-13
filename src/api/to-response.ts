@@ -66,6 +66,7 @@ export const categoryResponse = (c: Category): CategoryResponse => ({
 
 export const expenseResponse = (e: Expense): ExpenseResponse => ({
   id: e.id,
+  createdAt: instant(e.createdAt),
   occurredOn: date(e.occurredOn),
   amount: e.amount,
   categoryId: e.categoryId,

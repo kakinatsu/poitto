@@ -62,6 +62,7 @@ describe("ShortcutExpenseResponse", () => {
         categoryId: 2,
         paymentKind: "external",
         memo: null,
+        createdAt: "2026-12-10T09:00:00.000Z",
         source: "shortcut",
       },
       categoryName: "交通費",

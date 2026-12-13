@@ -8,6 +8,8 @@ import { CategorySettingsScreen } from "./category-settings-screen";
 import { CategorySetupScreen } from "./category-setup-screen";
 import { DashboardScreen } from "./dashboard-screen";
 import { GeneralSettingsScreen } from "./general-settings-screen";
+import { QuickRecordScreen } from "./quick-record-screen";
+import { RecordsScreen } from "./records-screen";
 import { RecurringCostsScreen } from "./recurring-costs-screen";
 import { SettingsHubScreen } from "./settings-hub-screen";
 import { SettlementWizardScreen } from "./settlement-wizard-screen";
@@ -31,20 +33,8 @@ const pathForTab = (tab: NavTab): string => {
   }
 };
 
-type PlaceholderRoute = "/records" | "/settlements";
-
-const placeholderMeta = (
-  route: PlaceholderRoute,
-): { readonly title: string; readonly tab: NavTab } => {
-  switch (route) {
-    case "/records":
-      return { title: "明細", tab: "records" };
-    case "/settlements":
-      return { title: "精算", tab: "settlements" };
-  }
-};
-
 export const RootScreen = ({ path, onNavigate }: Props) => {
+  const [quick, setQuick] = useState(false);
   const app = useAppState();
   const { state } = app;
   const [pendingPathAfterSetup, setPendingPathAfterSetup] = useState<string | null>(null);
@@ -138,32 +128,55 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
         );
       }
 
-      if (path === "/records" || path === "/settlements") {
-        const meta = placeholderMeta(path);
+      if (path === "/records")
+        return (
+          <RecordsScreen
+            dashboard={state.dashboard}
+            onNavigate={onNavigate}
+            onTab={(tab) => onNavigate(pathForTab(tab))}
+            refreshApp={app.refresh}
+          />
+        );
+      const quickSheet = (
+        <QuickRecordScreen
+          open={quick}
+          onClose={() => setQuick(false)}
+          categories={state.categories}
+          dashboard={state.dashboard}
+          onRecorded={app.refresh}
+          onNavigate={onNavigate}
+        />
+      );
+      if (path === "/settlements") {
         return (
           <AppShell
-            title={meta.title}
-            activeTab={meta.tab}
+            title="精算"
+            activeTab="settlements"
             settlementNotice={settlementNotice}
             onNavigate={(tab) => onNavigate(pathForTab(tab))}
-            onQuickRecord={() => onNavigate("/")}
+            onQuickRecord={() => setQuick(true)}
           >
             <EmptyState
               title="この画面は準備中です"
               description="この機能は今後の段階で追加します。支出の記録と残額の確認はホームから行えます。"
               action={{ label: "ホームへ戻る", onClick: () => onNavigate("/") }}
             />
+            {quickSheet}
           </AppShell>
         );
       }
 
       if (path === "/settings") {
         return (
-          <SettingsHubScreen
-            settlementNotice={settlementNotice}
-            onNavigate={(to) => onNavigate(to)}
-            onNotSetUp={handleNotSetUp}
-          />
+          <>
+            <SettingsHubScreen
+              onQuickRecord={() => setQuick(true)}
+              settlementNotice={settlementNotice}
+              onNavigate={(to) => onNavigate(to)}
+              onNotSetUp={handleNotSetUp}
+            />
+            {quickSheet}
+          </>
         );
       }
 

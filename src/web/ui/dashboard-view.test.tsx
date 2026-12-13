@@ -13,8 +13,6 @@ const baseProps = {
   external: { label: "Suica", total: 3000 },
   categoryLimits: [{ id: 1, name: "食費", limit: 30_000, remaining: 18_000, over: false }],
   dailyCap: { amount: 1500, todayRemaining: 800, weekRemaining: 5000 },
-  recorded: null,
-  onDismissRecorded: vi.fn(),
   onNavigateTab: vi.fn(),
   onOpenQuickRecord: vi.fn(),
   onOpenSettlement: vi.fn(),
@@ -81,22 +79,8 @@ describe("DashboardView（ui-design §6.2 ホーム 3 層）", () => {
     expect(screen.getByRole("progressbar").getAttribute("value")).toBe("100");
   });
 
-  it("1 日上限と個別枠が両方空なら第 2 層を省略し、記録完了トーストを表示する", () => {
-    const onDismiss = vi.fn();
-    render(
-      <DashboardView
-        {...baseProps}
-        dailyCap={null}
-        categoryLimits={[]}
-        recorded={{ amount: 1200, categoryName: "食費" }}
-        onDismissRecorded={onDismiss}
-      />,
-    );
-
+  it("1 日上限と個別枠が両方空なら第 2 層を省略する", () => {
+    render(<DashboardView {...baseProps} dailyCap={null} categoryLimits={[]} />);
     expect(screen.queryByText("今日の残り")).toBeNull();
-    expect(screen.getByRole("status").textContent).toContain("1,200円（食費）を記録しました");
-
-    fireEvent.click(screen.getByRole("button", { name: "閉じる" }));
-    expect(onDismiss).toHaveBeenCalledOnce();
   });
 });

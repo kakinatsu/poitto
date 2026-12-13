@@ -2,7 +2,7 @@
 import type { ReactNode } from "react";
 import { formatShortDate } from "../format/date";
 import { formatYen } from "../format/yen";
-import { Badge, Banner, ProgressBar, Toast } from "./feedback";
+import { Badge, Banner, ProgressBar } from "./feedback";
 import { Card } from "./parts";
 import { AppShell, type NavTab } from "./shell";
 
@@ -18,11 +18,6 @@ export type CategoryLimitView = {
   readonly over: boolean;
 };
 
-export type RecordedNotice = {
-  readonly amount: number;
-  readonly categoryName: string;
-};
-
 type Props = {
   readonly cycleStartedOn: string;
   readonly settlementTargetDate: string;
@@ -36,8 +31,6 @@ type Props = {
     readonly todayRemaining: number;
     readonly weekRemaining: number;
   } | null;
-  readonly recorded: RecordedNotice | null;
-  readonly onDismissRecorded: () => void;
   readonly onNavigateTab: (tab: NavTab) => void;
   readonly onOpenQuickRecord: () => void;
   readonly onOpenSettlement: () => void;
@@ -214,15 +207,6 @@ export const DashboardView = (props: Props) => {
           </div>
         </Card>
       </AppShell>
-
-      <Toast
-        message={
-          props.recorded === null
-            ? null
-            : `${formatYen(props.recorded.amount)}（${props.recorded.categoryName}）を記録しました`
-        }
-        onDismiss={props.onDismissRecorded}
-      />
 
       {props.quickRecordSheet}
     </>

@@ -7,6 +7,7 @@ import {
   readBounded,
   readDate,
   readId,
+  readInstant,
   readOptionalText,
   readPositiveInputAmount,
   readText,
@@ -19,6 +20,7 @@ type ExpenseRow = typeof expenses.$inferSelect;
 
 export const readExpense = (row: ExpenseRow): Expense => ({
   id: readId<"Expense">(row.id, "expenses.id"),
+  createdAt: readInstant(row.createdAt, "expenses.created_at"),
   cycleId: readId<"Cycle">(row.cycleId, "expenses.cycle_id"),
   occurredOn: readDate(row.occurredOn, "expenses.occurred_on"),
   amount: readPositiveInputAmount(row.amount, "expenses.amount"),

@@ -1,13 +1,10 @@
-// クイック記録シートの中身（要件 §5.2、ui-design §6.3）：支出の記録（途中補充は #57 で接続）
-import { useState } from "react";
+// クイック記録シートの中身（要件 §5.2、ui-design §6.3）：支出の記録
 import { formatShortDate } from "../format/date";
 import type { PaymentKindOption } from "./category-setup-view";
 import { AccordionSection, ChipGroup, SegmentedToggle } from "./controls";
 import { Banner, EmptyState } from "./feedback";
 import { DateField, YenField } from "./fields";
 import { Button, TextField } from "./parts";
-
-type RecordMode = "expense" | "top_up";
 
 type Props = {
   readonly amountText: string;
@@ -34,8 +31,6 @@ type Props = {
 };
 
 export const ExpenseFormView = (props: Props) => {
-  const [mode, setMode] = useState<RecordMode>("expense");
-
   const paymentText = props.paymentKind === "debit" ? "デビット" : props.externalLabel;
   const dateText = props.occurredOn === props.today ? "今日" : formatShortDate(props.occurredOn);
   const trimmedMemo = props.memo.trim();
@@ -45,24 +40,7 @@ export const ExpenseFormView = (props: Props) => {
 
   return (
     <div className="flex flex-col gap-4">
-      <SegmentedToggle
-        label="記録の種類"
-        options={[
-          { value: "expense", label: "支出" },
-          { value: "top_up", label: "途中補充" },
-        ]}
-        value={mode}
-        disabled={props.submitting}
-        onChange={setMode}
-      />
-
-      {mode === "top_up" ? (
-        <EmptyState
-          title="途中補充の記録は準備中です"
-          description="メイン口座 → デビット口座への途中補充の記録は今後の段階で追加します。支出の記録は「支出」タブから行えます。"
-          action={{ label: "支出に戻る", onClick: () => setMode("expense") }}
-        />
-      ) : props.categories.length === 0 ? (
+      {props.categories.length === 0 ? (
         <EmptyState
           title="カテゴリが未登録です"
           description="支出を記録するには、先にカテゴリ（食費・日用品などの分類）を登録してください。"
