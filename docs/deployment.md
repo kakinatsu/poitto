@@ -6,12 +6,13 @@
 改訂：2026-12-09（PR #47 のショートカット連携に合わせて、Access 例外・SHORTCUT_TOKEN・iPhone ショートカットの設定と動作確認手順を追加）
 改訂：2026-12-11（検査の中身に画面のビルドを追加（§1））
 改訂：2026-12-11（精算リマインダーの Cron と VAPID 鍵の登録手順を追加（§1・手順 7・§6））
+改訂：2026-12-13（本番 D1 を空にして初回導入からやり直す手順を追加（§4.5・§6））
 
 本書は、main ブランチへのマージで Cloudflare Workers と D1 に自動デプロイするしくみについて、次の 3 点を定める。
 
 - 自動で行われること（`.github/workflows/deploy.yml`）
 - 最初に一度だけ手で行う準備
-- 失敗したときの戻し方
+- 失敗したときの戻し方と、本番のデータを空にしてやり直す方法
 
 技術構成と機密情報の扱いの正本は [アーキテクチャ・開発ガイドライン](architecture.md) であり、ここでは転記せず節番号で参照する。
 
@@ -300,6 +301,86 @@ npx wrangler d1 time-travel restore poitto --timestamp=<Summary に出ている�
 - 戻せるのは、Workers Free プランで 7 日前まで、Workers Paid プランで 30 日前までである。
 - 実行時に表示される「元のブックマーク」を指定すれば、この restore 自体を取り消せる。
 
+### 4.5 データを空にして初回導入からやり直す
+
+本番の D1 に入っているデータをすべて消し、初回セットアップの画面から使い直す手順である。試しに入れたデータを捨てるときや、過去の履歴が要らなくなったときに使う。何度でも繰り返せる。
+
+D1 のデータベース自体は作り直さない。アプリの表と、適用済みマイグレーションの記録（`d1_migrations`）を消し、マイグレーションを最初から当て直す。データベースが同じなので、`D1_DATABASE_ID` などの Secrets を登録し直す必要はない。
+
+#### 消えるものと残るもの
+
+| 消えるもの | 残るもの |
+| :--- | :--- |
+| 初回セットアップで入れた設定、カテゴリ、定期支出 | Worker の Secrets（`ACCESS_TEAM_DOMAIN`・`ACCESS_AUD`・`SHORTCUT_TOKEN`・VAPID の鍵） |
+| サイクル、支出、途中補充、精算とその振替 | GitHub の Environment Secrets と、リポジトリ変数 `DEPLOY_ENABLED` |
+| 通知の購読と、振り返り通知の配信記録 | カスタムドメイン、Cloudflare Access の設定、Cron |
+
+消したあとは、次の 3 つに気をつける。
+
+- **通知**：サーバー側の購読の記録が消える。端末が購読したままでも、サーバーは送り先を知らないので通知は届かない。通知を使うなら、端末で購読し直す。
+- **iPhone ショートカット**：カテゴリと既定カテゴリの設定が消える。初回セットアップを済ませるまで、ショートカットからは登録できない。その後も、ショートカットが名前で指定するカテゴリは、同じ名前で作り直すまで使えない。カテゴリを省略するショートカットは、既定カテゴリを設定し直してから使う。
+- **二重送信を防ぐ ID**：`clientRequestId` の記録も消える。消す前に送ったことのある ID で送ると、新しい支出として登録される。
+
+#### 作業中に起きること
+
+手順 3 で表を消してから手順 5 のデプロイが終わるまで、アプリの API は表が無いためにエラーを返す。この間は、画面やショートカットを使わない。デプロイは検査から始まるので、終わるまで数十分かかることがある。
+
+毎日 09:00 JST の Cron（本書 §1）がこの間に動くと、実行が失敗として Cloudflare のログに残る。データへの害はないが、避けたいなら、この時刻をまたがないように作業する。
+
+#### 手順
+
+SQL は、Cloudflare ダッシュボードの「Storage & Databases → D1」でデータベース `poitto` を選び、「Console」タブに貼り付けて「Execute」で実行する。
+
+1. **今の時刻を控える。** やり直しを取り消すときに使う（本節の最後）。時刻は UTC で、`2026-01-01T00:00:00Z` の形で控える。
+2. **表の一覧を確かめる。** 次の SQL を実行する。
+
+   ```sql
+   SELECT name FROM sqlite_master
+   WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_cf_%'
+   ORDER BY name;
+   ```
+
+   結果が次の 12 個と一致することを確かめる。`_cf_` で始まる表は D1 が内部で使うもので、消せないので除いている。
+
+   `categories`、`cycles`、`d1_migrations`、`debit_top_ups`、`expenses`、`push_subscriptions`、`recurring_costs`、`reflection_deliveries`、`settings`、`settlement_cost_lines`、`settlement_transfers`、`settlements`
+
+   この 12 個にない表が出たら、ここで止める。手順 3 の SQL が今のマイグレーションに追いついていないので、先に本節を直す。
+3. **表を消す。** 次の SQL を、まとめて貼り付けて実行する。
+
+   ```sql
+   DROP TABLE IF EXISTS reflection_deliveries;
+   DROP TABLE IF EXISTS settlement_transfers;
+   DROP TABLE IF EXISTS settlement_cost_lines;
+   DROP TABLE IF EXISTS settlements;
+   DROP TABLE IF EXISTS expenses;
+   DROP TABLE IF EXISTS debit_top_ups;
+   DROP TABLE IF EXISTS settings;
+   DROP TABLE IF EXISTS push_subscriptions;
+   DROP TABLE IF EXISTS recurring_costs;
+   DROP TABLE IF EXISTS cycles;
+   DROP TABLE IF EXISTS categories;
+   DROP TABLE IF EXISTS d1_migrations;
+   ```
+
+   途中で失敗したら、同じ SQL をもう一度実行してよい。`IF EXISTS` を付けているので、消し終えた表は飛ばされる。
+4. **消えたことを確かめる。** 手順 2 の SQL をもう一度実行し、結果が 0 行であることを確かめる。
+5. **マイグレーションを当て直してデプロイする。** GitHub の「Actions → Deploy → Run workflow」で、ブランチに `main` を選んで実行する。`d1_migrations` が空なので、`migrations/` のファイルが `0000` から順にすべて適用される。
+6. **初回セットアップから使い始める。** デプロイが成功したら、アプリを開く。初回セットアップの画面が出れば完了である。ショートカットや通知を使うなら、上の「消えるものと残るもの」に沿って設定し直す。
+
+手元の端末から Wrangler CLI で行う場合（代替）は、ローカル開発用の `wrangler.toml` を用意したうえで、手順 3 の SQL をファイルに保存して `npx wrangler d1 execute poitto --remote --file=<ファイル>` を実行し、手順 5 の代わりに `npx wrangler d1 migrations apply poitto --remote` を実行する。この場合、Worker の再デプロイは要らない。
+
+#### SQL の順番の理由
+
+手順 3 は、外部キーで他の表を参照している表から先に消す。D1 は外部キーを常に検査し、利用者のクエリからは検査を止められない（[Cloudflare D1 Foreign keys](https://developers.cloudflare.com/d1/sql-api/foreign-keys/)）。参照されている表を先に消そうとすると、`FOREIGN KEY constraint failed` で止まる。
+
+トリガーとインデックスは、それが属する表と一緒に消える。また `DROP TABLE` は、中の行を消すときにトリガーを動かさない（[SQLite: DROP TABLE](https://www.sqlite.org/lang_droptable.html)）。そのため、閉じたサイクルの支出の削除を拒むトリガー（[DBスキーマ](schema.md) §4.5）には止められない。
+
+マイグレーションで表を追加・削除したときは、手順 2 の一覧と手順 3 の SQL も合わせて直す。追加した表を参照する表があれば、参照する側を先に消す順番にする。
+
+#### やり直しを取り消す
+
+消したデータは、§4.4 の Time Travel で戻せる。`--timestamp` には、手順 1 で控えた時刻を渡す。戻せる期間は §4.4 のとおりで、それを過ぎると取り消せない。
+
 ## 5. 公開リポジトリでの注意
 
 - 公開リポジトリの Actions のログは、誰でも読める。ログに値を出す `echo` やデバッグ出力を、ワークフローに足さない。
@@ -322,6 +403,7 @@ npx wrangler d1 time-travel restore poitto --timestamp=<Summary に出ている�
 | `wrangler deploy` のログに出る情報 | 確認済み（2026-12-08）：`workers_dev = false`・`preview_urls = false`・`routes` なしの構成では、初回・再デプロイとも `No targets deployed for poitto` が出力され、カスタムドメイン名・`workers.dev`・Worker Secrets の名前と値は公開 Actions ログに出なかった。`D1_DATABASE_ID`・`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID` も `***` で伏せ字になることを確かめた | ― |
 | 精算リマインダーの本番配信 | 未確認：VAPID 鍵の本番登録、デプロイ用 API トークンで Cron Triggers を登録できること、Cron が 09:00 JST に動くこと、iPhone のホーム画面に追加した PWA で通知を受け取れることは、本番で確かめていない | 通知を有効にするとき |
 | iPhone ショートカットの本番接続・Access バイパス | 未確認（PR #47 で実装済み）：`SHORTCUT_TOKEN` の本番登録、`/api/shortcut/expenses` のみの Access バイパス設定、他 API が引き続き Access で保護されること、および iPhone 実機からの登録・同一 ID 再送の確認は本番で未実施 | PR #47・#48 マージ後の本番設定時 |
+| データを空にしてやり直す手順（本書 §4.5） | 未確認：SQL の順番は、ローカルの SQLite 3.53 で外部キーの検査を有効にし、閉じたサイクルを含むダミーデータに対して手順 2〜5 を流して確かめた。本番の D1 では、まだ実行していない | 初めて本番で実行するとき |
 
 ## 7. 提案：PR ごとのプレビュー（未採用）
 
