@@ -1,13 +1,11 @@
 // 失敗を、利用者に見せる文と UI 表示パターン（ui-design §5.2）へ対応づける
 import type { ApiError, CompletionError, TotalLimitScope } from "../../contract/error";
 import { formatDate } from "../format/date";
-import { formatYen } from "../format/yen";
 import type { CallResult } from "./call";
 
 const TOTAL_LIMIT_TEXT = {
   cycle_expenses: "今のサイクルの支出の合計が上限（1兆円）を超えます。金額を確かめてください。",
   week_expenses: "今週の支出の合計が上限（1兆円）を超えます。金額を確かめてください。",
-  cycle_top_ups: "今のサイクルの途中補充の合計が上限（1兆円）を超えます。金額を確かめてください。",
   master: "定期支出の合計が上限（1兆円）を超えます。金額を確かめてください。",
   step2: "精算の定期支出の合計が上限（1兆円）を超えます。金額を確かめてください。",
 } as const satisfies Record<TotalLimitScope, string>;
@@ -18,7 +16,7 @@ const UNREACHABLE_MESSAGE =
 /** 精算を確定できない理由の 1 項目（ui-design §5.2 パターン 3） */
 export type BlockingErrorItem = {
   readonly message: string;
-  readonly targetStep: 1 | 2 | 3 | 4 | null;
+  readonly targetStep: 1 | 2 | 3 | null;
 };
 
 /** 低い変動費の確認が要る項目（contract/error.ts の LowVariableWarning に対応） */
@@ -33,6 +31,7 @@ export type LowVariableItem = {
 export type SettlementAcknowledged = {
   readonly lowVariable: boolean;
   readonly samePayPeriod: boolean;
+  readonly unrecorded: boolean;
 };
 
 /** エラー表示・状態遷移の 5 パターン＋回復（ui-design §5.2） */
@@ -48,6 +47,7 @@ export type UiErrorAction =
       readonly pattern: "confirm";
       readonly lowVariableWarnings: readonly LowVariableItem[];
       readonly samePayPeriod: boolean;
+      readonly unrecordedAmount: number | null;
     }
   | { readonly pattern: "transition"; readonly to: "/setup" | "/" }
   | { readonly pattern: "unavailable"; readonly message: string };
@@ -63,20 +63,22 @@ const toBlockingItem = (error: CompletionError): BlockingErrorItem | null => {
         message: "定期支出・臨時固定費の合計が上限（1兆円）を超えています（Step 2）。",
         targetStep: 2,
       };
-    case "DebitBalanceMissing":
-      return { message: "デビット口座の精算時実残高が未入力です（Step 3）。", targetStep: 3 };
-    case "DebitBalanceStale":
+    case "VariableBudgetOutOfRange":
       return {
-        message:
-          "実残高の入力後にデビット支出または途中補充が変更されました。入れ直してください（Step 3）。",
+        message: "次のサイクルの変動費枠が上限（1兆円）を超えています。設定を見直してください。",
+        targetStep: null,
+      };
+    case "BalancesMissing":
+      return { message: "残高とカードの未払いが未入力です（Step 3）。", targetStep: 3 };
+    case "BalancesStale":
+      return {
+        message: "残高の入力後に支出が変更されました。入れ直してください（Step 3）。",
         targetStep: 3,
       };
-    case "ExternalMissing":
-      return { message: "外部払いの実績が未確定です（Step 4）。", targetStep: 4 };
-    case "ExternalTotalChanged":
+    case "BalancesCardsChanged":
       return {
-        message: `外部払いの日次入力合計が ${formatYen(error.latest)} に変わっています。Step 4 で確定し直してください。`,
-        targetStep: 4,
+        message: "残高の入力後に使っているカードが変わりました。入れ直してください（Step 3）。",
+        targetStep: 3,
       };
     case "CycleMismatch":
       return {
@@ -85,6 +87,7 @@ const toBlockingItem = (error: CompletionError): BlockingErrorItem | null => {
       };
     case "LowVariableNotAcknowledged":
     case "SamePayPeriodNotAcknowledged":
+    case "UnrecordedNotAcknowledged":
       return null;
   }
 };
@@ -92,7 +95,7 @@ const toBlockingItem = (error: CompletionError): BlockingErrorItem | null => {
 /**
  * 精算の確定不可理由一覧（`SettlementNotReady.errors` および `preview.kind === "not_ready"`）を分類する。
  * 修正が必要な理由が 1 件でもあれば一括リスト（`blocking_list`）を優先し、
- * 確認が必要な理由（低い変動費・同一給料期間）だけが残った場合のみ確認ダイアログ（`confirm`）にする
+ * 確認が必要な理由（低い変動費・同一給料期間・記録漏れ）だけが残った場合のみ確認ダイアログ（`confirm`）にする
  */
 export const classifyCompletionErrors = (
   errors: readonly CompletionError[],
@@ -108,8 +111,10 @@ export const classifyCompletionErrors = (
     error.type === "LowVariableNotAcknowledged" ? error.warnings : [],
   );
   const samePayPeriod = errors.some((error) => error.type === "SamePayPeriodNotAcknowledged");
-  if (lowVariableWarnings.length > 0 || samePayPeriod) {
-    return { pattern: "confirm", lowVariableWarnings, samePayPeriod };
+  const unrecorded = errors.find((error) => error.type === "UnrecordedNotAcknowledged");
+  const unrecordedAmount = unrecorded ? unrecorded.unrecordedAmount : null;
+  if (lowVariableWarnings.length > 0 || samePayPeriod || unrecordedAmount !== null) {
+    return { pattern: "confirm", lowVariableWarnings, samePayPeriod, unrecordedAmount };
   }
   return {
     pattern: "unavailable",
@@ -120,10 +125,15 @@ export const classifyCompletionErrors = (
 /** すでに同意済みのフラグを保持したまま、新しい同意を加える（ui-design §5.2 パターン 4・§6.6） */
 export const mergeAcknowledged = (
   current: SettlementAcknowledged,
-  confirmed: { readonly lowVariable?: boolean; readonly samePayPeriod?: boolean },
+  confirmed: {
+    readonly lowVariable?: boolean;
+    readonly samePayPeriod?: boolean;
+    readonly unrecorded?: boolean;
+  },
 ): SettlementAcknowledged => ({
   lowVariable: current.lowVariable || confirmed.lowVariable === true,
   samePayPeriod: current.samePayPeriod || confirmed.samePayPeriod === true,
+  unrecorded: current.unrecorded || confirmed.unrecorded === true,
 });
 
 const classifyApiError = (error: ApiError): UiErrorAction => {
@@ -138,6 +148,11 @@ const classifyApiError = (error: ApiError): UiErrorAction => {
         pattern: "inline",
         message: `日付は ${formatDate(error.earliest)}〜${formatDate(error.latest)} の間で選んでください。`,
       };
+    case "NothingSpent":
+      return {
+        pattern: "inline",
+        message: "支出額とポイントの合計は 1 円以上にしてください。",
+      };
     case "AboveTotalLimit":
       return {
         pattern: "banner",
@@ -148,6 +163,12 @@ const classifyApiError = (error: ApiError): UiErrorAction => {
       return {
         pattern: "banner",
         message: `「${error.name}」は同じ名前のカテゴリがあります。別の名前にしてください。`,
+        reloadRecommended: false,
+      };
+    case "CardNameDuplicated":
+      return {
+        pattern: "banner",
+        message: `「${error.name}」は同じ名前のカードがあります。別の名前にしてください。`,
         reloadRecommended: false,
       };
     case "ShortcutDefaultCategoryArchived":
@@ -162,6 +183,12 @@ const classifyApiError = (error: ApiError): UiErrorAction => {
         pattern: "banner",
         message: "ショートカットの既定カテゴリが設定されていません。設定画面で指定してください。",
         reloadRecommended: false,
+      };
+    case "BudgetBoxesChanged":
+      return {
+        pattern: "banner",
+        message: "予算の枠が古くなっています。ページを再読み込みしてください。",
+        reloadRecommended: true,
       };
     case "CategoryArchived":
     case "ActiveCategoryMissing":
@@ -178,17 +205,24 @@ const classifyApiError = (error: ApiError): UiErrorAction => {
         message: "定期支出の一覧が古くなっています。ページを再読み込みしてください。",
         reloadRecommended: true,
       };
+    case "ActiveCardMissing":
+    case "CardsChanged":
+      return {
+        pattern: "banner",
+        message: "カードの一覧が古くなっています。ページを再読み込みしてください。",
+        reloadRecommended: true,
+      };
+    case "CardSetChanged":
+      return {
+        pattern: "banner",
+        message: "使っているカードの組が変わっています。ページを再読み込みして入れ直してください。",
+        reloadRecommended: true,
+      };
     case "NotFound":
       return {
         pattern: "banner",
         message: "対象が見つかりません。ページを再読み込みしてください。",
         reloadRecommended: true,
-      };
-    case "ExternalTotalChanged":
-      return {
-        pattern: "banner",
-        message: `外部払いの日次入力合計が ${formatYen(error.latest)} に変わっています。内容を確認して確定し直してください。`,
-        reloadRecommended: false,
       };
     case "NotLatest":
       return {
@@ -200,7 +234,7 @@ const classifyApiError = (error: ApiError): UiErrorAction => {
       return {
         pattern: "banner",
         message:
-          "次のサイクルにすでに支出または途中補充があるため取り消せません。今月の臨時収入・臨時固定費で調整してください。",
+          "次のサイクルにすでに支出があるため取り消せません。今月の臨時収入・臨時固定費で調整してください。",
         reloadRecommended: false,
       };
     case "CompleteConflict":

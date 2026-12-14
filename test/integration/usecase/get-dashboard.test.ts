@@ -7,6 +7,7 @@ import { describe, expect, it } from "vitest";
 import { DayOfMonth } from "../../../src/domain/calendar/payday";
 import { PlainDate } from "../../../src/domain/calendar/plain-date";
 import type { CategoryInput } from "../../../src/domain/category/category";
+import { spentAmount } from "../../../src/domain/expense/spent-amount";
 import { Id } from "../../../src/domain/ids";
 import { Yen } from "../../../src/domain/money/yen";
 import { NonEmptyText } from "../../../src/domain/non-empty-text";
@@ -20,36 +21,37 @@ useFreshDatabase();
 
 const date = (y: number, m: number, d: number) => PlainDate.of(y, m, d).unwrap();
 const yen = (n: number) => Yen.input.positive(n).unwrap();
+const nonNeg = (n: number) => Yen.input.nonNegative(n).unwrap();
 
-const category = (
-  name: string,
-  kind: "debit" | "external",
-  limit: number | null,
-  dailyCap: boolean,
-  archived = false,
-): CategoryInput => ({
+const category = (name: string, boxId: number, archived = false): CategoryInput => ({
   id: null,
   name: NonEmptyText.of(name).unwrap(),
-  defaultPaymentKind: kind,
-  cycleLimit: limit === null ? null : Yen.input.nonNegative(limit).unwrap(),
-  countsTowardDailyCap: dailyCap,
+  budgetBoxId: Id.of<"BudgetBox">(boxId).unwrap(),
   archived,
 });
 
-/** 要件 §5.9 の例：12/10 に始め、月枠 50,000・残高 20,000、給料日 25 日 */
+/** 12/10 に始め、昼ごはん 600円/日（12/10〜12/24 の平日 11 日 = 6,600円）、それ以外 20,000円、給料日 25 日 */
 const setUpDeps = async () => {
   const deps = buildDeps(jst("2026-12-10T08:00"));
   await setUp(deps, {
     payday: DayOfMonth.of(25).unwrap(),
-    defaultSalary: Yen.input.nonNegative(250_000).unwrap(),
-    variableBudget: Yen.input.nonNegative(50_000).unwrap(),
-    debitOpeningBalance: Yen.input.nonNegative(20_000).unwrap(),
+    defaultSalary: nonNeg(250_000),
+    lunchDailyAmount: nonNeg(600),
+    otherCycleAmount: nonNeg(30_000),
+    firstCycleOtherAmount: nonNeg(20_000),
+    balances: {
+      main: nonNeg(100_000),
+      debit: nonNeg(20_000),
+      suica: Yen.zero,
+      paypay: Yen.zero,
+      cash: Yen.zero,
+      cards: [],
+    },
   });
   await updateCategories(deps, [
-    category("食費", "debit", null, true),
-    category("昼ごはん", "debit", 10_000, false),
-    category("交通", "external", 3_000, false),
-    category("旧", "debit", 5_000, false, true),
+    category("昼ごはん", 1),
+    category("食費", 2),
+    category("旧", 2, true),
   ]);
   return deps;
 };
@@ -59,81 +61,81 @@ const record = (
   categoryId: number,
   amount: number,
   occurredOn: PlainDate | null = null,
+  pointsUsed = 0,
 ) =>
   recordExpense(deps, {
-    amount: yen(amount),
+    spent: spentAmount(nonNeg(amount), nonNeg(pointsUsed)).unwrap(),
     categoryId: Id.of<"Category">(categoryId).unwrap(),
-    paymentKind: null,
     occurredOn,
     memo: null,
     source: "web",
   });
 
-describe("getDashboard（要件 §5.1）", () => {
-  it("セットアップ直後：実質あと使える額は今の残高（要件 §5.9 の例の 20,000）", async () => {
+describe("getDashboard（要件 §5.1・§6）", () => {
+  it("セットアップ直後：平日型・期間型の各枠と精算目安日を返す", async () => {
     const deps = await setUpDeps();
     const r = (await getDashboard(deps)).unwrap();
     expect(r.today).toBe(date(2026, 12, 10));
     expect(r.cycleStartedOn).toBe(date(2026, 12, 10));
-    // 12/10 より後の最初の給料日 12/25 ＋ 3 日
     expect(r.settlementTargetDate).toBe(date(2026, 12, 28));
-    expect(r.externalPaymentLabel).toBe("Suica");
-    expect(r.dailyCapAmount).toBeNull();
-    // 個別枠は、使っているカテゴリで枠のあるものだけ
-    expect(r.categoryLimits).toEqual([
-      { id: 2, cycleLimit: 10_000 },
-      { id: 3, cycleLimit: 3_000 },
-    ]);
+    expect(r.budgetBoxes.map((b) => b.name)).toEqual(["昼ごはん", "それ以外"]);
     expect(r.view).toEqual({
-      spendableRemaining: 20_000,
-      debitTheoreticalBalance: 20_000,
-      externalTotal: 0,
-      categoryRemaining: [
-        { categoryId: 2, remaining: 10_000, over: false },
-        { categoryId: 3, remaining: 3_000, over: false },
+      boxes: [
+        {
+          kind: "weekday",
+          budgetBoxId: 1,
+          dailyAmount: 600,
+          cycleAmount: 7_200,
+          today: { kind: "weekday", remaining: 600 },
+          cycleRemaining: 7_200,
+        },
+        {
+          kind: "period",
+          budgetBoxId: 2,
+          cycleAmount: 20_000,
+          weekAllowance: 4_444,
+          weekRemaining: 4_444,
+          cycleRemaining: 20_000,
+        },
       ],
-      dailyCap: null,
-      pace: { kind: "on_track", daysLeft: 18, perDay: 1_111 },
+      settlementDue: false,
     });
   });
 
-  it("支出を 1 件記録すると、実質あと使える額が減る（段階 3 の縦串の目安）", async () => {
+  it("支出を 1 件記録すると（ポイント払いを除いて）対象枠の残りが減り、土日は平日枠が not_weekday になる", async () => {
     const deps = await setUpDeps();
-    await record(deps, 1, 1_200);
+    await record(deps, 1, 400, null, 200); // 昼ごはん：現金400＋ポイント200 → 減るのは400円
+    await record(deps, 2, 1_200); // それ以外：1,200円
+    deps.clock.set(jst("2026-12-12T12:00")); // 土曜日
     const r = (await getDashboard(deps)).unwrap();
-    expect(r.view.spendableRemaining).toBe(18_800);
-    expect(r.view.debitTheoreticalBalance).toBe(18_800);
+    expect(r.view.boxes[0]).toEqual({
+      kind: "weekday",
+      budgetBoxId: 1,
+      dailyAmount: 600,
+      cycleAmount: 7_200,
+      today: { kind: "not_weekday" },
+      cycleRemaining: 6_800,
+    });
+    expect(r.view.boxes[1]).toEqual({
+      kind: "period",
+      budgetBoxId: 2,
+      cycleAmount: 20_000,
+      weekAllowance: 4_444,
+      weekRemaining: 3_244,
+      cycleRemaining: 18_800,
+    });
+    expect(yen(1).valueOf()).toBe(1);
   });
 
-  it("支払方法・カテゴリ・途中補充ごとに集計し、外部払いは理論残高から引かない", async () => {
+  it("週をまたぐと前週の残りや使いすぎを繰り越さず今週の配分から数える", async () => {
     const deps = await setUpDeps();
-    deps.clock.set(jst("2026-12-15T12:00"));
-    await record(deps, 2, 11_000); // 昼ごはん（デビット）。枠 10,000 を超える
-    await record(deps, 3, 2_500); // 交通（外部払い）
-    await env.DB.prepare(
-      "INSERT INTO debit_top_ups (cycle_id, occurred_on, amount, created_at, updated_at) VALUES (1, '2026-12-12', 10000, 'x', 'x')",
-    ).run();
-    const r = (await getDashboard(deps)).unwrap();
-    expect(r.view.debitTheoreticalBalance).toBe(20_000 + 10_000 - 11_000);
-    expect(r.view.externalTotal).toBe(2_500);
-    expect(r.view.spendableRemaining).toBe(20_000 - 11_000 - 2_500);
-    expect(r.view.categoryRemaining).toEqual([
-      { categoryId: 2, remaining: -1_000, over: true },
-      { categoryId: 3, remaining: 500, over: false },
-    ]);
-  });
-
-  it("1日キャップは、対象カテゴリの今日と今週（月〜日）の支出を、発生日で数える", async () => {
-    const deps = await setUpDeps();
-    await env.DB.prepare("UPDATE settings SET daily_cap_amount = 1000").run();
     deps.clock.set(jst("2026-12-16T20:00")); // 水曜日。今週は 12/14〜12/20
-    await record(deps, 1, 300, date(2026, 12, 13)); // 先週（日曜日）
-    await record(deps, 1, 400, date(2026, 12, 14)); // 今週の月曜日
-    await record(deps, 1, 500); // 今日
-    await record(deps, 2, 900); // 対象外のカテゴリ
+    await record(deps, 2, 10_000, date(2026, 12, 13)); // 前週
+    await record(deps, 2, 500, date(2026, 12, 14)); // 今週月曜
     const r = (await getDashboard(deps)).unwrap();
-    expect(r.dailyCapAmount).toBe(1_000);
-    expect(r.view.dailyCap).toEqual({ todayRemaining: 500, weekRemaining: 7_000 - 400 - 500 });
+    expect(r.view.boxes[1]).toMatchObject({
+      cycleRemaining: 9_500,
+    });
   });
 
   it("セットアップ前は NotSetUp", async () => {

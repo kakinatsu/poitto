@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { asc, eq } from "drizzle-orm";
 import { Month } from "../../domain/calendar/month";
+import { DayOfMonth } from "../../domain/calendar/payday";
 import type {
   RecurringCostDetails,
   RecurringCostEntry,
@@ -22,7 +23,11 @@ import { recurringCosts, settings } from "../schema";
 type Row = typeof recurringCosts.$inferSelect;
 
 const readDetails = (row: Row): RecurringCostDetails => {
-  const common = { name: readText(row.name, "recurring_costs.name"), costGroup: row.costGroup };
+  const common = {
+    name: readText(row.name, "recurring_costs.name"),
+    costGroup: row.costGroup,
+    chargeDay: valid(DayOfMonth.of(row.chargeDay), "recurring_costs.charge_day"),
+  };
   switch (row.kind) {
     case "fixed":
       return {
@@ -76,6 +81,7 @@ const columns = ({ details, archivedAt, sortOrder }: RecurringCostWrite) => ({
   kind: details.kind,
   amount: amountOf(details),
   renewalMonth: details.kind === "annual_reserve" ? details.renewalMonth : null,
+  chargeDay: details.chargeDay,
   sortOrder,
   archivedAt: archivedAt === null ? null : writeInstant(archivedAt),
 });

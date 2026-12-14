@@ -14,21 +14,30 @@ useFreshDatabase();
 
 const date = (y: number, m: number, d: number) => PlainDate.of(y, m, d).unwrap();
 
-/** セットアップして、1日キャップの対象のカテゴリを 1 つ作り、発生日を直接指定した支出を入れる */
+/** セットアップして、カテゴリを 1 つ作り、発生日を直接指定した支出を入れる */
 const prepare = async (expenses: readonly (readonly [string, number])[]) => {
   const deps = buildDeps(jst("2026-12-10T09:00"));
   await setUp(deps, {
     payday: DayOfMonth.of(25).unwrap(),
     defaultSalary: Yen.input.nonNegative(250_000).unwrap(),
-    variableBudget: Yen.input.nonNegative(50_000).unwrap(),
-    debitOpeningBalance: null,
+    lunchDailyAmount: Yen.zero,
+    otherCycleAmount: Yen.input.nonNegative(50_000).unwrap(),
+    firstCycleOtherAmount: Yen.input.nonNegative(50_000).unwrap(),
+    balances: {
+      main: Yen.zero,
+      debit: Yen.zero,
+      suica: Yen.zero,
+      paypay: Yen.zero,
+      cash: Yen.zero,
+      cards: [],
+    },
   });
   await env.DB.prepare(
-    "INSERT INTO categories (id, name, default_payment_kind, counts_toward_daily_cap, sort_order) VALUES (1, '食費', 'debit', 1, 0)",
+    "INSERT INTO categories (id, name, budget_box_id, sort_order) VALUES (1, '食費', 2, 0)",
   ).run();
   for (const [occurredOn, amount] of expenses) {
     await env.DB.prepare(
-      "INSERT INTO expenses (cycle_id, occurred_on, amount, category_id, payment_kind, source, created_at, updated_at) VALUES (1, ?, ?, 1, 'debit', 'web', 'x', 'x')",
+      "INSERT INTO expenses (cycle_id, occurred_on, amount, points_used, category_id, source, created_at, updated_at) VALUES (1, ?, ?, 0, 1, 'web', 'x', 'x')",
     )
       .bind(occurredOn, amount)
       .run();
@@ -45,13 +54,15 @@ describe("暦週の終わりの境界", () => {
     ]);
     const weekStart = date(9999, 12, 27);
     expect(await deps.expenses.weekTotal(weekStart)).toBe(300);
-    const totals = await deps.dashboard.loadTotals(
+    const usage = await deps.dashboard.loadUsage(
       Id.of<"Cycle">(1).unwrap(),
       date(9999, 12, 31),
       weekStart,
     );
-    expect(totals.dailyCapWeek).toBe(300);
-    expect(totals.dailyCapToday).toBe(200);
+    const boxUsage = usage.get(Id.of<"BudgetBox">(2).unwrap());
+    expect(boxUsage?.sinceWeekStartTotal).toBe(300);
+    expect(boxUsage?.todayTotal).toBe(200);
+    expect(boxUsage?.cycleTotal).toBe(301);
   });
 
   it("ふつうの週は、月曜から日曜までの 7 日を数える", async () => {

@@ -7,24 +7,29 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
+const box = {
+  kind: "period" as const,
+  budgetBoxId: 2,
+  name: "それ以外",
+  cycleAmount: 50_000,
+  weekAllowance: 12_000,
+  weekRemaining: 12_000,
+  cycleRemaining: 20_000,
+};
+
 const dashboard = {
+  cycleId: 1,
   today: "2026-12-10",
   cycleStartedOn: "2026-11-25",
   settlementTargetDate: "2026-12-25",
-  spendableRemaining: 20_000,
-  debitTheoreticalBalance: 20_000,
-  external: { label: "Suica", total: 0 },
-  categoryRemaining: [],
-  dailyCap: null,
-  pace: { kind: "on_track" as const, daysLeft: 15, perDay: 1333 },
+  boxes: [box],
+  settlementDue: false,
 };
 
 const food = {
   id: 1,
   name: "食費",
-  defaultPaymentKind: "debit" as const,
-  cycleLimit: null,
-  countsTowardDailyCap: true,
+  budgetBoxId: 2,
   archived: false,
 };
 
@@ -34,14 +39,17 @@ describe("DashboardScreen（ホームとクイック記録シートの接続）"
       Promise.resolve(
         Response.json(
           {
-            id: 1,
-            occurredOn: dashboard.today,
-            amount: 1200,
-            categoryId: 1,
-            paymentKind: "debit",
-            memo: null,
-            createdAt: "2026-12-10T09:00:00.000Z",
-            source: "web",
+            expense: {
+              id: 1,
+              occurredOn: dashboard.today,
+              amount: 1200,
+              pointsUsed: 0,
+              categoryId: 1,
+              memo: null,
+              createdAt: "2026-12-10T09:00:00.000Z",
+              source: "web",
+            },
+            box,
           },
           { status: 201 },
         ),
@@ -82,19 +90,22 @@ describe("DashboardScreen（ホームとクイック記録シートの接続）"
     expect(refresh).toHaveBeenCalledOnce();
   });
 
-  it("詳細を展開して支払方法・発生日・メモを変えて送信できる", async () => {
+  it("詳細を展開して発生日・メモを変えて送信できる", async () => {
     const fetchExpense = vi.fn<typeof fetch>(() =>
       Promise.resolve(
         Response.json(
           {
-            id: 2,
-            occurredOn: "2026-12-08",
-            amount: 850,
-            categoryId: 1,
-            paymentKind: "external",
-            memo: "電車代",
-            createdAt: "2026-12-10T09:00:00.000Z",
-            source: "web",
+            expense: {
+              id: 2,
+              occurredOn: "2026-12-08",
+              amount: 850,
+              pointsUsed: 0,
+              categoryId: 1,
+              memo: "電車代",
+              createdAt: "2026-12-10T09:00:00.000Z",
+              source: "web",
+            },
+            box,
           },
           { status: 201 },
         ),
@@ -115,8 +126,7 @@ describe("DashboardScreen（ホームとクイック記録シートの接続）"
     fireEvent.change(screen.getByRole("textbox", { name: "金額" }), {
       target: { value: "850" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /デビット ・ 今日 ・ メモなし/ }));
-    fireEvent.click(screen.getByRole("button", { name: "Suica" }));
+    fireEvent.click(screen.getByRole("button", { name: /今日 ・ メモなし/ }));
     fireEvent.change(screen.getByLabelText("発生日"), { target: { value: "2026-12-08" } });
     fireEvent.change(screen.getByRole("textbox", { name: "メモ（任意）" }), {
       target: { value: "電車代" },
@@ -128,7 +138,6 @@ describe("DashboardScreen（ホームとクイック記録シートの接続）"
       JSON.stringify({
         amount: 850,
         categoryId: 1,
-        paymentKind: "external",
         occurredOn: "2026-12-08",
         memo: "電車代",
       }),
@@ -139,7 +148,7 @@ describe("DashboardScreen（ホームとクイック記録シートの接続）"
     const onNavigate = vi.fn();
     render(
       <DashboardScreen
-        dashboard={{ ...dashboard, pace: { kind: "settlement_due", perDay: 1000 } }}
+        dashboard={{ ...dashboard, settlementDue: true }}
         categories={[]}
         onRecorded={async () => {}}
         onNavigate={onNavigate}

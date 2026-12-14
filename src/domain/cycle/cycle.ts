@@ -1,16 +1,19 @@
+import type { CycleBudgetBox } from "../budget/budget-box";
 import type { Instant } from "../calendar/instant";
 import type { CycleId } from "../ids";
-import type { BoundedYen } from "../money/yen";
+import type { SignedBoundedYen } from "../money/yen";
 
 /** 精算サイクル（domain-design §3.1、schema §4.1） */
 export type OpenCycle = {
   readonly status: "open";
   readonly id: CycleId;
   readonly startedAt: Instant;
-  readonly debitOpeningBalance: BoundedYen;
-  readonly variableBudget: BoundedYen;
-  /** デビット関連の変更回数（schema §4.4） */
-  readonly debitChangeCount: number;
+  /** 前回の正味残高（schema §4.1） */
+  readonly openingNetBalance: SignedBoundedYen;
+  /** このサイクルの予算の枠（schema §4.2） */
+  readonly boxes: readonly CycleBudgetBox[];
+  /** 支出の変更回数（schema §4.4） */
+  readonly expenseChangeCount: number;
 };
 
 export type ClosedCycle = Omit<OpenCycle, "status"> & {

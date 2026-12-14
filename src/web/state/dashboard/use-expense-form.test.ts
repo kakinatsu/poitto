@@ -11,18 +11,14 @@ afterEach(() => {
 const food: ActiveCategory = {
   id: 1,
   name: "食費",
-  defaultPaymentKind: "debit",
-  cycleLimit: null,
-  countsTowardDailyCap: true,
+  budgetBoxId: 2,
   archived: false,
 };
 
 const transit: ActiveCategory = {
   id: 2,
   name: "交通費",
-  defaultPaymentKind: "external",
-  cycleLimit: null,
-  countsTowardDailyCap: false,
+  budgetBoxId: 2,
   archived: false,
 };
 
@@ -30,24 +26,6 @@ const TODAY = "2026-12-10";
 const CYCLE_START = "2026-11-25";
 
 describe("useExpenseForm（state のテスト）", () => {
-  it("カテゴリを切り替えると手動変更した支払方法が切り替え先の既定値に戻る", () => {
-    const { result } = renderHook(() =>
-      useExpenseForm([food, transit], TODAY, CYCLE_START, async () => {}),
-    );
-
-    expect(result.current.paymentKind).toBe("debit");
-
-    act(() => result.current.selectCategory(2));
-    expect(result.current.paymentKind).toBe("external");
-
-    act(() => result.current.setPaymentKind("debit"));
-    expect(result.current.paymentKind).toBe("debit");
-
-    act(() => result.current.selectCategory(1));
-    act(() => result.current.selectCategory(2));
-    expect(result.current.paymentKind).toBe("external");
-  });
-
   it("不正な金額や範囲外の日付では API を呼ばず項目エラーを返す", async () => {
     const fetchMock = vi.fn<typeof fetch>();
     vi.stubGlobal("fetch", fetchMock);
@@ -114,14 +92,25 @@ describe("useExpenseForm（state のテスト）", () => {
       Promise.resolve(
         Response.json(
           {
-            id: 1,
-            occurredOn: "2026-12-09",
-            amount: 1200,
-            categoryId: 2,
-            paymentKind: "external",
-            memo: "昼食",
-            createdAt: "2026-12-10T09:00:00.000Z",
-            source: "web",
+            expense: {
+              id: 1,
+              occurredOn: "2026-12-09",
+              amount: 1200,
+              pointsUsed: 0,
+              categoryId: 2,
+              memo: "昼食",
+              createdAt: "2026-12-10T09:00:00.000Z",
+              source: "web",
+            },
+            box: {
+              kind: "period",
+              budgetBoxId: 2,
+              name: "それ以外",
+              cycleAmount: 50_000,
+              weekAllowance: 12_000,
+              weekRemaining: 10_800,
+              cycleRemaining: 48_800,
+            },
           },
           { status: 201 },
         ),
@@ -153,7 +142,6 @@ describe("useExpenseForm（state のテスト）", () => {
       JSON.stringify({
         amount: 1200,
         categoryId: 2,
-        paymentKind: "external",
         occurredOn: "2026-12-09",
         memo: "昼食",
       }),

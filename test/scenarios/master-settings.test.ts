@@ -1,4 +1,6 @@
 import { beforeAll, describe, expect, it } from "vitest";
+import { ListBudgetBoxesResponse } from "../../src/contract/budget-box";
+import { ListCardsResponse } from "../../src/contract/card";
 import { GetDashboardResponse } from "../../src/contract/dashboard";
 import { ErrorResponse } from "../../src/contract/error";
 import { ListRecurringCostsResponse } from "../../src/contract/recurring-cost";
@@ -20,10 +22,7 @@ const settings = {
   payday: 25,
   reminderOffsetDays: 3,
   defaultSalary: 250_000,
-  variableBudget: 50_000,
-  dailyCapAmount: null,
   pushEnabled: false,
-  externalPaymentLabel: "Suica",
   shortcutDefaultCategoryId: null,
   sweepRule: { kind: "savings_only" },
 } satisfies UpdateSettingsRequest;
@@ -32,15 +31,14 @@ const settingPath = "/api/settings";
 const category = {
   id: null,
   name: "食費",
-  defaultPaymentKind: "debit",
-  cycleLimit: null,
-  countsTowardDailyCap: true,
+  budgetBoxId: 2,
   archived: false,
 };
 const fixed = {
   id: null,
   name: "家賃",
   costGroup: "living",
+  chargeDay: 25,
   archived: false,
   kind: "fixed",
   amount: 70_000,
@@ -49,6 +47,7 @@ const annual = {
   id: null,
   name: "年払い",
   costGroup: "subscription",
+  chargeDay: 25,
   archived: false,
   kind: "annual_reserve",
   annualAmount: 13,
@@ -58,6 +57,7 @@ const variable = {
   id: null,
   name: "電気代",
   costGroup: "living",
+  chargeDay: 25,
   archived: false,
   kind: "variable",
   referenceAmount: 8_000,
@@ -66,6 +66,7 @@ const occasional = {
   id: null,
   name: "水道代",
   costGroup: "living",
+  chargeDay: 25,
   archived: false,
   kind: "occasional",
   referenceAmount: null,
@@ -77,20 +78,31 @@ const start = async () => {
   const result = await call("POST", "/api/setup", {
     defaultSalary: 250_000,
     payday: 25,
-    variableBudget: 50_000,
-    debitOpeningBalance: 20_000,
+    lunchDailyAmount: 600,
+    otherCycleAmount: 50_000,
+    firstCycleOtherAmount: 20_000,
+    balances: {
+      main: 100_000,
+      debit: 20_000,
+      suica: 0,
+      paypay: 0,
+      cash: 0,
+      cards: [{ name: "Aカード", unpaid: 0 }],
+    },
   });
   expect(result.status).toBe(201);
   return call;
 };
 
-describe("定期支出マスタと設定の HTTP API", () => {
+describe("定期支出・枠・カード・設定の HTTP API", () => {
   it("Access が必要。認証済みでも、初回セットアップ前は GET/PUT とも 409", async () => {
     const { app } = buildApp(key);
     const signedIn = caller(app, token);
     for (const [path, body] of [
       [recurring, { recurringCosts: [] }],
       [settingPath, settings],
+      ["/api/budget-boxes", { budgetBoxes: [] }],
+      ["/api/cards", { cards: [] }],
     ] as const) {
       for (const [method, request] of [
         ["GET", undefined],
@@ -203,7 +215,42 @@ describe("定期支出マスタと設定の HTTP API", () => {
     });
   });
 
-  it("設定の全項目を保存し、目安日・ペースは即時、今の変動費枠は据え置く", async () => {
+  it("予算の枠とカードを一覧・更新できる", async () => {
+    const call = await start();
+    const initialBoxes = ListBudgetBoxesResponse.parse(
+      (await call("GET", "/api/budget-boxes")).body,
+    );
+    expect(initialBoxes.budgetBoxes).toEqual([
+      { kind: "weekday", id: 1, name: "昼ごはん", dailyAmount: 600 },
+      { kind: "period", id: 2, name: "それ以外", cycleAmount: 50_000 },
+    ]);
+    const updatedBoxes = await call("PUT", "/api/budget-boxes", {
+      budgetBoxes: [
+        { id: 1, name: "平日昼", amount: 700 },
+        { id: 2, name: "ほか", amount: 40_000 },
+      ],
+    });
+    expect(updatedBoxes.status).toBe(200);
+    expect(ListBudgetBoxesResponse.parse(updatedBoxes.body).budgetBoxes).toEqual([
+      { kind: "weekday", id: 1, name: "平日昼", dailyAmount: 700 },
+      { kind: "period", id: 2, name: "ほか", cycleAmount: 40_000 },
+    ]);
+    expect((await call("PUT", "/api/budget-boxes", { budgetBoxes: [] })).status).toBe(400);
+
+    const initialCards = ListCardsResponse.parse((await call("GET", "/api/cards")).body);
+    expect(initialCards.cards).toEqual([{ id: 1, name: "Aカード", archived: false }]);
+    const updatedCards = await call("PUT", "/api/cards", {
+      cards: [
+        { id: 1, name: "Aカード", archived: false },
+        { id: null, name: "Bカード", archived: false },
+      ],
+    });
+    expect(updatedCards.status).toBe(200);
+    expect(ListCardsResponse.parse(updatedCards.body).cards).toHaveLength(2);
+    expect((await call("PUT", "/api/cards", { cards: [] })).status).toBe(409);
+  });
+
+  it("設定の全項目を保存し、目安日は即時、今のサイクルの枠額は据え置く", async () => {
     const call = await start();
     expect(await call("GET", settingPath)).toEqual({ status: 200, body: settings });
     expect((await call("PUT", settingPath, { variableBudget: 60_000 })).status).toBe(400);
@@ -212,10 +259,7 @@ describe("定期支出マスタと設定の HTTP API", () => {
       payday: 15,
       reminderOffsetDays: 1,
       defaultSalary: 300_000,
-      variableBudget: 60_000,
-      dailyCapAmount: 1_000,
       pushEnabled: true,
-      externalPaymentLabel: "外部",
       sweepRule: { kind: "ratio", label: "返済", ratioBp: 2500 },
     } satisfies UpdateSettingsRequest;
     expect(await call("PUT", settingPath, updated)).toEqual({ status: 200, body: updated });
@@ -223,10 +267,10 @@ describe("定期支出マスタと設定の HTTP API", () => {
     const dashboard = GetDashboardResponse.parse((await call("GET", "/api/dashboard")).body);
     expect(dashboard).toMatchObject({
       settlementTargetDate: "2026-12-16",
-      spendableRemaining: 20_000,
-      pace: { kind: "on_track", daysLeft: 6, perDay: 3_333 },
-      dailyCap: { amount: 1_000 },
-      external: { label: "外部" },
+      boxes: [
+        { kind: "weekday", budgetBoxId: 1, cycleAmount: 7_200, cycleRemaining: 7_200 },
+        { kind: "period", budgetBoxId: 2, cycleAmount: 20_000, cycleRemaining: 20_000 },
+      ],
     });
     const fixedRule = { ...updated, sweepRule: { kind: "fixed", label: "返済", amount: 10_000 } };
     expect(await call("PUT", settingPath, fixedRule)).toEqual({ status: 200, body: fixedRule });

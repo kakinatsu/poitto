@@ -8,8 +8,7 @@ import { name } from "./text";
 export const COST_LINES_MAX = 200;
 
 /**
- * 行の出どころ（schema §5.2 の source）。
- * pre_start は初回精算だけに出る「使い始める前の利用分」（要件 §5.9）
+ * 行の出どころ（schema §5.2 の source）
  */
 export const CostLineSource = z.discriminatedUnion("kind", [
   z.strictObject({
@@ -19,13 +18,12 @@ export const CostLineSource = z.discriminatedUnion("kind", [
     costGroup: CostGroup,
   }),
   z.strictObject({ kind: z.literal("adhoc") }),
-  z.strictObject({ kind: z.literal("pre_start") }),
 ]);
 export type CostLineSource = z.infer<typeof CostLineSource>;
 
 /**
  * 精算の下書きの行（domain-design §3.3）。確定と未確定を別の形にする。
- * 未確定になりうるのは、毎月変動の定期支出と pre_start の行だけ
+ * 未確定になりうるのは、毎月変動の定期支出だけ
  */
 export const CostLine = z.discriminatedUnion("state", [
   z.strictObject({
@@ -38,15 +36,12 @@ export const CostLine = z.discriminatedUnion("state", [
   }),
   z.strictObject({
     state: z.literal("unconfirmed"),
-    source: z.discriminatedUnion("kind", [
-      z.strictObject({
-        kind: z.literal("recurring_cost"),
-        recurringCostId: entityId,
-        ruleKind: z.literal("variable"),
-        costGroup: CostGroup,
-      }),
-      z.strictObject({ kind: z.literal("pre_start") }),
-    ]),
+    source: z.strictObject({
+      kind: z.literal("recurring_cost"),
+      recurringCostId: entityId,
+      ruleKind: z.literal("variable"),
+      costGroup: CostGroup,
+    }),
     name,
   }),
 ]);
@@ -76,8 +71,7 @@ export type RecurringCostAmountInput = z.infer<typeof RecurringCostAmountInput>;
 
 /**
  * 精算ステップ 2 の要求の 1 行。行の並びをまるごと送り、配列の順が並び順になる。
- * 定期支出の行は recurringCostId で、pre_start の行は種類で指す（どちらも 1 精算に 1 行まで。schema §5.2）。
- * pre_start の amount の null は、まだ答えていない（未確定）。0 は「なし」
+ * 定期支出の行は recurringCostId で指す（1 精算に 1 行まで。schema §5.2）。
  * 臨時固定費は追加するときに金額を必須とする（schema §5.2）
  */
 export const CostLineInput = z.discriminatedUnion("kind", [
@@ -87,6 +81,5 @@ export const CostLineInput = z.discriminatedUnion("kind", [
     amount: RecurringCostAmountInput,
   }),
   z.strictObject({ kind: z.literal("adhoc"), name, amount: nonNegativeInputAmount }),
-  z.strictObject({ kind: z.literal("pre_start"), amount: nonNegativeInputAmount.nullable() }),
 ]);
 export type CostLineInput = z.infer<typeof CostLineInput>;

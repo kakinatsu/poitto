@@ -16,8 +16,7 @@ export const positiveInputAmount = z.number().int().min(1).max(INPUT_AMOUNT_LIMI
 export const nonNegativeInputAmount = z.number().int().min(0).max(INPUT_AMOUNT_LIMIT);
 
 /**
- * 0 以上で、合計の上限以下の金額。応答の合計（日次入力の合計・途中補充の合計など）と、
- * 精算ステップ 4 の外部払い実績に使う（要件 §6 外部払い実績：1億円の上限を適用しない）
+ * 0 以上で、合計の上限以下の金額。サイクルの枠の合計などに使う
  */
 export const boundedAmount = z.number().int().min(0).max(TOTAL_AMOUNT_LIMIT);
 

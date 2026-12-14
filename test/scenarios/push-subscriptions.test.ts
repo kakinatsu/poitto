@@ -1,3 +1,4 @@
+import { env } from "cloudflare:workers";
 import { expect, it, vi } from "vitest";
 import { GetSettingsResponse } from "../../src/contract/settings";
 import type { PushSender } from "../../src/usecase/ports";
@@ -26,8 +27,17 @@ it("HTTP 購読操作と設定の変更を次の通知判定に反映する", as
       await call("POST", "/api/setup", {
         payday: 25,
         defaultSalary: 1000,
-        variableBudget: 200,
-        debitOpeningBalance: 300,
+        lunchDailyAmount: 0,
+        otherCycleAmount: 200,
+        firstCycleOtherAmount: 200,
+        balances: {
+          main: 0,
+          debit: 300,
+          suica: 0,
+          paypay: 0,
+          cash: 0,
+          cards: [],
+        },
       })
     ).status,
   ).toBe(201);
@@ -67,20 +77,31 @@ it("暦の上限で次の給料日が範囲外なら送らない", async () => {
   const key = await createKey("calendar");
   const { app, clock } = buildApp(key);
   const call = caller(app, await accessToken(key));
-  const at = jst("9999-12-31T09:00");
-  clock.set(at);
+  clock.set(jst("9999-12-10T09:00"));
   expect(
     (
       await call("POST", "/api/setup", {
         payday: 25,
         defaultSalary: 1000,
-        variableBudget: 200,
-        debitOpeningBalance: 300,
+        lunchDailyAmount: 0,
+        otherCycleAmount: 200,
+        firstCycleOtherAmount: 200,
+        balances: {
+          main: 0,
+          debit: 300,
+          suica: 0,
+          paypay: 0,
+          cash: 0,
+          cards: [],
+        },
       })
     ).status,
   ).toBe(201);
   const settings = GetSettingsResponse.parse((await call("GET", "/api/settings")).body);
   expect((await call("PUT", "/api/settings", { ...settings, pushEnabled: true })).status).toBe(200);
+  await env.DB.prepare("UPDATE cycles SET started_at = '9999-12-26T00:00:00.000Z'").run();
+  const at = jst("9999-12-31T09:00");
+  clock.set(at);
   const send = vi.fn<PushSender>();
   expect((await sendReminders({ ...buildDeps(at), send })).isOk()).toBe(true);
   expect(send).not.toHaveBeenCalled();

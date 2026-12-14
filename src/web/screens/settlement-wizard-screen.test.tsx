@@ -15,9 +15,7 @@ const categories: readonly ActiveCategory[] = [
   {
     id: 1,
     name: "交通費",
-    defaultPaymentKind: "external",
-    cycleLimit: null,
-    countsTowardDailyCap: false,
+    budgetBoxId: 2,
     archived: false,
   },
 ];
@@ -43,20 +41,21 @@ type MockDraft = {
     readonly renewalReminders: readonly number[];
   };
   readonly step3: {
-    readonly debitOpeningBalance: number;
-    readonly topUpTotal: number;
-    readonly debitRecordedTotal: number;
-    readonly debitTheoreticalBalance: number;
-    readonly actualBalance: { readonly value: number; readonly stale: boolean } | null;
-  };
-  readonly step4: {
-    readonly recordedTotal: number;
-    readonly byCategory: readonly { readonly categoryId: number; readonly total: number }[];
-    readonly confirmed: {
-      readonly recordedTotal: number;
-      readonly actual: number;
-      readonly stale: boolean;
+    readonly balances: {
+      readonly main: number;
+      readonly debit: number;
+      readonly suica: number;
+      readonly paypay: number;
+      readonly cash: number;
+      readonly cards: readonly {
+        readonly cardId: number;
+        readonly name: string;
+        readonly unpaid: number;
+      }[];
     } | null;
+    readonly stale: boolean;
+    readonly cardsChanged: boolean;
+    readonly activeCards: readonly { readonly id: number; readonly name: string }[];
   };
   readonly nextVariableBudget: number;
   readonly sweepRule: { readonly kind: "savings_only" };
@@ -64,12 +63,17 @@ type MockDraft = {
     | {
         readonly kind: "ready";
         readonly result: {
-          readonly debitSpent: number;
+          readonly netBalance: number;
+          readonly chargedCostTotal: number;
+          readonly previousOutflow: number;
+          readonly expectedNetBalance: number;
           readonly unrecordedAmount: number;
-          readonly mainSurplus: number;
-          readonly variableSurplus: number;
+          readonly flowSweep: number;
+          readonly mainRequired: number;
           readonly totalSweep: number;
           readonly debitRefill: number;
+          readonly mainRemaining: number;
+          readonly sweepReduction: number;
           readonly allocation: {
             readonly kind: "surplus";
             readonly extraRepayment: number;
@@ -80,14 +84,14 @@ type MockDraft = {
             | { readonly kind: "savings"; readonly amount: number }
           )[];
         };
+        readonly needsUnrecordedConfirmation: boolean;
       }
     | {
         readonly kind: "not_ready";
         readonly errors: readonly (
           | { readonly type: "SalaryMissing" }
           | { readonly type: "CostLineUnconfirmed"; readonly name: string }
-          | { readonly type: "DebitBalanceMissing" }
-          | { readonly type: "ExternalMissing" }
+          | { readonly type: "BalancesMissing" }
         )[];
       };
 };
@@ -131,27 +135,16 @@ const makeDraft = (overrides?: {
         },
         name: "電気代",
       },
-      {
-        state: "unconfirmed",
-        source: { kind: "pre_start" },
-        name: "使い始める前の利用分",
-      },
     ],
     previousActuals: [{ recurringCostId: 2, amount: 5000 }],
     occasionalHints: [],
     renewalReminders: [],
   },
   step3: {
-    debitOpeningBalance: 50_000,
-    topUpTotal: 0,
-    debitRecordedTotal: 30_000,
-    debitTheoreticalBalance: 20_000,
-    actualBalance: null,
-  },
-  step4: {
-    recordedTotal: 8000,
-    byCategory: [{ categoryId: 1, total: 8000 }],
-    confirmed: null,
+    balances: null,
+    stale: false,
+    cardsChanged: false,
+    activeCards: [],
   },
   nextVariableBudget: 50_000,
   sweepRule: { kind: "savings_only" },
@@ -160,12 +153,33 @@ const makeDraft = (overrides?: {
     errors: [
       { type: "SalaryMissing" },
       { type: "CostLineUnconfirmed", name: "電気代" },
-      { type: "CostLineUnconfirmed", name: "使い始める前の利用分" },
-      { type: "DebitBalanceMissing" },
-      { type: "ExternalMissing" },
+      { type: "BalancesMissing" },
     ],
   },
 });
+
+const readyPreview = {
+  kind: "ready" as const,
+  result: {
+    netBalance: 160_000,
+    chargedCostTotal: 70_000,
+    previousOutflow: 0,
+    expectedNetBalance: 162_000,
+    unrecordedAmount: 2000,
+    flowSweep: 130_000,
+    mainRequired: 70_000,
+    totalSweep: 140_000,
+    debitRefill: 32_000,
+    mainRemaining: 30_000,
+    sweepReduction: 0,
+    allocation: { kind: "surplus" as const, extraRepayment: 0, savings: 140_000 },
+    transfers: [
+      { kind: "debit_refill" as const, amount: 32_000 },
+      { kind: "savings" as const, amount: 140_000 },
+    ],
+  },
+  needsUnrecordedConfirmation: false,
+};
 
 describe("SettlementWizardScreen（画面操作とエラー表示パターンの結合確認）", () => {
   it("開始確認から Step 1〜6 完了・振替チェック・直近の取り消しまで通しで操作できる", async () => {
@@ -218,13 +232,6 @@ describe("SettlementWizardScreen（画面操作とエラー表示パターンの
                 amount: 0,
                 edited: true,
               },
-              {
-                state: "confirmed",
-                source: { kind: "pre_start" },
-                name: "使い始める前の利用分",
-                amount: 0,
-                edited: true,
-              },
             ],
           },
         };
@@ -233,42 +240,19 @@ describe("SettlementWizardScreen（画面操作とエラー表示パターンの
       if (url.endsWith("/api/settlement/draft/steps/3") && init?.method === "PUT") {
         stateDraft = {
           ...stateDraft,
-          currentStep: 4,
+          currentStep: 5,
           step3: {
             ...stateDraft.step3,
-            actualBalance: { value: 18_000, stale: false },
-          },
-        };
-        return Promise.resolve(Response.json(stateDraft));
-      }
-      if (url.endsWith("/api/settlement/draft/steps/4") && init?.method === "PUT") {
-        stateDraft = {
-          ...stateDraft,
-          currentStep: 5,
-          step4: {
-            ...stateDraft.step4,
-            confirmed: {
-              recordedTotal: 8000,
-              actual: 8000,
-              stale: false,
+            balances: {
+              main: 0,
+              debit: 18_000,
+              suica: 0,
+              paypay: 0,
+              cash: 0,
+              cards: [],
             },
           },
-          preview: {
-            kind: "ready",
-            result: {
-              debitSpent: 32_000,
-              unrecordedAmount: 2000,
-              mainSurplus: 130_000,
-              variableSurplus: 10_000,
-              totalSweep: 140_000,
-              debitRefill: 32_000,
-              allocation: { kind: "surplus", extraRepayment: 0, savings: 140_000 },
-              transfers: [
-                { kind: "debit_refill", amount: 32_000 },
-                { kind: "savings", amount: 140_000 },
-              ],
-            },
-          },
+          preview: readyPreview,
         };
         return Promise.resolve(Response.json(stateDraft));
       }
@@ -297,23 +281,36 @@ describe("SettlementWizardScreen（画面操作とエラー表示パターンの
           Response.json({
             id: 20,
             cycleId: 1,
+            startedAt: "2026-11-25T00:00:00.000Z",
             completedAt: "2026-12-25T08:00:00.000Z",
+            payMonth: { year: 2026, month: 12 },
             input: {
               salary: 250_000,
               extraIncome: 0,
               extraIncomeMemo: null,
               costLines: [],
-              debitActualBalance: 18_000,
-              external: { recordedTotal: 8000, actual: 8000 },
+              balances: {
+                main: 0,
+                debit: 18_000,
+                suica: 0,
+                paypay: 0,
+                cash: 0,
+                cards: [],
+              },
               nextVariableBudget: 50_000,
             },
             result: {
-              debitSpent: 32_000,
+              netBalance: 160_000,
+              chargedCostTotal: 70_000,
+              previousOutflow: 0,
+              expectedNetBalance: 162_000,
               unrecordedAmount: 2000,
-              mainSurplus: 130_000,
-              variableSurplus: 10_000,
+              flowSweep: 130_000,
+              mainRequired: 70_000,
               totalSweep: 140_000,
               debitRefill: 32_000,
+              mainRemaining: 30_000,
+              sweepReduction: 0,
               allocation: { kind: "surplus", extraRepayment: 0, savings: 140_000 },
             },
             transfers: [
@@ -362,25 +359,19 @@ describe("SettlementWizardScreen（画面操作とエラー表示パターンの
     expect(screen.getByRole("heading", { name: "収入の確認" })).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "次へ" }));
 
-    // Step 2：電気代を 0、pre_start を「なし（0円）」にして Step 3 へ
+    // Step 2：電気代を 0 にして Step 3 へ
     expect(await screen.findByRole("heading", { name: "定期支出の確認" })).toBeDefined();
     fireEvent.change(screen.getByRole("textbox", { name: "電気代の金額" }), {
       target: { value: "0" },
     });
-    fireEvent.click(screen.getByRole("button", { name: "なし（0円）" }));
     fireEvent.click(screen.getByRole("button", { name: "次へ" }));
 
-    // Step 3 → Step 4
+    // Step 3 → Step 5
     expect(await screen.findByRole("heading", { name: "デビット実残高" })).toBeDefined();
     fireEvent.change(screen.getByRole("textbox", { name: "デビット口座の現在残高" }), {
       target: { value: "18000" },
     });
     fireEvent.click(screen.getByRole("button", { name: "次へ" }));
-
-    // Step 4 → Step 5
-    expect(await screen.findByRole("heading", { name: "外部払い実績" })).toBeDefined();
-    expect(screen.getByText("交通費")).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "この金額（8,000円）で確定" }));
 
     // Step 5：低い変動費の確認ダイアログを経て確定
     expect(await screen.findByRole("heading", { name: "見込み確認・確定" })).toBeDefined();

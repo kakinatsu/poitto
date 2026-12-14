@@ -7,6 +7,7 @@ import type { UpdateSettingsRequest } from "../contract/settings";
 import { Month } from "../domain/calendar/month";
 import { DayOfMonth, OffsetDays } from "../domain/calendar/payday";
 import { PlainDate } from "../domain/calendar/plain-date";
+import { type SpentAmount, spentAmount } from "../domain/expense/spent-amount";
 import { type Id, Id as IdOps } from "../domain/ids";
 import { RatioBp } from "../domain/money/ratio-bp";
 import { type BoundedYen, type PositiveBoundedYen, Yen } from "../domain/money/yen";
@@ -30,11 +31,12 @@ const converted = <T, E>(result: Result<T, E>, what: string): T => {
 export const toId = <K extends string>(n: number): Id<K> => converted(IdOps.of<K>(n), "id");
 
 export const toAmount = (n: number): BoundedYen => converted(Yen.input.nonNegative(n), "amount");
-export const toBoundedAmount = (n: number): BoundedYen =>
-  converted(Yen.bounded(n), "bounded amount");
 
 export const toPositiveAmount = (n: number): PositiveBoundedYen =>
   converted(Yen.input.positive(n), "amount");
+
+export const toSpentAmount = (amount: number, pointsUsed: number): SpentAmount =>
+  converted(spentAmount(toAmount(amount), toAmount(pointsUsed)), "spentAmount");
 
 export const toDayOfMonth = (n: number): DayOfMonth => converted(DayOfMonth.of(n), "dayOfMonth");
 
@@ -50,7 +52,11 @@ export const toPlainDate = (s: string): PlainDate =>
 type CostInput = UpdateRecurringCostsRequest["recurringCosts"][number];
 
 const costDetails = (input: CostInput): RecurringCostDetails => {
-  const common = { name: toText(input.name), costGroup: input.costGroup };
+  const common = {
+    name: toText(input.name),
+    costGroup: input.costGroup,
+    chargeDay: toDayOfMonth(input.chargeDay),
+  };
   switch (input.kind) {
     case "fixed":
       return { ...common, kind: input.kind, amount: toAmount(input.amount) };
@@ -96,10 +102,7 @@ export const toSettings = (input: UpdateSettingsRequest): Settings => ({
   payday: toDayOfMonth(input.payday),
   reminderOffsetDays: converted(OffsetDays.of(input.reminderOffsetDays), "offsetDays"),
   defaultSalary: toAmount(input.defaultSalary),
-  variableBudget: toAmount(input.variableBudget),
-  dailyCapAmount: input.dailyCapAmount === null ? null : toAmount(input.dailyCapAmount),
   pushEnabled: input.pushEnabled,
-  externalPaymentLabel: toText(input.externalPaymentLabel),
   shortcutDefaultCategoryId:
     input.shortcutDefaultCategoryId === null
       ? null

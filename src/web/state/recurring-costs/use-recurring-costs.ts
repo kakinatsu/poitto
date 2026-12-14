@@ -25,6 +25,7 @@ export type RecurringCostDraftItem = {
   readonly wasArchived: boolean;
   readonly name: string;
   readonly costGroup: CostGroupOption;
+  readonly chargeDay: number;
   readonly kind: RecurringCostKindOption;
   readonly amount: number;
   readonly annualAmount: number;
@@ -60,6 +61,7 @@ const toDraftItem = (cost: RecurringCost): RecurringCostDraftItem => {
     wasArchived: cost.archived,
     name: cost.name,
     costGroup: cost.costGroup,
+    chargeDay: cost.chargeDay,
   };
   switch (cost.kind) {
     case "fixed":
@@ -100,44 +102,27 @@ const toRequestItem = (
   item: RecurringCostDraftItem,
   archived: boolean,
 ): UpdateRecurringCostsRequest["recurringCosts"][number] => {
+  const common = {
+    id: item.id,
+    name: item.name,
+    costGroup: item.costGroup,
+    chargeDay: item.chargeDay,
+    archived,
+  };
   switch (item.kind) {
     case "fixed":
-      return {
-        id: item.id,
-        name: item.name,
-        costGroup: item.costGroup,
-        archived,
-        kind: "fixed",
-        amount: item.amount,
-      };
+      return { ...common, kind: "fixed", amount: item.amount };
     case "annual_reserve":
       return {
-        id: item.id,
-        name: item.name,
-        costGroup: item.costGroup,
-        archived,
+        ...common,
         kind: "annual_reserve",
         annualAmount: item.annualAmount,
         renewalMonth: item.renewalMonth,
       };
     case "variable":
-      return {
-        id: item.id,
-        name: item.name,
-        costGroup: item.costGroup,
-        archived,
-        kind: "variable",
-        referenceAmount: item.referenceAmount,
-      };
+      return { ...common, kind: "variable", referenceAmount: item.referenceAmount };
     case "occasional":
-      return {
-        id: item.id,
-        name: item.name,
-        costGroup: item.costGroup,
-        archived,
-        kind: "occasional",
-        referenceAmount: item.referenceAmount,
-      };
+      return { ...common, kind: "occasional", referenceAmount: item.referenceAmount };
   }
 };
 
@@ -411,6 +396,7 @@ export const useRecurringCosts = ({
           wasArchived: false,
           name: trimmedName,
           costGroup: editor.costGroup,
+          chargeDay: 1,
           kind: editor.kind,
           amount,
           annualAmount,

@@ -50,13 +50,7 @@ export const readSettings = (row: SettingsRow): Settings => ({
   payday: valid(DayOfMonth.of(row.payday), "settings.payday"),
   reminderOffsetDays: valid(OffsetDays.of(row.reminderOffsetDays), "settings.reminder_offset_days"),
   defaultSalary: readInputAmount(row.defaultSalary, "settings.default_salary"),
-  variableBudget: readInputAmount(row.variableBudget, "settings.variable_budget"),
-  dailyCapAmount:
-    row.dailyCapAmount === null
-      ? null
-      : readInputAmount(row.dailyCapAmount, "settings.daily_cap_amount"),
   pushEnabled: readFlag(row.pushEnabled, "settings.push_enabled"),
-  externalPaymentLabel: readText(row.externalPaymentLabel, "settings.external_payment_label"),
   shortcutDefaultCategoryId:
     row.shortcutDefaultCategoryId === null
       ? null
@@ -66,12 +60,9 @@ export const readSettings = (row: SettingsRow): Settings => ({
 
 export const settingsColumns = (s: Settings, now: Instant) => ({
   defaultSalary: s.defaultSalary,
-  variableBudget: s.variableBudget,
-  dailyCapAmount: s.dailyCapAmount,
   payday: s.payday,
   reminderOffsetDays: s.reminderOffsetDays,
   pushEnabled: Number(s.pushEnabled),
-  externalPaymentLabel: s.externalPaymentLabel,
   shortcutDefaultCategoryId: s.shortcutDefaultCategoryId,
   sweepRule: s.sweepRule.kind,
   ...sweepRuleColumns(s.sweepRule),

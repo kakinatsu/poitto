@@ -28,10 +28,7 @@ describe("SettingsHubScreen（設定ハブ画面の結合確認）", () => {
               payday: 25,
               reminderOffsetDays: 3,
               defaultSalary: 250_000,
-              variableBudget: 50_000,
-              dailyCapAmount: null,
               pushEnabled: false,
-              externalPaymentLabel: "Suica",
               shortcutDefaultCategoryId: null,
               sweepRule: { kind: "savings_only" },
             }),
@@ -58,7 +55,7 @@ describe("SettingsHubScreen（設定ハブ画面の結合確認）", () => {
     expect(await screen.findByText(/サーバーとやりとりできませんでした/)).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "もう一度読み込む" }));
 
-    expect(await screen.findByText("給料日 25日 ・ 月枠 50,000円 ・ 全額貯金")).toBeDefined();
+    expect(await screen.findByText("給料日 25日 ・ 月枠 0円 ・ 全額貯金")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: /カテゴリ管理/ }));
     expect(onNavigate).toHaveBeenCalledWith("/settings/categories");
   });

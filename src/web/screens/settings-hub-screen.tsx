@@ -50,7 +50,7 @@ export const SettingsHubScreen = ({
       return (
         <SettingsHubView
           payday={hub.state.settings.payday}
-          variableBudget={hub.state.settings.variableBudget}
+          variableBudget={0}
           pushEnabled={hub.state.settings.pushEnabled}
           sweepRule={hub.state.settings.sweepRule}
           activeCategoryCount={hub.state.activeCategoryCount}

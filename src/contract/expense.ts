@@ -1,22 +1,22 @@
 import { z } from "zod";
-import { positiveInputAmount } from "./amount";
+import { nonNegativeInputAmount } from "./amount";
 import { instant, plainDate } from "./calendar";
+import { DashboardBox } from "./dashboard";
 import { entityId, entityIdParam } from "./id";
-import { PaymentKind } from "./payment-kind";
 import { optionalText } from "./text";
 
-/** 登録経路（schema §4.2） */
+/** 登録経路（schema §4.3） */
 export const ExpenseSource = z.enum(["web", "shortcut"]);
 export type ExpenseSource = z.infer<typeof ExpenseSource>;
 
-/** 応答の支出（schema §4.2） */
+/** 応答の支出（schema §4.3） */
 export const Expense = z.strictObject({
   id: entityId,
   createdAt: instant,
   occurredOn: plainDate,
-  amount: positiveInputAmount,
+  amount: nonNegativeInputAmount,
+  pointsUsed: nonNegativeInputAmount,
   categoryId: entityId,
-  paymentKind: PaymentKind,
   memo: optionalText,
   source: ExpenseSource,
 });
@@ -27,20 +27,27 @@ export const ListExpensesResponse = z.strictObject({ expenses: z.array(Expense) 
 export type ListExpensesResponse = z.infer<typeof ListExpensesResponse>;
 
 /**
- * POST /api/expenses（要件 §5.2）。
- * paymentKind を省略するとカテゴリの既定、occurredOn を省略すると登録日（JST）になる。
- * 発生日の範囲（今のサイクルの開始日〜今日）は、今の状態で決まるので、ここでは確かめない（domain-design §3.2）
+ * POST /api/expenses（要件 §5.2、domain-design §7.1）。
+ * pointsUsed を省略すると 0、occurredOn を省略すると登録日（JST）になる。
+ * 支出額とポイントの合計が 0 なら 400 で拒む。
+ * 発生日の範囲（今のサイクルの開始日〜今日）は、今の状態で決まるので、ここでは確かめない
  */
-export const RecordExpenseRequest = z.strictObject({
-  amount: positiveInputAmount,
-  categoryId: entityId,
-  paymentKind: PaymentKind.optional(),
-  occurredOn: plainDate.optional(),
-  memo: optionalText.optional(),
-});
+export const RecordExpenseRequest = z
+  .strictObject({
+    amount: nonNegativeInputAmount,
+    pointsUsed: nonNegativeInputAmount.optional(),
+    categoryId: entityId,
+    occurredOn: plainDate.optional(),
+    memo: optionalText.optional(),
+  })
+  .refine((req) => req.amount + (req.pointsUsed ?? 0) >= 1);
 export type RecordExpenseRequest = z.infer<typeof RecordExpenseRequest>;
 
-export const RecordExpenseResponse = Expense;
+/** POST /api/expenses の応答。記録した支出と、その枠の残りを返す（要件 §5.2、domain-design §7.1） */
+export const RecordExpenseResponse = z.strictObject({
+  expense: Expense,
+  box: DashboardBox,
+});
 export type RecordExpenseResponse = z.infer<typeof RecordExpenseResponse>;
 
 /** PATCH・DELETE /api/expenses/:id のパス */
@@ -48,18 +55,20 @@ export const ExpenseParams = z.strictObject({ id: entityIdParam });
 export type ExpenseParams = z.infer<typeof ExpenseParams>;
 
 /**
- * PATCH /api/expenses/:id。送った項目だけを変える。項目が 1 つも無い要求は拒む。
- * memo に null か空文字を送ると、メモを消す。カテゴリだけを変えても、支払方法は変えない
+ * PATCH /api/expenses/:id。送った項目だけを変える。項目が 1 つも無い要求と、
+ * 1 つの要求の中で支出額とポイントをどちらも 0 にする要求は拒む（domain-design §7.4）。
+ * 片方だけを 0 にして元の値との合計が 0 になる場合は、ユースケースで NothingSpent（422）にする
  */
 export const EditExpenseRequest = z
   .strictObject({
-    amount: positiveInputAmount.optional(),
+    amount: nonNegativeInputAmount.optional(),
+    pointsUsed: nonNegativeInputAmount.optional(),
     categoryId: entityId.optional(),
-    paymentKind: PaymentKind.optional(),
     occurredOn: plainDate.optional(),
     memo: optionalText.optional(),
   })
-  .refine((patch) => Object.keys(patch).length > 0);
+  .refine((patch) => Object.keys(patch).length > 0)
+  .refine((patch) => !(patch.amount === 0 && patch.pointsUsed === 0));
 export type EditExpenseRequest = z.infer<typeof EditExpenseRequest>;
 
 export const EditExpenseResponse = Expense;

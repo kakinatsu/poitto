@@ -1,7 +1,8 @@
-import type { PlainMonth } from "../calendar/month";
+import type { Month, PlainMonth } from "../calendar/month";
+import type { DayOfMonth } from "../calendar/payday";
 import type { RecurringCostId } from "../ids";
-import { type BoundedYen, type NonNegativeYen, Yen } from "../money/yen";
-import { NonEmptyText } from "../non-empty-text";
+import { type BoundedYen, type NonNegativeYen, type PositiveBoundedYen, Yen } from "../money/yen";
+import type { NonEmptyText } from "../non-empty-text";
 import {
   annualReserveInstallment,
   type CostGroup,
@@ -9,17 +10,27 @@ import {
   type RecurringCostKind,
 } from "./recurring-cost";
 
-/** 精算の行が、どの定期支出から来たか（schema §5.2 の写しの列） */
-export type RecurringCostRef = {
-  readonly id: RecurringCostId;
-  readonly kind: RecurringCostKind;
-  readonly costGroup: CostGroup;
-};
+/** 精算の行が写す定期支出の値（domain-design §3.3、schema §5.2）。引き落としの判定に使う値も写す */
+export type RecurringCostRef =
+  | {
+      readonly id: RecurringCostId;
+      readonly kind: "fixed" | "variable" | "occasional";
+      readonly costGroup: CostGroup;
+      readonly chargeDay: DayOfMonth;
+    }
+  | {
+      readonly id: RecurringCostId;
+      readonly kind: "annual_reserve";
+      readonly costGroup: CostGroup;
+      readonly chargeDay: DayOfMonth;
+      readonly renewalMonth: Month;
+      readonly annualAmount: PositiveBoundedYen;
+    };
 
 /** 確定した行。臨時固定費（adhoc）も、ここに入る */
 export type ConfirmedCostLine = {
   readonly state: "confirmed";
-  readonly source: RecurringCostRef | "adhoc" | "pre_start";
+  readonly source: RecurringCostRef | "adhoc";
   readonly name: NonEmptyText;
   readonly amount: BoundedYen;
   readonly edited: boolean;
@@ -28,7 +39,7 @@ export type ConfirmedCostLine = {
 /** 未確定の行。未確定にできるのは毎月変動（variable）だけ（schema §5.2） */
 export type UnconfirmedCostLine = {
   readonly state: "unconfirmed";
-  readonly source: (RecurringCostRef & { readonly kind: "variable" }) | "pre_start";
+  readonly source: RecurringCostRef & { readonly kind: "variable" };
   readonly name: NonEmptyText;
 };
 
@@ -43,6 +54,24 @@ export type LowVariableWarning = {
   readonly name: NonEmptyText;
   readonly amount: NonNegativeYen;
   readonly previous: NonNegativeYen;
+};
+
+export const costRef = (cost: RecurringCost): RecurringCostRef => {
+  switch (cost.kind) {
+    case "fixed":
+    case "variable":
+    case "occasional":
+      return { id: cost.id, kind: cost.kind, costGroup: cost.costGroup, chargeDay: cost.chargeDay };
+    case "annual_reserve":
+      return {
+        id: cost.id,
+        kind: cost.kind,
+        costGroup: cost.costGroup,
+        chargeDay: cost.chargeDay,
+        renewalMonth: cost.renewalMonth,
+        annualAmount: cost.annualAmount,
+      };
+  }
 };
 
 /**
@@ -61,7 +90,12 @@ export const initialCostLine = (cost: RecurringCost): CostLine => {
     case "variable":
       return {
         state: "unconfirmed",
-        source: { id: cost.id, kind: cost.kind, costGroup: cost.costGroup },
+        source: {
+          id: cost.id,
+          kind: cost.kind,
+          costGroup: cost.costGroup,
+          chargeDay: cost.chargeDay,
+        },
         name: cost.name,
       };
     case "occasional":
@@ -71,27 +105,14 @@ export const initialCostLine = (cost: RecurringCost): CostLine => {
 
 const confirmed = (cost: RecurringCost, amount: BoundedYen): ConfirmedCostLine => ({
   state: "confirmed",
-  source: { id: cost.id, kind: cost.kind, costGroup: cost.costGroup },
+  source: costRef(cost),
   name: cost.name,
   amount,
   edited: false,
 });
 
-const preStartName = NonEmptyText.preStartCostLineName;
-
-export const preStartLine = (amount: BoundedYen | null): CostLine =>
-  amount === null
-    ? { state: "unconfirmed", source: "pre_start", name: preStartName }
-    : { state: "confirmed", source: "pre_start", name: preStartName, amount, edited: true };
-
-/** 初回だけ、回答を必須とする導入前の利用分を末尾に置く。 */
-export const initialCostLines = (
-  costs: readonly RecurringCost[],
-  isFirstSettlement: boolean,
-): readonly CostLine[] => [
-  ...costs.map(initialCostLine),
-  ...(isFirstSettlement ? [preStartLine(null)] : []),
-];
+export const initialCostLines = (costs: readonly RecurringCost[]): readonly CostLine[] =>
+  costs.map(initialCostLine);
 
 /** 手入力・臨時行を保存し、未編集行だけを使用中のマスタから作り直す（schema §5.2）。 */
 export const refreshCostLines = (
@@ -101,7 +122,7 @@ export const refreshCostLines = (
   const master = new Map(costs.map((cost) => [cost.id, cost]));
   const seen = new Set<RecurringCostId>();
   const refreshed = lines.flatMap((line): readonly CostLine[] => {
-    if (typeof line.source === "string") {
+    if (line.source === "adhoc") {
       return [line];
     }
     seen.add(line.source.id);
@@ -114,13 +135,12 @@ export const refreshCostLines = (
   return [...refreshed, ...costs.filter((cost) => !seen.has(cost.id)).map(initialCostLine)];
 };
 
-/** 行の出どころの発生パターン。臨時固定費と導入前の利用分はそれぞれの種別。 */
-export const sourceKind = (
-  source: ConfirmedCostLine["source"],
-): RecurringCostKind | "adhoc" | "pre_start" => (typeof source === "string" ? source : source.kind);
+/** 行の出どころの発生パターン。臨時固定費は adhoc。 */
+export const sourceKind = (source: ConfirmedCostLine["source"]): RecurringCostKind | "adhoc" =>
+  source === "adhoc" ? "adhoc" : source.kind;
 
 const isVariableRef = (
-  source: RecurringCostRef | "adhoc" | "pre_start",
+  source: RecurringCostRef | "adhoc",
 ): source is RecurringCostRef & { readonly kind: "variable" } => sourceKind(source) === "variable";
 
 /**

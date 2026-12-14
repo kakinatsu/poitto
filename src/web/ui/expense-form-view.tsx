@@ -1,7 +1,6 @@
 // クイック記録シートの中身（要件 §5.2、ui-design §6.3）：支出の記録
 import { formatShortDate } from "../format/date";
-import type { PaymentKindOption } from "./category-setup-view";
-import { AccordionSection, ChipGroup, SegmentedToggle } from "./controls";
+import { AccordionSection, ChipGroup } from "./controls";
 import { Banner, EmptyState } from "./feedback";
 import { DateField, YenField } from "./fields";
 import { Button, TextField } from "./parts";
@@ -10,8 +9,6 @@ type Props = {
   readonly amountText: string;
   readonly categories: readonly { readonly id: number; readonly name: string }[];
   readonly categoryId: number | null;
-  readonly paymentKind: PaymentKindOption;
-  readonly externalLabel: string;
   readonly occurredOn: string;
   readonly today: string;
   readonly cycleStartedOn: string;
@@ -23,7 +20,6 @@ type Props = {
   readonly submitting: boolean;
   readonly onAmount: (text: string) => void;
   readonly onCategory: (id: number) => void;
-  readonly onPaymentKind: (kind: PaymentKindOption) => void;
   readonly onOccurredOn: (date: string) => void;
   readonly onMemo: (text: string) => void;
   readonly onOpenCategorySetup: () => void;
@@ -31,11 +27,10 @@ type Props = {
 };
 
 export const ExpenseFormView = (props: Props) => {
-  const paymentText = props.paymentKind === "debit" ? "デビット" : props.externalLabel;
   const dateText = props.occurredOn === props.today ? "今日" : formatShortDate(props.occurredOn);
   const trimmedMemo = props.memo.trim();
   const memoText = trimmedMemo === "" ? "メモなし" : trimmedMemo;
-  const detailSummary = `${paymentText} ・ ${dateText} ・ ${memoText}`;
+  const detailSummary = `${dateText} ・ ${memoText}`;
   const detailBanner = props.occurredOnError ?? props.memoError;
 
   return (
@@ -78,16 +73,6 @@ export const ExpenseFormView = (props: Props) => {
             />
             {detailBanner === null ? null : <Banner tone="danger" message={detailBanner} />}
             <AccordionSection title={detailSummary} summary="変更" defaultOpen={false}>
-              <SegmentedToggle
-                label="支払方法"
-                options={[
-                  { value: "debit", label: "デビット" },
-                  { value: "external", label: props.externalLabel },
-                ]}
-                value={props.paymentKind}
-                disabled={props.submitting}
-                onChange={props.onPaymentKind}
-              />
               <DateField
                 label="発生日"
                 value={props.occurredOn}

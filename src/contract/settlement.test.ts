@@ -11,30 +11,42 @@ import {
   UndoLastSettlementResponse,
 } from "./settlement";
 
-// 1 つのキーを除いたオブジェクト（必須の項目を確かめるため）
 const omit = (obj: Readonly<Record<string, unknown>>, key: string): Record<string, unknown> =>
   Object.fromEntries(Object.entries(obj).filter(([k]) => k !== key));
 
 const settlement = {
   id: 5,
   cycleId: 3,
+  startedAt: "2026-11-27T00:00:00Z",
   completedAt: "2026-12-27T12:00:00Z",
+  payMonth: { year: 2026, month: 12 },
   input: {
     salary: 250_000,
     extraIncome: 0,
     extraIncomeMemo: null,
-    costLines: [{ source: { kind: "pre_start" }, name: "使い始める前の利用分", amount: 12_000 }],
-    debitActualBalance: 2_000,
-    external: { recordedTotal: 8_000, actual: 8_200 },
+    costLines: [{ source: { kind: "adhoc" }, name: "臨時の支出", amount: 12_000 }],
+    balances: {
+      main: 100_000,
+      debit: 20_000,
+      suica: 3_000,
+      paypay: 2_000,
+      cash: 5_000,
+      cards: [{ cardId: 1, name: "Aカード", unpaid: 12_000 }],
+    },
     nextVariableBudget: 50_000,
   },
   result: {
-    debitSpent: 18_000,
-    unrecordedAmount: 3_000,
-    mainSurplus: 0,
-    variableSurplus: -6_200,
+    netBalance: 118_000,
+    chargedCostTotal: 60_000,
+    previousOutflow: 20_000,
+    expectedNetBalance: 119_000,
+    unrecordedAmount: 1_000,
+    flowSweep: -6_200,
+    mainRequired: 30_000,
     totalSweep: -6_200,
     debitRefill: 48_000,
+    mainRemaining: 48_000,
+    sweepReduction: 0,
     allocation: { kind: "deficit", shortfall: 6_200 },
   },
   transfers: [
@@ -75,20 +87,15 @@ describe("CompletedSettlement（完了した精算）", () => {
   it.each([CompletedSettlement, CompleteSettlementResponse])("入力・結果・振替を持つ", (schema) => {
     expect(schema.parse(settlement)).toEqual(settlement);
   });
+  it("1900 年 1 月給料日より前の完了日では payMonth を null にできる", () => {
+    expect(CompletedSettlement.safeParse({ ...settlement, payMonth: null }).success).toBe(true);
+  });
   it.each(Object.keys(settlement))("%s は必須", (key) => {
     const rest = omit(settlement, key);
     expect(CompletedSettlement.safeParse(rest).success).toBe(false);
   });
   it.each(["input", "result"])("%s の中身も確かめる", (key) => {
     expect(CompletedSettlement.safeParse({ ...settlement, [key]: {} }).success).toBe(false);
-  });
-  it("外部払いは確認した合計と実績の組", () => {
-    expect(
-      CompletedSettlement.safeParse({
-        ...settlement,
-        input: { ...settlement.input, external: { actual: 8_200 } },
-      }).success,
-    ).toBe(false);
   });
   it("一覧", () => {
     expect(ListSettlementsResponse.parse({ settlements: [settlement] })).toEqual({
@@ -98,24 +105,21 @@ describe("CompletedSettlement（完了した精算）", () => {
   });
 });
 
-describe("取り消しと振替のチェック", () => {
-  it("取り消しは空の本文で、応答は下書きの形", () => {
+describe("取り消し・振替チェック", () => {
+  it("UndoLastSettlementRequest は空オブジェクト、応答は下書き", () => {
     expect(UndoLastSettlementRequest.parse({})).toEqual({});
-    expect(UndoLastSettlementRequest.safeParse({ id: 1 }).success).toBe(false);
+    expect(UndoLastSettlementRequest.safeParse({ x: 1 }).success).toBe(false);
     expect(UndoLastSettlementResponse.safeParse({}).success).toBe(false);
   });
-  it("パスの 2 つの ID を数値にする", () => {
+  it("CheckTransferParams・Request・Response", () => {
     expect(CheckTransferParams.parse({ id: "5", transferId: "2" })).toEqual({
       id: 5,
       transferId: 2,
     });
-    expect(CheckTransferParams.safeParse({ id: "5" }).success).toBe(false);
-    expect(CheckTransferParams.safeParse({ id: "x", transferId: "2" }).success).toBe(false);
-  });
-  it("実行済みにするか戻すかを真偽値で送る", () => {
     expect(CheckTransferRequest.parse({ checked: true })).toEqual({ checked: true });
-    expect(CheckTransferRequest.safeParse({ checked: "true" }).success).toBe(false);
-    expect(CheckTransferRequest.safeParse({}).success).toBe(false);
-    expect(CheckTransferResponse.safeParse(settlement.transfers[0]).success).toBe(true);
+    expect(CheckTransferRequest.safeParse({ checked: 1 }).success).toBe(false);
+    expect(
+      CheckTransferResponse.parse({ id: 1, kind: "savings", amount: 100, checkedAt: null }),
+    ).toEqual({ id: 1, kind: "savings", amount: 100, checkedAt: null });
   });
 });

@@ -1,148 +1,243 @@
-import { and, desc, eq, isNull, type SQL, sql } from "drizzle-orm";
-import type { SettlementRepository } from "../../usecase/ports";
+import { and, asc, desc, eq, inArray, isNotNull, isNull, sql } from "drizzle-orm";
+import { PlainDate } from "../../domain/calendar/plain-date";
+import type { RecurringCostId } from "../../domain/ids";
+import type { NonNegativeYen } from "../../domain/money/yen";
+import type { CheckedOutflowRecord, SettlementRepository } from "../../usecase/ports";
 import { type Database, failedWith, onlyRow } from "../client";
-import { readBounded, readId, readInputAmount, writeInstant } from "../column-codec";
 import {
+  nonNull,
+  readBounded,
+  readId,
+  readInputAmount,
+  readInstant,
+  readPositiveAmount,
+  readText,
+  writeInstant,
+} from "../column-codec";
+import {
+  budgetBoxes,
+  cards,
+  cycleBudgetBoxes,
   cycles,
-  debitTopUps,
   expenses,
   recurringCosts,
   settings,
+  settlementBalances,
   settlementCostLines,
   settlements,
+  settlementTransfers,
 } from "../schema";
 import { readSettings } from "../settings-row";
-import { readCostLine, readDraft, writeCostLines } from "../settlement-draft-row";
-import { amountTotal } from "./expense-repository";
+import { readCostLine, readDraft, writeBalances, writeCostLines } from "../settlement-draft-row";
+import { readBudgetBox } from "./budget-box-repository";
+import { readCard } from "./card-repository";
 import { readRecurringCostEntry } from "./recurring-cost-repository";
 import { settlementCompletionRepository } from "./settlement-completion-repository";
 import { settlementHistoryRepository } from "./settlement-history-repository";
 import { readOpenCycle } from "./setup-repository";
 
 export const settlementRepository = (db: Database): SettlementRepository => {
-  const openCycle = db.select({ id: cycles.id }).from(cycles).where(isNull(cycles.closedAt));
-  const latestCompleted = db
-    .select({ id: settlements.id })
-    .from(settlements)
-    .where(eq(settlements.status, "completed"))
-    .orderBy(desc(settlements.completedAt), desc(settlements.id))
-    .limit(1);
-  const inOpenCycle = (
-    id: typeof settlements.cycleId | typeof expenses.cycleId | typeof debitTopUps.cycleId,
-  ) => sql`${id} = (${openCycle})`;
-  const draftCondition = and(eq(settlements.status, "draft"), inOpenCycle(settlements.cycleId));
-  const draftId = db.select({ id: settlements.id }).from(settlements).where(draftCondition);
-  const externalSum = (cycleId: number) =>
-    db
-      .select({ total: amountTotal })
-      .from(expenses)
-      .where(and(eq(expenses.cycleId, cycleId), eq(expenses.paymentKind, "external")));
-
-  const insertLines = (target: SQL, lines: Parameters<typeof writeCostLines>[0]) =>
-    db.insert(settlementCostLines).select(sql`
-      SELECT NULL, s.id, j.value ->> '$.source', j.value ->> '$.recurringCostId', j.value ->> '$.ruleKind',
-        j.value ->> '$.costGroup', j.value ->> '$.name', j.value ->> '$.amount',
-        j.value ->> '$.confirmed', j.value ->> '$.edited', j.key
-      FROM settlements AS s CROSS JOIN json_each(${writeCostLines(lines)}) AS j WHERE s.id = (${target})`);
+  const prevSettlementSubquery = sql`(SELECT id FROM settlements WHERE status='completed' ORDER BY completed_at DESC, id DESC LIMIT 1)`;
 
   return {
-    ...settlementCompletionRepository(db),
-    ...settlementHistoryRepository(db),
     async loadDraftContext() {
       const [
         settingsRows,
         cycleRows,
+        cycleBoxRows,
+        boxRows,
+        costRows,
+        cardRows,
         draftRows,
-        lines,
-        master,
-        latest,
-        previousRows,
-        totalsByKind,
-        topUps,
-        externalByCategory,
+        lineRows,
+        balanceRows,
+        totalRows,
+        prevSettlementRows,
+        prevCostRows,
+        prevOutflowRows,
+        reserveRows,
       ] = await db.batch([
-        db.select().from(settings).where(eq(settings.id, 1)),
-        db.select().from(cycles).where(isNull(cycles.closedAt)),
-        db.select().from(settlements).where(draftCondition),
+        db.select().from(settings).limit(1),
+        db.select().from(cycles).where(isNull(cycles.closedAt)).limit(1),
         db
-          .select()
-          .from(settlementCostLines)
-          .where(sql`${settlementCostLines.settlementId} = (${draftId})`)
-          .orderBy(settlementCostLines.sortOrder),
+          .select({ box: cycleBudgetBoxes })
+          .from(cycleBudgetBoxes)
+          .innerJoin(cycles, eq(cycles.id, cycleBudgetBoxes.cycleId))
+          .innerJoin(budgetBoxes, eq(budgetBoxes.id, cycleBudgetBoxes.budgetBoxId))
+          .where(isNull(cycles.closedAt))
+          .orderBy(asc(budgetBoxes.sortOrder), asc(budgetBoxes.id)),
+        db.select().from(budgetBoxes).orderBy(asc(budgetBoxes.sortOrder), asc(budgetBoxes.id)),
         db
           .select()
           .from(recurringCosts)
-          .where(isNull(recurringCosts.archivedAt))
-          .orderBy(recurringCosts.sortOrder, recurringCosts.id),
-        latestCompleted,
+          .orderBy(asc(recurringCosts.sortOrder), asc(recurringCosts.id)),
+        db.select().from(cards).orderBy(asc(cards.sortOrder), asc(cards.id)),
+        db
+          .select({ draft: settlements })
+          .from(settlements)
+          .innerJoin(cycles, eq(cycles.id, settlements.cycleId))
+          .where(and(eq(settlements.status, "draft"), isNull(cycles.closedAt)))
+          .limit(1),
+        db
+          .select({ line: settlementCostLines })
+          .from(settlementCostLines)
+          .innerJoin(settlements, eq(settlements.id, settlementCostLines.settlementId))
+          .innerJoin(cycles, eq(cycles.id, settlements.cycleId))
+          .where(and(eq(settlements.status, "draft"), isNull(cycles.closedAt)))
+          .orderBy(asc(settlementCostLines.sortOrder), asc(settlementCostLines.id)),
+        db
+          .select({ balance: settlementBalances })
+          .from(settlementBalances)
+          .innerJoin(settlements, eq(settlements.id, settlementBalances.settlementId))
+          .innerJoin(cycles, eq(cycles.id, settlements.cycleId))
+          .where(and(eq(settlements.status, "draft"), isNull(cycles.closedAt)))
+          .orderBy(asc(settlementBalances.id)),
+        db
+          .select({ total: sql<number>`coalesce(sum(${expenses.amount}), 0)` })
+          .from(expenses)
+          .innerJoin(cycles, eq(cycles.id, expenses.cycleId))
+          .where(isNull(cycles.closedAt)),
+        db
+          .select({ id: settlements.id })
+          .from(settlements)
+          .where(eq(settlements.status, "completed"))
+          .orderBy(desc(settlements.completedAt), desc(settlements.id))
+          .limit(1),
+        db
+          .select({
+            recurringCostId: settlementCostLines.recurringCostId,
+            ruleKind: settlementCostLines.ruleKind,
+            amount: settlementCostLines.amount,
+          })
+          .from(settlementCostLines)
+          .where(
+            and(
+              eq(settlementCostLines.settlementId, prevSettlementSubquery),
+              inArray(settlementCostLines.ruleKind, ["variable", "occasional"]),
+            ),
+          ),
         db
           .select()
+          .from(settlementTransfers)
+          .where(
+            and(
+              eq(settlementTransfers.settlementId, prevSettlementSubquery),
+              isNotNull(settlementTransfers.checkedAt),
+              inArray(settlementTransfers.kind, [
+                "savings",
+                "extra_repayment",
+                "savings_withdrawal",
+              ]),
+            ),
+          )
+          .orderBy(asc(settlementTransfers.sortOrder), asc(settlementTransfers.id)),
+        db
+          .select({
+            recurringCostId: settlementCostLines.recurringCostId,
+            completedAt: settlements.completedAt,
+            amount: settlementCostLines.amount,
+          })
           .from(settlementCostLines)
-          .where(sql`${settlementCostLines.settlementId} = (${latestCompleted})`),
-        db
-          .select({ kind: expenses.paymentKind, total: amountTotal })
-          .from(expenses)
-          .where(inOpenCycle(expenses.cycleId))
-          .groupBy(expenses.paymentKind),
-        db
-          .select({ total: sql<number>`cast(total(${debitTopUps.amount}) as integer)` })
-          .from(debitTopUps)
-          .where(inOpenCycle(debitTopUps.cycleId)),
-        db
-          .select({ categoryId: expenses.categoryId, total: amountTotal })
-          .from(expenses)
-          .where(and(inOpenCycle(expenses.cycleId), eq(expenses.paymentKind, "external")))
-          .groupBy(expenses.categoryId)
-          .orderBy(expenses.categoryId),
+          .innerJoin(settlements, eq(settlements.id, settlementCostLines.settlementId))
+          .where(
+            and(
+              eq(settlements.status, "completed"),
+              eq(settlementCostLines.ruleKind, "annual_reserve"),
+            ),
+          )
+          .orderBy(asc(settlements.completedAt), asc(settlements.id)),
       ]);
-      if (settingsRows.length === 0) {
-        return null;
-      }
-      const cycle = readOpenCycle(onlyRow(cycleRows, "open cycle"));
-      const draft = draftRows[0];
-      const kindTotal = (kind: "debit" | "external") =>
-        readBounded(
-          totalsByKind.find((row) => row.kind === kind)?.total ?? 0,
-          "sum(expenses.amount)",
-        );
-      const previous =
-        latest.length === 0
-          ? null
-          : new Map(
-              previousRows.flatMap((row) =>
-                row.recurringCostId === null || row.amount === null
-                  ? []
-                  : [
-                      [
-                        readId<"RecurringCost">(
-                          row.recurringCostId,
-                          "settlement_cost_lines.recurring_cost_id",
-                        ),
-                        readInputAmount(row.amount, "previous settlement amount"),
-                      ] as const,
-                    ],
-              ),
-            );
-      return {
-        cycle,
-        settings: readSettings(onlyRow(settingsRows, "settings")),
-        draft: draft === undefined ? null : readDraft(draft, lines.map(readCostLine)),
-        recurringCostRevision: onlyRow(settingsRows, "settings").recurringCostRevision,
-        activeCosts: master.map(readRecurringCostEntry),
-        previous,
-        totals: {
-          cycleId: cycle.id,
-          debitRecordedTotal: kindTotal("debit"),
-          externalRecordedTotal: kindTotal("external"),
-          topUpTotal: readBounded(
-            onlyRow(topUps, "top-up total").total,
-            "sum(debit_top_ups.amount)",
+      const settingsRow = settingsRows[0];
+      const cycleRow = cycleRows[0];
+      if (!settingsRow || !cycleRow) return null;
+      const draftRow = draftRows[0]?.draft;
+      const previousActuals = new Map<RecurringCostId, NonNegativeYen>();
+      for (const row of prevCostRows) {
+        previousActuals.set(
+          readId<"RecurringCost">(
+            nonNull(row.recurringCostId, "settlement_cost_lines.recurring_cost_id"),
+            "settlement_cost_lines.recurring_cost_id",
           ),
-        },
-        externalByCategory: externalByCategory.map((row) => ({
-          categoryId: readId<"Category">(row.categoryId, "expenses.category_id"),
-          total: readBounded(row.total, "external total by category"),
-        })),
+          readInputAmount(
+            nonNull(row.amount, "settlement_cost_lines.amount"),
+            "settlement_cost_lines.amount",
+          ),
+        );
+      }
+      const checkedOutflows: CheckedOutflowRecord[] = prevOutflowRows.map((row) => {
+        const id = readId<"Transfer">(row.id, "settlement_transfers.id");
+        const checkedAt = readInstant(
+          nonNull(row.checkedAt, "settlement_transfers.checked_at"),
+          "settlement_transfers.checked_at",
+        );
+        const amount = readPositiveAmount(row.amount, "settlement_transfers.amount");
+        if (row.kind === "extra_repayment") {
+          return {
+            id,
+            checkedAt,
+            checked: true,
+            transfer: {
+              kind: "extra_repayment",
+              label: readText(row.label, "settlement_transfers.label"),
+              amount,
+            },
+          };
+        }
+        return {
+          id,
+          checkedAt,
+          checked: true,
+          transfer: { kind: row.kind, amount },
+        };
+      });
+      const reserveHistory = new Map<
+        RecurringCostId,
+        { readonly settledOn: PlainDate; readonly amount: NonNegativeYen }[]
+      >();
+      for (const row of reserveRows) {
+        const id = readId<"RecurringCost">(
+          nonNull(row.recurringCostId, "settlement_cost_lines.recurring_cost_id"),
+          "settlement_cost_lines.recurring_cost_id",
+        );
+        const settledOn = PlainDate.fromInstant(
+          readInstant(
+            nonNull(row.completedAt, "settlements.completed_at"),
+            "settlements.completed_at",
+          ),
+        );
+        const amount = readInputAmount(
+          nonNull(row.amount, "settlement_cost_lines.amount"),
+          "settlement_cost_lines.amount",
+        );
+        const list = reserveHistory.get(id) ?? [];
+        list.push({ settledOn, amount });
+        reserveHistory.set(id, list);
+      }
+      const prevRow = prevSettlementRows[0];
+      return {
+        settings: readSettings(settingsRow),
+        budgetBoxRevision: settingsRow.budgetBoxRevision,
+        recurringCostRevision: settingsRow.recurringCostRevision,
+        cardRevision: settingsRow.cardRevision,
+        cycle: readOpenCycle(
+          cycleRow,
+          cycleBoxRows.map((entry) => entry.box),
+        ),
+        budgetBoxes: boxRows.map(readBudgetBox),
+        recurringCosts: costRows.map(readRecurringCostEntry),
+        cards: cardRows.map(readCard),
+        draft: draftRow
+          ? readDraft(
+              draftRow,
+              lineRows.map((entry) => readCostLine(entry.line)),
+              balanceRows.map((entry) => entry.balance),
+            )
+          : null,
+        expenseTotal: readBounded(onlyRow(totalRows, "expenseTotal").total, "expenses.amount"),
+        previousSettlementId: prevRow ? readId<"Settlement">(prevRow.id, "settlements.id") : null,
+        previousActuals,
+        checkedOutflows,
+        reserveHistory,
       };
     },
     async startDraft(cycleId, lines, now) {
@@ -151,85 +246,90 @@ export const settlementRepository = (db: Database): SettlementRepository => {
           db
             .insert(settlements)
             .values({ cycleId, status: "draft", currentStep: 1, startedAt: writeInstant(now) }),
-          insertLines(
-            sql`${db
-              .select({ id: settlements.id })
-              .from(settlements)
-              .where(and(draftCondition, eq(settlements.cycleId, cycleId)))}`,
-            lines,
+          db.insert(settlementCostLines).select(
+            sql`SELECT NULL, s.id, j.value ->> '$.source', j.value ->> '$.recurringCostId', j.value ->> '$.ruleKind',
+              j.value ->> '$.costGroup', j.value ->> '$.name', j.value ->> '$.chargeDay', j.value ->> '$.renewalMonth',
+              j.value ->> '$.annualAmount', j.value ->> '$.amount',
+              j.value ->> '$.confirmed', j.value ->> '$.edited', j.key
+            FROM settlements s CROSS JOIN json_each(${writeCostLines(lines)}) j
+            WHERE s.cycle_id = ${cycleId}`,
           ),
         ]);
       } catch (error) {
-        // Drizzle の外側のメッセージ（入力値を含む）ではなく D1 の制約エラーだけを見る。
-        if (
-          error instanceof Error &&
-          failedWith(error.cause, "UNIQUE constraint failed: settlements.cycle_id")
-        ) {
+        if (failedWith(error, "UNIQUE constraint failed: settlements.cycle_id")) {
           return;
         }
         throw error;
       }
     },
     async saveDraft(id, cycleId, write) {
-      const condition = and(
+      const open = sql`EXISTS (SELECT 1 FROM cycles WHERE id=${cycleId} AND closed_at IS NULL)`;
+      const active = and(
         eq(settlements.id, id),
         eq(settlements.cycleId, cycleId),
-        draftCondition,
+        eq(settlements.status, "draft"),
+        open,
       );
-      const target = sql`${db.select({ id: settlements.id }).from(settlements).where(condition)}`;
-      // 後ろのステップに進んでから手前を修正しても再開位置は戻さない。
-      const currentStep = sql`max(current_step, ${write.step + 1})`;
-      const update = db.update(settlements);
+      const target = sql`(SELECT id FROM settlements WHERE id=${id} AND cycle_id=${cycleId} AND status='draft' AND ${open})`;
       switch (write.step) {
         case 1: {
-          const rows = await update
+          const rows = await db
+            .update(settlements)
             .set({
-              currentStep,
               salary: write.salary,
               extraIncome: write.extraIncome,
               extraIncomeMemo: write.extraIncomeMemo,
+              currentStep: sql`max(${settlements.currentStep}, 2)`,
             })
-            .where(condition)
+            .where(active)
             .returning({ id: settlements.id });
-          return rows.length > 0;
+          return rows.length === 1;
         }
         case 2: {
-          const [rows] = await db.batch([
-            update.set({ currentStep }).where(condition).returning({ id: settlements.id }),
+          const [, , rows] = await db.batch([
             db
               .delete(settlementCostLines)
-              .where(sql`${settlementCostLines.settlementId} = (${target})`),
-            insertLines(target, write.lines),
+              .where(sql`${settlementCostLines.settlementId} = ${target}`),
+            db.insert(settlementCostLines).select(
+              sql`SELECT NULL, s.id, j.value ->> '$.source', j.value ->> '$.recurringCostId', j.value ->> '$.ruleKind',
+                j.value ->> '$.costGroup', j.value ->> '$.name', j.value ->> '$.chargeDay', j.value ->> '$.renewalMonth',
+                j.value ->> '$.annualAmount', j.value ->> '$.amount',
+                j.value ->> '$.confirmed', j.value ->> '$.edited', j.key
+              FROM settlements s CROSS JOIN json_each(${writeCostLines(write.lines)}) j
+              WHERE s.id = ${target}`,
+            ),
+            db
+              .update(settlements)
+              .set({ currentStep: sql`max(${settlements.currentStep}, 3)` })
+              .where(active)
+              .returning({ id: settlements.id }),
           ]);
-          return rows.length > 0;
+          return rows.length === 1;
         }
         case 3: {
-          const count = db
-            .select({ count: cycles.debitChangeCount })
-            .from(cycles)
-            .where(eq(cycles.id, cycleId));
-          const rows = await update
-            .set({
-              currentStep,
-              debitActualBalance: write.balance,
-              debitBalanceChangeCount: sql`(${count})`,
-            })
-            .where(condition)
-            .returning({ id: settlements.id });
-          return rows.length > 0;
-        }
-        case 4: {
-          const rows = await update
-            .set({
-              currentStep,
-              externalRecordedTotal: write.recordedTotal,
-              externalActual: write.actual,
-            })
-            .where(and(condition, sql`(${externalSum(cycleId)}) = ${write.recordedTotal}`))
-            .returning({ id: settlements.id });
-          return rows.length > 0;
+          const [, , rows] = await db.batch([
+            db
+              .delete(settlementBalances)
+              .where(sql`${settlementBalances.settlementId} = ${target}`),
+            db.insert(settlementBalances).select(
+              sql`SELECT NULL, s.id, j.value ->> '$.place', j.value ->> '$.cardId', j.value ->> '$.name', j.value ->> '$.amount'
+              FROM settlements s CROSS JOIN json_each(${writeBalances(write.balances)}) j
+              WHERE s.id = ${target}`,
+            ),
+            db
+              .update(settlements)
+              .set({
+                balancesChangeCount: sql`(SELECT expense_change_count FROM cycles WHERE id=${cycleId})`,
+                currentStep: sql`max(${settlements.currentStep}, 4)`,
+              })
+              .where(active)
+              .returning({ id: settlements.id }),
+          ]);
+          return rows.length === 1;
         }
       }
     },
+    ...settlementCompletionRepository(db),
+    ...settlementHistoryRepository(db),
   };
 };

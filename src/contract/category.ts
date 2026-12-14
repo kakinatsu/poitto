@@ -1,7 +1,5 @@
 import { z } from "zod";
-import { nonNegativeInputAmount } from "./amount";
 import { entityId } from "./id";
-import { PaymentKind } from "./payment-kind";
 import { name } from "./text";
 
 /**
@@ -10,13 +8,11 @@ import { name } from "./text";
  */
 export const CATEGORIES_MAX = 100;
 
-// カテゴリの項目（要件 §5.4、schema §3.2）
+// カテゴリの項目（要件 §5.4、schema §3.3）
 const categoryShape = {
   name,
-  defaultPaymentKind: PaymentKind,
-  /** 個別枠（1 サイクルあたり）。null は枠なし */
-  cycleLimit: nonNegativeInputAmount.nullable(),
-  countsTowardDailyCap: z.boolean(),
+  /** 属する予算の枠（必須） */
+  budgetBoxId: entityId,
   /** アーカイブ済み（画面から隠す。物理削除はしない。schema §1.6） */
   archived: z.boolean(),
 };

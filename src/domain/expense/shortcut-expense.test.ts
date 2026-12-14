@@ -12,27 +12,25 @@ import { resolveShortcutExpense, type ShortcutExpenseInput } from "./shortcut-ex
 const text = (value: string) => NonEmptyText.of(value).unwrap();
 const zero = Yen.zero;
 const today = PlainDate.of(2026, 12, 8).unwrap();
+const boxId = Id.of<"BudgetBox">(2).unwrap();
 const cycle: OpenCycle = {
   status: "open",
   id: Id.of<"Cycle">(7).unwrap(),
   startedAt: Instant.of(0).unwrap(),
-  debitOpeningBalance: zero,
-  variableBudget: zero,
-  debitChangeCount: 0,
+  openingNetBalance: Yen.signedBounded(0).unwrap(),
+  boxes: [],
+  expenseChangeCount: 0,
 };
 const food: Category = {
   id: Id.of<"Category">(1).unwrap(),
   name: text("Cafe"),
-  defaultPaymentKind: "debit",
-  cycleLimit: null,
-  countsTowardDailyCap: false,
+  budgetBoxId: boxId,
   archivedAt: null,
 };
 const travel: Category = {
   ...food,
   id: Id.of<"Category">(2).unwrap(),
   name: text("交通費"),
-  defaultPaymentKind: "external",
 };
 const archived: Category = {
   ...food,
@@ -44,7 +42,6 @@ const categories = [food, travel, archived];
 const input: ShortcutExpenseInput = {
   amount: Yen.input.positive(300).unwrap(),
   category: null,
-  paymentKind: null,
   memo: null,
 };
 const resolve = (overrides: Partial<ShortcutExpenseInput>, shortcutDefaultCategoryId = travel.id) =>
@@ -58,7 +55,7 @@ const resolve = (overrides: Partial<ShortcutExpenseInput>, shortcutDefaultCatego
   );
 
 describe("resolveShortcutExpense", () => {
-  it("既定カテゴリを ID で選び、その既定の支払方法と JST の登録日で保存する", () => {
+  it("既定カテゴリを ID で選び、ポイント 0 と JST の登録日で保存する", () => {
     expect(resolve({})).toEqual(
       Result.ok({
         categoryName: "交通費",
@@ -66,8 +63,7 @@ describe("resolveShortcutExpense", () => {
           cycleId: 7,
           categoryId: 2,
           occurredOn: today,
-          amount: 300,
-          paymentKind: "external",
+          spent: { amount: 300, pointsUsed: 0 },
           memo: null,
           source: "shortcut",
         },
@@ -75,9 +71,9 @@ describe("resolveShortcutExpense", () => {
     );
   });
 
-  it("指定したカテゴリを完全一致で探し、支払方法の指定を優先する", () => {
+  it("指定したカテゴリを完全一致で探す", () => {
     const r = resolveShortcutExpense(
-      { ...input, category: text(" Cafe "), paymentKind: "external", memo: text("昼") },
+      { ...input, category: text(" Cafe "), memo: text("昼") },
       { shortcutDefaultCategoryId: null },
       categories,
       cycle,
@@ -91,8 +87,7 @@ describe("resolveShortcutExpense", () => {
           cycleId: 7,
           categoryId: 1,
           occurredOn: today,
-          amount: 300,
-          paymentKind: "external",
+          spent: { amount: 300, pointsUsed: 0 },
           memo: "昼",
           source: "shortcut",
         },

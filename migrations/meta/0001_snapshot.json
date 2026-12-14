@@ -1,9 +1,126 @@
 {
-  "id": "e012dac4-11bf-40db-88bc-a82223921fef",
-  "prevId": "41fce7b2-b26b-4b74-a1c0-14b5aa76b008",
+  "id": "62e2ab6d-e910-4145-9750-6ecabb5f6e74",
+  "prevId": "ce871bc0-0343-42c7-9d01-246d22e91b58",
   "version": "6",
   "dialect": "sqlite",
   "tables": {
+    "budget_boxes": {
+      "name": "budget_boxes",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "amount": {
+          "name": "amount",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "sort_order": {
+          "name": "sort_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "budget_boxes_name_unique": {
+          "name": "budget_boxes_name_unique",
+          "columns": [
+            "name"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "budget_boxes_name_check": {
+          "name": "budget_boxes_name_check",
+          "value": "length(CAST(trim(\"budget_boxes\".\"name\") AS BLOB)) > 0"
+        },
+        "budget_boxes_kind_check": {
+          "name": "budget_boxes_kind_check",
+          "value": "\"budget_boxes\".\"kind\" IN ('weekday','period')"
+        },
+        "budget_boxes_amount_check": {
+          "name": "budget_boxes_amount_check",
+          "value": "typeof(\"budget_boxes\".\"amount\") = 'integer' AND \"budget_boxes\".\"amount\" BETWEEN 0 AND 100000000"
+        }
+      }
+    },
+    "cards": {
+      "name": "cards",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "sort_order": {
+          "name": "sort_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "cards_name_unique": {
+          "name": "cards_name_unique",
+          "columns": [
+            "name"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "cards_name_check": {
+          "name": "cards_name_check",
+          "value": "length(CAST(trim(\"cards\".\"name\") AS BLOB)) > 0"
+        }
+      }
+    },
     "categories": {
       "name": "categories",
       "columns": {
@@ -21,22 +138,8 @@
           "notNull": true,
           "autoincrement": false
         },
-        "default_payment_kind": {
-          "name": "default_payment_kind",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "cycle_limit": {
-          "name": "cycle_limit",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "counts_toward_daily_cap": {
-          "name": "counts_toward_daily_cap",
+        "budget_box_id": {
+          "name": "budget_box_id",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
@@ -64,27 +167,141 @@
             "name"
           ],
           "isUnique": true
+        },
+        "categories_budget_box": {
+          "name": "categories_budget_box",
+          "columns": [
+            "budget_box_id"
+          ],
+          "isUnique": false
         }
       },
-      "foreignKeys": {},
+      "foreignKeys": {
+        "categories_budget_box_id_budget_boxes_id_fk": {
+          "name": "categories_budget_box_id_budget_boxes_id_fk",
+          "tableFrom": "categories",
+          "columnsFrom": [
+            "budget_box_id"
+          ],
+          "tableTo": "budget_boxes",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {
         "categories_name_check": {
           "name": "categories_name_check",
-          "value": "length(trim(\"categories\".\"name\")) > 0"
+          "value": "length(CAST(trim(\"categories\".\"name\") AS BLOB)) > 0"
+        }
+      }
+    },
+    "cycle_budget_boxes": {
+      "name": "cycle_budget_boxes",
+      "columns": {
+        "cycle_id": {
+          "name": "cycle_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
         },
-        "categories_default_payment_kind_check": {
-          "name": "categories_default_payment_kind_check",
-          "value": "\"categories\".\"default_payment_kind\" IN ('debit','external')"
+        "budget_box_id": {
+          "name": "budget_box_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
         },
-        "categories_cycle_limit_check": {
-          "name": "categories_cycle_limit_check",
-          "value": "\"categories\".\"cycle_limit\" IS NULL OR \"categories\".\"cycle_limit\" BETWEEN 0 AND 100000000"
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
         },
-        "categories_counts_toward_daily_cap_check": {
-          "name": "categories_counts_toward_daily_cap_check",
-          "value": "\"categories\".\"counts_toward_daily_cap\" IN (0,1)"
+        "daily_amount": {
+          "name": "daily_amount",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "cycle_amount": {
+          "name": "cycle_amount",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "cycle_budget_boxes_budget_box": {
+          "name": "cycle_budget_boxes_budget_box",
+          "columns": [
+            "budget_box_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "cycle_budget_boxes_cycle_id_cycles_id_fk": {
+          "name": "cycle_budget_boxes_cycle_id_cycles_id_fk",
+          "tableFrom": "cycle_budget_boxes",
+          "columnsFrom": [
+            "cycle_id"
+          ],
+          "tableTo": "cycles",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "cycle_budget_boxes_budget_box_id_budget_boxes_id_fk": {
+          "name": "cycle_budget_boxes_budget_box_id_budget_boxes_id_fk",
+          "tableFrom": "cycle_budget_boxes",
+          "columnsFrom": [
+            "budget_box_id"
+          ],
+          "tableTo": "budget_boxes",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {
+        "cycle_budget_boxes_cycle_id_budget_box_id_pk": {
+          "columns": [
+            "cycle_id",
+            "budget_box_id"
+          ],
+          "name": "cycle_budget_boxes_cycle_id_budget_box_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "cycle_budget_boxes_kind_check": {
+          "name": "cycle_budget_boxes_kind_check",
+          "value": "\"cycle_budget_boxes\".\"kind\" IN ('weekday','period')"
+        },
+        "cycle_budget_boxes_daily_amount_check": {
+          "name": "cycle_budget_boxes_daily_amount_check",
+          "value": "\"cycle_budget_boxes\".\"daily_amount\" IS NULL OR (typeof(\"cycle_budget_boxes\".\"daily_amount\") = 'integer' AND \"cycle_budget_boxes\".\"daily_amount\" BETWEEN 0 AND 100000000)"
+        },
+        "cycle_budget_boxes_cycle_amount_check": {
+          "name": "cycle_budget_boxes_cycle_amount_check",
+          "value": "typeof(\"cycle_budget_boxes\".\"cycle_amount\") = 'integer' AND \"cycle_budget_boxes\".\"cycle_amount\" >= 0"
+        },
+        "cycle_budget_boxes_kind_columns_check": {
+          "name": "cycle_budget_boxes_kind_columns_check",
+          "value": "(\"cycle_budget_boxes\".\"kind\" = 'weekday' AND \"cycle_budget_boxes\".\"daily_amount\" IS NOT NULL) OR (\"cycle_budget_boxes\".\"kind\" = 'period' AND \"cycle_budget_boxes\".\"daily_amount\" IS NULL)"
         }
       }
     },
@@ -105,22 +322,15 @@
           "notNull": true,
           "autoincrement": false
         },
-        "debit_opening_balance": {
-          "name": "debit_opening_balance",
+        "opening_net_balance": {
+          "name": "opening_net_balance",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
         },
-        "variable_budget": {
-          "name": "variable_budget",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "debit_change_count": {
-          "name": "debit_change_count",
+        "expense_change_count": {
+          "name": "expense_change_count",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
@@ -133,11 +343,19 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "reflection_started": {
+          "name": "reflection_started",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
         }
       },
       "indexes": {
-        "cycles_one_open": {
-          "name": "cycles_one_open",
+        "cycles_single_open": {
+          "name": "cycles_single_open",
           "columns": [
             "(1)"
           ],
@@ -149,99 +367,17 @@
       "compositePrimaryKeys": {},
       "uniqueConstraints": {},
       "checkConstraints": {
-        "cycles_debit_opening_balance_check": {
-          "name": "cycles_debit_opening_balance_check",
-          "value": "\"cycles\".\"debit_opening_balance\" BETWEEN 0 AND 100000000"
+        "cycles_opening_net_balance_check": {
+          "name": "cycles_opening_net_balance_check",
+          "value": "typeof(\"cycles\".\"opening_net_balance\") = 'integer'"
         },
-        "cycles_variable_budget_check": {
-          "name": "cycles_variable_budget_check",
-          "value": "\"cycles\".\"variable_budget\" BETWEEN 0 AND 100000000"
-        }
-      }
-    },
-    "debit_top_ups": {
-      "name": "debit_top_ups",
-      "columns": {
-        "id": {
-          "name": "id",
-          "type": "integer",
-          "primaryKey": true,
-          "notNull": true,
-          "autoincrement": false
+        "cycles_expense_change_count_check": {
+          "name": "cycles_expense_change_count_check",
+          "value": "typeof(\"cycles\".\"expense_change_count\") = 'integer' AND \"cycles\".\"expense_change_count\" >= 0"
         },
-        "cycle_id": {
-          "name": "cycle_id",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "occurred_on": {
-          "name": "occurred_on",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "amount": {
-          "name": "amount",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "memo": {
-          "name": "memo",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": false,
-          "autoincrement": false
-        },
-        "created_at": {
-          "name": "created_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "updated_at": {
-          "name": "updated_at",
-          "type": "text",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        }
-      },
-      "indexes": {
-        "debit_top_ups_cycle": {
-          "name": "debit_top_ups_cycle",
-          "columns": [
-            "cycle_id"
-          ],
-          "isUnique": false
-        }
-      },
-      "foreignKeys": {
-        "debit_top_ups_cycle_id_cycles_id_fk": {
-          "name": "debit_top_ups_cycle_id_cycles_id_fk",
-          "tableFrom": "debit_top_ups",
-          "columnsFrom": [
-            "cycle_id"
-          ],
-          "tableTo": "cycles",
-          "columnsTo": [
-            "id"
-          ],
-          "onUpdate": "no action",
-          "onDelete": "no action"
-        }
-      },
-      "compositePrimaryKeys": {},
-      "uniqueConstraints": {},
-      "checkConstraints": {
-        "debit_top_ups_amount_check": {
-          "name": "debit_top_ups_amount_check",
-          "value": "\"debit_top_ups\".\"amount\" BETWEEN 1 AND 100000000"
+        "cycles_reflection_started_check": {
+          "name": "cycles_reflection_started_check",
+          "value": "\"cycles\".\"reflection_started\" IN (0,1)"
         }
       }
     },
@@ -276,16 +412,17 @@
           "notNull": true,
           "autoincrement": false
         },
-        "category_id": {
-          "name": "category_id",
+        "points_used": {
+          "name": "points_used",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
+          "autoincrement": false,
+          "default": 0
         },
-        "payment_kind": {
-          "name": "payment_kind",
-          "type": "text",
+        "category_id": {
+          "name": "category_id",
+          "type": "integer",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
@@ -334,11 +471,11 @@
           ],
           "isUnique": true
         },
-        "expenses_cycle_payment": {
-          "name": "expenses_cycle_payment",
+        "expenses_cycle_category": {
+          "name": "expenses_cycle_category",
           "columns": [
             "cycle_id",
-            "payment_kind"
+            "category_id"
           ],
           "isUnique": false
         },
@@ -369,7 +506,7 @@
             "id"
           ],
           "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "restrict"
         },
         "expenses_category_id_categories_id_fk": {
           "name": "expenses_category_id_categories_id_fk",
@@ -382,7 +519,7 @@
             "id"
           ],
           "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
@@ -390,17 +527,243 @@
       "checkConstraints": {
         "expenses_amount_check": {
           "name": "expenses_amount_check",
-          "value": "\"expenses\".\"amount\" BETWEEN 1 AND 100000000"
+          "value": "typeof(\"expenses\".\"amount\") = 'integer' AND \"expenses\".\"amount\" BETWEEN 0 AND 100000000"
         },
-        "expenses_payment_kind_check": {
-          "name": "expenses_payment_kind_check",
-          "value": "\"expenses\".\"payment_kind\" IN ('debit','external')"
+        "expenses_points_used_check": {
+          "name": "expenses_points_used_check",
+          "value": "typeof(\"expenses\".\"points_used\") = 'integer' AND \"expenses\".\"points_used\" BETWEEN 0 AND 100000000"
+        },
+        "expenses_spent_check": {
+          "name": "expenses_spent_check",
+          "value": "\"expenses\".\"amount\" + \"expenses\".\"points_used\" >= 1"
         },
         "expenses_source_check": {
           "name": "expenses_source_check",
           "value": "\"expenses\".\"source\" IN ('web','shortcut')"
         }
       }
+    },
+    "push_subscriptions": {
+      "name": "push_subscriptions",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "endpoint": {
+          "name": "endpoint",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "p256dh": {
+          "name": "p256dh",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "auth": {
+          "name": "auth",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "created_at": {
+          "name": "created_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "push_subscriptions_endpoint_unique": {
+          "name": "push_subscriptions_endpoint_unique",
+          "columns": [
+            "endpoint"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {}
+    },
+    "recurring_costs": {
+      "name": "recurring_costs",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "cost_group": {
+          "name": "cost_group",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "amount": {
+          "name": "amount",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "renewal_month": {
+          "name": "renewal_month",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "charge_day": {
+          "name": "charge_day",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "sort_order": {
+          "name": "sort_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "archived_at": {
+          "name": "archived_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {},
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "recurring_costs_name_check": {
+          "name": "recurring_costs_name_check",
+          "value": "length(CAST(trim(\"recurring_costs\".\"name\") AS BLOB)) > 0"
+        },
+        "recurring_costs_group_check": {
+          "name": "recurring_costs_group_check",
+          "value": "\"recurring_costs\".\"cost_group\" IN ('living','subscription','debt_minimum','other')"
+        },
+        "recurring_costs_kind_check": {
+          "name": "recurring_costs_kind_check",
+          "value": "\"recurring_costs\".\"kind\" IN ('fixed','annual_reserve','variable','occasional')"
+        },
+        "recurring_costs_amount_check": {
+          "name": "recurring_costs_amount_check",
+          "value": "\"recurring_costs\".\"amount\" IS NULL OR (typeof(\"recurring_costs\".\"amount\") = 'integer' AND \"recurring_costs\".\"amount\" BETWEEN 0 AND 100000000)"
+        },
+        "recurring_costs_renewal_month_check": {
+          "name": "recurring_costs_renewal_month_check",
+          "value": "\"recurring_costs\".\"renewal_month\" IS NULL OR (typeof(\"recurring_costs\".\"renewal_month\") = 'integer' AND \"recurring_costs\".\"renewal_month\" BETWEEN 1 AND 12)"
+        },
+        "recurring_costs_charge_day_check": {
+          "name": "recurring_costs_charge_day_check",
+          "value": "typeof(\"recurring_costs\".\"charge_day\") = 'integer' AND \"recurring_costs\".\"charge_day\" BETWEEN 1 AND 31"
+        },
+        "recurring_costs_kind_columns_check": {
+          "name": "recurring_costs_kind_columns_check",
+          "value": "(\"recurring_costs\".\"kind\" = 'fixed' AND \"recurring_costs\".\"amount\" IS NOT NULL AND \"recurring_costs\".\"renewal_month\" IS NULL)\n        OR (\"recurring_costs\".\"kind\" = 'annual_reserve' AND \"recurring_costs\".\"amount\" IS NOT NULL AND \"recurring_costs\".\"amount\" >= 1 AND \"recurring_costs\".\"renewal_month\" IS NOT NULL)\n        OR (\"recurring_costs\".\"kind\" IN ('variable','occasional') AND \"recurring_costs\".\"renewal_month\" IS NULL)"
+        }
+      }
+    },
+    "reflection_deliveries": {
+      "name": "reflection_deliveries",
+      "columns": {
+        "cycle_id": {
+          "name": "cycle_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "subscription_id": {
+          "name": "subscription_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "claimed": {
+          "name": "claimed",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        }
+      },
+      "indexes": {},
+      "foreignKeys": {
+        "reflection_deliveries_cycle_id_cycles_id_fk": {
+          "name": "reflection_deliveries_cycle_id_cycles_id_fk",
+          "tableFrom": "reflection_deliveries",
+          "columnsFrom": [
+            "cycle_id"
+          ],
+          "tableTo": "cycles",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        },
+        "reflection_deliveries_subscription_id_push_subscriptions_id_fk": {
+          "name": "reflection_deliveries_subscription_id_push_subscriptions_id_fk",
+          "tableFrom": "reflection_deliveries",
+          "columnsFrom": [
+            "subscription_id"
+          ],
+          "tableTo": "push_subscriptions",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "cascade"
+        }
+      },
+      "compositePrimaryKeys": {
+        "reflection_deliveries_cycle_id_subscription_id_pk": {
+          "columns": [
+            "cycle_id",
+            "subscription_id"
+          ],
+          "name": "reflection_deliveries_cycle_id_subscription_id_pk"
+        }
+      },
+      "uniqueConstraints": {},
+      "checkConstraints": {}
     },
     "settings": {
       "name": "settings",
@@ -417,20 +780,6 @@
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
-          "autoincrement": false
-        },
-        "variable_budget": {
-          "name": "variable_budget",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "daily_cap_amount": {
-          "name": "daily_cap_amount",
-          "type": "integer",
-          "primaryKey": false,
-          "notNull": false,
           "autoincrement": false
         },
         "payday": {
@@ -450,13 +799,6 @@
         "push_enabled": {
           "name": "push_enabled",
           "type": "integer",
-          "primaryKey": false,
-          "notNull": true,
-          "autoincrement": false
-        },
-        "external_payment_label": {
-          "name": "external_payment_label",
-          "type": "text",
           "primaryKey": false,
           "notNull": true,
           "autoincrement": false
@@ -496,8 +838,32 @@
           "notNull": false,
           "autoincrement": false
         },
+        "budget_box_revision": {
+          "name": "budget_box_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
         "category_revision": {
           "name": "category_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "recurring_cost_revision": {
+          "name": "recurring_cost_revision",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "card_revision": {
+          "name": "card_revision",
           "type": "integer",
           "primaryKey": false,
           "notNull": true,
@@ -525,7 +891,7 @@
             "id"
           ],
           "onUpdate": "no action",
-          "onDelete": "no action"
+          "onDelete": "restrict"
         }
       },
       "compositePrimaryKeys": {},
@@ -535,21 +901,25 @@
           "name": "settings_id_check",
           "value": "\"settings\".\"id\" = 1"
         },
+        "settings_budget_box_revision_check": {
+          "name": "settings_budget_box_revision_check",
+          "value": "\"settings\".\"budget_box_revision\" >= 0"
+        },
         "settings_category_revision_check": {
           "name": "settings_category_revision_check",
           "value": "\"settings\".\"category_revision\" >= 0"
         },
+        "settings_recurring_cost_revision_check": {
+          "name": "settings_recurring_cost_revision_check",
+          "value": "\"settings\".\"recurring_cost_revision\" >= 0"
+        },
+        "settings_card_revision_check": {
+          "name": "settings_card_revision_check",
+          "value": "\"settings\".\"card_revision\" >= 0"
+        },
         "settings_default_salary_check": {
           "name": "settings_default_salary_check",
           "value": "\"settings\".\"default_salary\" BETWEEN 0 AND 100000000"
-        },
-        "settings_variable_budget_check": {
-          "name": "settings_variable_budget_check",
-          "value": "\"settings\".\"variable_budget\" BETWEEN 0 AND 100000000"
-        },
-        "settings_daily_cap_amount_check": {
-          "name": "settings_daily_cap_amount_check",
-          "value": "\"settings\".\"daily_cap_amount\" IS NULL OR \"settings\".\"daily_cap_amount\" BETWEEN 0 AND 100000000"
         },
         "settings_payday_check": {
           "name": "settings_payday_check",
@@ -562,10 +932,6 @@
         "settings_push_enabled_check": {
           "name": "settings_push_enabled_check",
           "value": "\"settings\".\"push_enabled\" IN (0,1)"
-        },
-        "settings_external_payment_label_check": {
-          "name": "settings_external_payment_label_check",
-          "value": "length(trim(\"settings\".\"external_payment_label\")) > 0"
         },
         "settings_sweep_rule_check": {
           "name": "settings_sweep_rule_check",
@@ -581,7 +947,622 @@
         },
         "settings_sweep_rule_columns_check": {
           "name": "settings_sweep_rule_columns_check",
-          "value": "(\"settings\".\"sweep_rule\" = 'savings_only' AND \"settings\".\"sweep_repay_label\" IS NULL AND \"settings\".\"sweep_repay_fixed\" IS NULL AND \"settings\".\"sweep_repay_ratio_bp\" IS NULL)\n        OR (\"settings\".\"sweep_rule\" = 'fixed' AND \"settings\".\"sweep_repay_label\" IS NOT NULL AND length(trim(\"settings\".\"sweep_repay_label\")) > 0 AND \"settings\".\"sweep_repay_fixed\" IS NOT NULL AND \"settings\".\"sweep_repay_ratio_bp\" IS NULL)\n        OR (\"settings\".\"sweep_rule\" = 'ratio' AND \"settings\".\"sweep_repay_label\" IS NOT NULL AND length(trim(\"settings\".\"sweep_repay_label\")) > 0 AND \"settings\".\"sweep_repay_ratio_bp\" IS NOT NULL AND \"settings\".\"sweep_repay_fixed\" IS NULL)"
+          "value": "(\"settings\".\"sweep_rule\" = 'savings_only' AND \"settings\".\"sweep_repay_label\" IS NULL AND \"settings\".\"sweep_repay_fixed\" IS NULL AND \"settings\".\"sweep_repay_ratio_bp\" IS NULL)\n        OR (\"settings\".\"sweep_rule\" = 'fixed' AND \"settings\".\"sweep_repay_label\" IS NOT NULL AND length(CAST(trim(\"settings\".\"sweep_repay_label\") AS BLOB)) > 0 AND \"settings\".\"sweep_repay_fixed\" IS NOT NULL AND \"settings\".\"sweep_repay_ratio_bp\" IS NULL)\n        OR (\"settings\".\"sweep_rule\" = 'ratio' AND \"settings\".\"sweep_repay_label\" IS NOT NULL AND length(CAST(trim(\"settings\".\"sweep_repay_label\") AS BLOB)) > 0 AND \"settings\".\"sweep_repay_fixed\" IS NULL AND \"settings\".\"sweep_repay_ratio_bp\" IS NOT NULL)"
+        }
+      }
+    },
+    "settlement_balances": {
+      "name": "settlement_balances",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "settlement_id": {
+          "name": "settlement_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "place": {
+          "name": "place",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "card_id": {
+          "name": "card_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "amount": {
+          "name": "amount",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "settlement_balances_settlement": {
+          "name": "settlement_balances_settlement",
+          "columns": [
+            "settlement_id"
+          ],
+          "isUnique": false
+        },
+        "settlement_balances_card": {
+          "name": "settlement_balances_card",
+          "columns": [
+            "card_id"
+          ],
+          "isUnique": false
+        },
+        "settlement_balances_place_unique": {
+          "name": "settlement_balances_place_unique",
+          "columns": [
+            "settlement_id",
+            "place"
+          ],
+          "where": "\"settlement_balances\".\"place\" <> 'card'",
+          "isUnique": true
+        },
+        "settlement_balances_card_unique": {
+          "name": "settlement_balances_card_unique",
+          "columns": [
+            "settlement_id",
+            "card_id"
+          ],
+          "where": "\"settlement_balances\".\"place\" = 'card'",
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "settlement_balances_settlement_id_settlements_id_fk": {
+          "name": "settlement_balances_settlement_id_settlements_id_fk",
+          "tableFrom": "settlement_balances",
+          "columnsFrom": [
+            "settlement_id"
+          ],
+          "tableTo": "settlements",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "settlement_balances_card_id_cards_id_fk": {
+          "name": "settlement_balances_card_id_cards_id_fk",
+          "tableFrom": "settlement_balances",
+          "columnsFrom": [
+            "card_id"
+          ],
+          "tableTo": "cards",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "settlement_balances_place_check": {
+          "name": "settlement_balances_place_check",
+          "value": "\"settlement_balances\".\"place\" IN ('main','debit','suica','paypay','cash','card')"
+        },
+        "settlement_balances_amount_check": {
+          "name": "settlement_balances_amount_check",
+          "value": "typeof(\"settlement_balances\".\"amount\") = 'integer' AND \"settlement_balances\".\"amount\" BETWEEN 0 AND 100000000"
+        },
+        "settlement_balances_card_columns_check": {
+          "name": "settlement_balances_card_columns_check",
+          "value": "(\"settlement_balances\".\"place\" = 'card' AND \"settlement_balances\".\"card_id\" IS NOT NULL AND \"settlement_balances\".\"name\" IS NOT NULL AND length(CAST(trim(\"settlement_balances\".\"name\") AS BLOB)) > 0)\n      OR (\"settlement_balances\".\"place\" <> 'card' AND \"settlement_balances\".\"card_id\" IS NULL AND \"settlement_balances\".\"name\" IS NULL)"
+        }
+      }
+    },
+    "settlement_cost_lines": {
+      "name": "settlement_cost_lines",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "settlement_id": {
+          "name": "settlement_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "source": {
+          "name": "source",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "recurring_cost_id": {
+          "name": "recurring_cost_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "rule_kind": {
+          "name": "rule_kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "cost_group": {
+          "name": "cost_group",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "name": {
+          "name": "name",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "charge_day": {
+          "name": "charge_day",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "renewal_month": {
+          "name": "renewal_month",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "annual_amount": {
+          "name": "annual_amount",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "amount": {
+          "name": "amount",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "confirmed": {
+          "name": "confirmed",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "edited": {
+          "name": "edited",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "sort_order": {
+          "name": "sort_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "settlement_cost_lines_settlement": {
+          "name": "settlement_cost_lines_settlement",
+          "columns": [
+            "settlement_id"
+          ],
+          "isUnique": false
+        },
+        "settlement_cost_lines_recurring_cost": {
+          "name": "settlement_cost_lines_recurring_cost",
+          "columns": [
+            "recurring_cost_id"
+          ],
+          "isUnique": false
+        },
+        "settlement_cost_lines_settlement_recurring_unique": {
+          "name": "settlement_cost_lines_settlement_recurring_unique",
+          "columns": [
+            "settlement_id",
+            "recurring_cost_id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "settlement_cost_lines_settlement_id_settlements_id_fk": {
+          "name": "settlement_cost_lines_settlement_id_settlements_id_fk",
+          "tableFrom": "settlement_cost_lines",
+          "columnsFrom": [
+            "settlement_id"
+          ],
+          "tableTo": "settlements",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        },
+        "settlement_cost_lines_recurring_cost_id_recurring_costs_id_fk": {
+          "name": "settlement_cost_lines_recurring_cost_id_recurring_costs_id_fk",
+          "tableFrom": "settlement_cost_lines",
+          "columnsFrom": [
+            "recurring_cost_id"
+          ],
+          "tableTo": "recurring_costs",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "settlement_cost_lines_source_check": {
+          "name": "settlement_cost_lines_source_check",
+          "value": "\"settlement_cost_lines\".\"source\" IN ('recurring_cost','adhoc')"
+        },
+        "settlement_cost_lines_source_columns_check": {
+          "name": "settlement_cost_lines_source_columns_check",
+          "value": "(\"settlement_cost_lines\".\"source\" = 'recurring_cost'\n        AND \"settlement_cost_lines\".\"recurring_cost_id\" IS NOT NULL\n        AND \"settlement_cost_lines\".\"rule_kind\" IN ('fixed','annual_reserve','variable','occasional')\n        AND \"settlement_cost_lines\".\"cost_group\" IN ('living','subscription','debt_minimum','other')\n        AND \"settlement_cost_lines\".\"charge_day\" IS NOT NULL AND typeof(\"settlement_cost_lines\".\"charge_day\") = 'integer' AND \"settlement_cost_lines\".\"charge_day\" BETWEEN 1 AND 31)\n      OR (\"settlement_cost_lines\".\"source\" = 'adhoc'\n        AND \"settlement_cost_lines\".\"recurring_cost_id\" IS NULL\n        AND \"settlement_cost_lines\".\"rule_kind\" IS NULL\n        AND \"settlement_cost_lines\".\"cost_group\" IS NULL\n        AND \"settlement_cost_lines\".\"charge_day\" IS NULL)"
+        },
+        "settlement_cost_lines_annual_columns_check": {
+          "name": "settlement_cost_lines_annual_columns_check",
+          "value": "(\"settlement_cost_lines\".\"rule_kind\" = 'annual_reserve'\n        AND \"settlement_cost_lines\".\"renewal_month\" IS NOT NULL AND typeof(\"settlement_cost_lines\".\"renewal_month\") = 'integer' AND \"settlement_cost_lines\".\"renewal_month\" BETWEEN 1 AND 12\n        AND \"settlement_cost_lines\".\"annual_amount\" IS NOT NULL AND typeof(\"settlement_cost_lines\".\"annual_amount\") = 'integer' AND \"settlement_cost_lines\".\"annual_amount\" BETWEEN 1 AND 100000000)\n      OR (coalesce(\"settlement_cost_lines\".\"rule_kind\" <> 'annual_reserve', 1)\n        AND \"settlement_cost_lines\".\"renewal_month\" IS NULL\n        AND \"settlement_cost_lines\".\"annual_amount\" IS NULL)"
+        },
+        "settlement_cost_lines_amount_columns_check": {
+          "name": "settlement_cost_lines_amount_columns_check",
+          "value": "(\"settlement_cost_lines\".\"confirmed\" = 1 AND \"settlement_cost_lines\".\"amount\" IS NOT NULL AND typeof(\"settlement_cost_lines\".\"amount\") = 'integer' AND \"settlement_cost_lines\".\"amount\" BETWEEN 0 AND 100000000)\n      OR (\"settlement_cost_lines\".\"confirmed\" = 0 AND \"settlement_cost_lines\".\"amount\" IS NULL AND \"settlement_cost_lines\".\"edited\" = 0 AND \"settlement_cost_lines\".\"rule_kind\" = 'variable')"
+        },
+        "settlement_cost_lines_edited_check": {
+          "name": "settlement_cost_lines_edited_check",
+          "value": "\"settlement_cost_lines\".\"edited\" IN (0,1)"
+        },
+        "settlement_cost_lines_name_check": {
+          "name": "settlement_cost_lines_name_check",
+          "value": "length(CAST(trim(\"settlement_cost_lines\".\"name\") AS BLOB)) > 0"
+        }
+      }
+    },
+    "settlement_transfers": {
+      "name": "settlement_transfers",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "settlement_id": {
+          "name": "settlement_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "kind": {
+          "name": "kind",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "label": {
+          "name": "label",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "amount": {
+          "name": "amount",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "checked_at": {
+          "name": "checked_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "sort_order": {
+          "name": "sort_order",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "settlement_transfers_settlement": {
+          "name": "settlement_transfers_settlement",
+          "columns": [
+            "settlement_id"
+          ],
+          "isUnique": false
+        }
+      },
+      "foreignKeys": {
+        "settlement_transfers_settlement_id_settlements_id_fk": {
+          "name": "settlement_transfers_settlement_id_settlements_id_fk",
+          "tableFrom": "settlement_transfers",
+          "columnsFrom": [
+            "settlement_id"
+          ],
+          "tableTo": "settlements",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "settlement_transfers_kind_check": {
+          "name": "settlement_transfers_kind_check",
+          "value": "\"settlement_transfers\".\"kind\" IN ('debit_refill','debit_return','extra_repayment','savings','savings_withdrawal')"
+        },
+        "settlement_transfers_label_check": {
+          "name": "settlement_transfers_label_check",
+          "value": "(\"settlement_transfers\".\"kind\" = 'extra_repayment' AND \"settlement_transfers\".\"label\" IS NOT NULL AND length(CAST(trim(\"settlement_transfers\".\"label\") AS BLOB)) > 0) OR (\"settlement_transfers\".\"kind\" <> 'extra_repayment' AND \"settlement_transfers\".\"label\" IS NULL)"
+        },
+        "settlement_transfers_amount_check": {
+          "name": "settlement_transfers_amount_check",
+          "value": "typeof(\"settlement_transfers\".\"amount\") = 'integer' AND \"settlement_transfers\".\"amount\" >= 1"
+        }
+      }
+    },
+    "settlements": {
+      "name": "settlements",
+      "columns": {
+        "id": {
+          "name": "id",
+          "type": "integer",
+          "primaryKey": true,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "cycle_id": {
+          "name": "cycle_id",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "status": {
+          "name": "status",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "current_step": {
+          "name": "current_step",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "salary": {
+          "name": "salary",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "extra_income": {
+          "name": "extra_income",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false,
+          "default": 0
+        },
+        "extra_income_memo": {
+          "name": "extra_income_memo",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "balances_change_count": {
+          "name": "balances_change_count",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "next_variable_budget": {
+          "name": "next_variable_budget",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "net_balance": {
+          "name": "net_balance",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "charged_cost_total": {
+          "name": "charged_cost_total",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "previous_outflow": {
+          "name": "previous_outflow",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "expected_net_balance": {
+          "name": "expected_net_balance",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "unrecorded_amount": {
+          "name": "unrecorded_amount",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "flow_sweep": {
+          "name": "flow_sweep",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "main_required": {
+          "name": "main_required",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "total_sweep": {
+          "name": "total_sweep",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "debit_refill": {
+          "name": "debit_refill",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "extra_repayment": {
+          "name": "extra_repayment",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "savings": {
+          "name": "savings",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        },
+        "started_at": {
+          "name": "started_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": true,
+          "autoincrement": false
+        },
+        "completed_at": {
+          "name": "completed_at",
+          "type": "text",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
+        }
+      },
+      "indexes": {
+        "settlements_cycle_id_unique": {
+          "name": "settlements_cycle_id_unique",
+          "columns": [
+            "cycle_id"
+          ],
+          "isUnique": true
+        }
+      },
+      "foreignKeys": {
+        "settlements_cycle_id_cycles_id_fk": {
+          "name": "settlements_cycle_id_cycles_id_fk",
+          "tableFrom": "settlements",
+          "columnsFrom": [
+            "cycle_id"
+          ],
+          "tableTo": "cycles",
+          "columnsTo": [
+            "id"
+          ],
+          "onUpdate": "no action",
+          "onDelete": "restrict"
+        }
+      },
+      "compositePrimaryKeys": {},
+      "uniqueConstraints": {},
+      "checkConstraints": {
+        "settlements_status_check": {
+          "name": "settlements_status_check",
+          "value": "\"settlements\".\"status\" IN ('draft','completed')"
+        },
+        "settlements_current_step_check": {
+          "name": "settlements_current_step_check",
+          "value": "typeof(\"settlements\".\"current_step\") = 'integer' AND \"settlements\".\"current_step\" BETWEEN 1 AND 5"
+        },
+        "settlements_status_columns_check": {
+          "name": "settlements_status_columns_check",
+          "value": "(\"settlements\".\"status\" = 'completed' AND \"settlements\".\"salary\" IS NOT NULL AND \"settlements\".\"balances_change_count\" IS NOT NULL AND \"settlements\".\"next_variable_budget\" IS NOT NULL AND \"settlements\".\"net_balance\" IS NOT NULL AND \"settlements\".\"charged_cost_total\" IS NOT NULL AND \"settlements\".\"previous_outflow\" IS NOT NULL AND \"settlements\".\"expected_net_balance\" IS NOT NULL AND \"settlements\".\"unrecorded_amount\" IS NOT NULL AND \"settlements\".\"flow_sweep\" IS NOT NULL AND \"settlements\".\"main_required\" IS NOT NULL AND \"settlements\".\"total_sweep\" IS NOT NULL AND \"settlements\".\"debit_refill\" IS NOT NULL AND \"settlements\".\"extra_repayment\" IS NOT NULL AND \"settlements\".\"savings\" IS NOT NULL AND \"settlements\".\"completed_at\" IS NOT NULL) OR (\"settlements\".\"status\" = 'draft' AND \"settlements\".\"next_variable_budget\" IS NULL AND \"settlements\".\"net_balance\" IS NULL AND \"settlements\".\"charged_cost_total\" IS NULL AND \"settlements\".\"previous_outflow\" IS NULL AND \"settlements\".\"expected_net_balance\" IS NULL AND \"settlements\".\"unrecorded_amount\" IS NULL AND \"settlements\".\"flow_sweep\" IS NULL AND \"settlements\".\"main_required\" IS NULL AND \"settlements\".\"total_sweep\" IS NULL AND \"settlements\".\"debit_refill\" IS NULL AND \"settlements\".\"extra_repayment\" IS NULL AND \"settlements\".\"savings\" IS NULL AND \"settlements\".\"completed_at\" IS NULL)"
+        },
+        "settlements_input_amounts_check": {
+          "name": "settlements_input_amounts_check",
+          "value": "(\"settlements\".\"salary\" IS NULL OR (typeof(\"settlements\".\"salary\") = 'integer' AND \"settlements\".\"salary\" BETWEEN 0 AND 100000000)) AND (\"settlements\".\"extra_income\" IS NULL OR (typeof(\"settlements\".\"extra_income\") = 'integer' AND \"settlements\".\"extra_income\" BETWEEN 0 AND 100000000))"
+        },
+        "settlements_non_negative_check": {
+          "name": "settlements_non_negative_check",
+          "value": "(\"settlements\".\"balances_change_count\" IS NULL OR (typeof(\"settlements\".\"balances_change_count\") = 'integer' AND \"settlements\".\"balances_change_count\" >= 0)) AND (\"settlements\".\"next_variable_budget\" IS NULL OR (typeof(\"settlements\".\"next_variable_budget\") = 'integer' AND \"settlements\".\"next_variable_budget\" >= 0)) AND (\"settlements\".\"charged_cost_total\" IS NULL OR (typeof(\"settlements\".\"charged_cost_total\") = 'integer' AND \"settlements\".\"charged_cost_total\" >= 0)) AND (\"settlements\".\"main_required\" IS NULL OR (typeof(\"settlements\".\"main_required\") = 'integer' AND \"settlements\".\"main_required\" >= 0)) AND (\"settlements\".\"extra_repayment\" IS NULL OR (typeof(\"settlements\".\"extra_repayment\") = 'integer' AND \"settlements\".\"extra_repayment\" >= 0)) AND (\"settlements\".\"savings\" IS NULL OR (typeof(\"settlements\".\"savings\") = 'integer' AND \"settlements\".\"savings\" >= 0))"
+        },
+        "settlements_signed_integers_check": {
+          "name": "settlements_signed_integers_check",
+          "value": "(\"settlements\".\"net_balance\" IS NULL OR typeof(\"settlements\".\"net_balance\") = 'integer') AND (\"settlements\".\"previous_outflow\" IS NULL OR typeof(\"settlements\".\"previous_outflow\") = 'integer') AND (\"settlements\".\"expected_net_balance\" IS NULL OR typeof(\"settlements\".\"expected_net_balance\") = 'integer') AND (\"settlements\".\"unrecorded_amount\" IS NULL OR typeof(\"settlements\".\"unrecorded_amount\") = 'integer') AND (\"settlements\".\"flow_sweep\" IS NULL OR typeof(\"settlements\".\"flow_sweep\") = 'integer') AND (\"settlements\".\"total_sweep\" IS NULL OR typeof(\"settlements\".\"total_sweep\") = 'integer') AND (\"settlements\".\"debit_refill\" IS NULL OR typeof(\"settlements\".\"debit_refill\") = 'integer')"
         }
       }
     }
@@ -595,7 +1576,7 @@
   },
   "internal": {
     "indexes": {
-      "cycles_one_open": {
+      "cycles_single_open": {
         "columns": {
           "(1)": {
             "isExpression": true

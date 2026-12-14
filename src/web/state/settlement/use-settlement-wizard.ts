@@ -1,6 +1,6 @@
 // 月次精算ウィザード（Step 1〜6）の状態と API 呼び出し（要件 §5.3・§5.9、ui-design §5.2・§6.6）
 import { useEffect, useRef, useState } from "react";
-import { INPUT_AMOUNT_LIMIT, TOTAL_AMOUNT_LIMIT } from "../../../contract/amount";
+import { INPUT_AMOUNT_LIMIT } from "../../../contract/amount";
 import {
   CheckTransferResponse,
   type CompletedSettlement,
@@ -12,7 +12,6 @@ import type {
   UpdateSettlementStep1Request,
   UpdateSettlementStep2Request,
   UpdateSettlementStep3Request,
-  UpdateSettlementStep4Request,
 } from "../../../contract/settlement-draft";
 import {
   GetSettlementDraftResponse,
@@ -79,6 +78,11 @@ export type Step3State = {
   readonly actualBalanceStale: boolean;
   readonly debitActualText: string;
   readonly debitActualError: string | null;
+  readonly main: number;
+  readonly suica: number;
+  readonly paypay: number;
+  readonly cash: number;
+  readonly cards: readonly { readonly cardId: number; readonly unpaid: number }[];
 };
 
 export type Step4State = {
@@ -94,10 +98,10 @@ export type Step4State = {
 export type CompleteConfirmState = {
   readonly lowVariableWarnings: readonly LowVariableItem[];
   readonly samePayPeriod: boolean;
+  readonly unrecordedAmount: number | null;
 };
 
 const INPUT_AMOUNT_ERROR = "0 円以上 1 億円以下の整数で入れてください（例：250,000）。";
-const EXTERNAL_ACTUAL_ERROR = "0 円以上 1 兆円以下の整数で入れてください（例：12,000）。";
 
 const clampDraftStep = (step: number): DraftStep => {
   if (step === 2 || step === 3 || step === 4 || step === 5) {
@@ -123,26 +127,33 @@ const initialStep1State = (draft: SettlementDraftResponse): Step1State => ({
   extraIncomeMemoError: null,
 });
 
-const initialStep3State = (draft: SettlementDraftResponse): Step3State => ({
-  debitOpeningBalance: draft.step3.debitOpeningBalance,
-  topUpTotal: draft.step3.topUpTotal,
-  debitRecordedTotal: draft.step3.debitRecordedTotal,
-  debitTheoreticalBalance: draft.step3.debitTheoreticalBalance,
-  actualBalanceStale: draft.step3.actualBalance?.stale ?? false,
-  debitActualText:
-    draft.step3.actualBalance !== null ? String(draft.step3.actualBalance.value) : "",
-  debitActualError: null,
-});
+const initialStep3State = (draft: SettlementDraftResponse): Step3State => {
+  const balances = draft.step3.balances;
+  return {
+    debitOpeningBalance: 0,
+    topUpTotal: 0,
+    debitRecordedTotal: 0,
+    debitTheoreticalBalance: 0,
+    actualBalanceStale: draft.step3.stale,
+    debitActualText: balances !== null ? String(balances.debit) : "",
+    debitActualError: null,
+    main: balances?.main ?? 0,
+    suica: balances?.suica ?? 0,
+    paypay: balances?.paypay ?? 0,
+    cash: balances?.cash ?? 0,
+    cards: draft.step3.activeCards.map((card) => ({
+      cardId: card.id,
+      unpaid: balances?.cards.find((c) => c.cardId === card.id)?.unpaid ?? 0,
+    })),
+  };
+};
 
-const initialStep4State = (draft: SettlementDraftResponse): Step4State => ({
-  recordedTotal: draft.step4.recordedTotal,
-  byCategory: draft.step4.byCategory,
-  confirmedActual: draft.step4.confirmed !== null ? draft.step4.confirmed.actual : null,
-  confirmedStale: draft.step4.confirmed?.stale ?? false,
-  externalActualText:
-    draft.step4.confirmed !== null && !draft.step4.confirmed.stale
-      ? String(draft.step4.confirmed.actual)
-      : String(draft.step4.recordedTotal),
+const initialStep4State = (_draft: SettlementDraftResponse): Step4State => ({
+  recordedTotal: 0,
+  byCategory: [],
+  confirmedActual: 0,
+  confirmedStale: false,
+  externalActualText: "0",
   externalActualError: null,
   overrideDirty: false,
 });
@@ -168,6 +179,7 @@ export const useSettlementWizard = (
   const [acknowledged, setAcknowledged] = useState<SettlementAcknowledged>({
     lowVariable: false,
     samePayPeriod: false,
+    unrecorded: false,
   });
   const [startConfirmOpen, setStartConfirmOpen] = useState(false);
   const [completeConfirm, setCompleteConfirm] = useState<CompleteConfirmState | null>(null);
@@ -253,6 +265,7 @@ export const useSettlementWizard = (
         setCompleteConfirm({
           lowVariableWarnings: action.lowVariableWarnings,
           samePayPeriod: action.samePayPeriod,
+          unrecordedAmount: action.unrecordedAmount,
         });
         break;
       case "transition":
@@ -529,15 +542,22 @@ export const useSettlementWizard = (
   };
 
   const validateStep3 = (current: Step3State): UpdateSettlementStep3Request | null => {
-    const debitActualBalance = parseBoundedInput(current.debitActualText, INPUT_AMOUNT_LIMIT);
-    if (debitActualBalance === null) {
+    const debit = parseBoundedInput(current.debitActualText, INPUT_AMOUNT_LIMIT);
+    if (debit === null) {
       setStep3({
         ...current,
         debitActualError: "0 円以上 1 億円以下の整数で入れてください（例：18,000）。",
       });
       return null;
     }
-    return { debitActualBalance };
+    return {
+      main: current.main,
+      debit,
+      suica: current.suica,
+      paypay: current.paypay,
+      cash: current.cash,
+      cards: [...current.cards],
+    };
   };
 
   const saveStep3 = async (
@@ -560,11 +580,11 @@ export const useSettlementWizard = (
       return false;
     }
     setCompleteBlockingErrors(null);
-    hydrateFromDraft(result.value, options?.targetStep ?? 4);
+    hydrateFromDraft(result.value, options?.targetStep ?? 5);
     return true;
   };
 
-  // --- Step 4 actions ---
+  // --- Step 4 (removed in backend; keep minimal UI handler) ---
   const setExternalActualText = (text: string) => {
     if (step4 === null) {
       return;
@@ -579,58 +599,14 @@ export const useSettlementWizard = (
     clearBanners();
   };
 
-  const saveStep4 = async (
-    payload: UpdateSettlementStep4Request,
-    options?: { readonly targetStep?: DraftStep; readonly allowExit?: boolean },
-  ): Promise<boolean> => {
-    setBusy(true);
-    clearBanners();
-    const result = await call(
-      () =>
-        api.settlement.draft.steps[":step"].$put({
-          param: { step: "4" },
-          json: payload,
-        }),
-      StartSettlementResponse,
-    );
-    if (result.kind !== "ok") {
-      if (result.kind === "failed" && result.error.type === "ExternalTotalChanged") {
-        // 外部払いの日次合計が更新されたので最新の下書きを読み直しつつ警告バナーを保持する
-        await refreshDraftInBackground();
-      }
-      setBusy(false);
-      handleFailure(result, { allowExit: options?.allowExit === true });
-      return false;
-    }
-    setBusy(false);
-    setCompleteBlockingErrors(null);
-    hydrateFromDraft(result.value, options?.targetStep ?? 5);
-    return true;
-  };
-
   const confirmRecordedExternal = async () => {
-    if (step4 === null || busy) {
-      return;
-    }
-    await saveStep4({
-      recordedTotal: step4.recordedTotal,
-      externalActual: step4.recordedTotal,
-    });
+    clearBanners();
+    setActiveStep(5);
   };
 
   const confirmEditedExternal = async () => {
-    if (step4 === null || busy) {
-      return;
-    }
-    const parsed = parseBoundedInput(step4.externalActualText, TOTAL_AMOUNT_LIMIT);
-    if (parsed === null) {
-      setStep4({ ...step4, externalActualError: EXTERNAL_ACTUAL_ERROR });
-      return;
-    }
-    await saveStep4({
-      recordedTotal: step4.recordedTotal,
-      externalActual: parsed,
-    });
+    clearBanners();
+    setActiveStep(5);
   };
 
   // --- Step 5 completion ---
@@ -674,6 +650,7 @@ export const useSettlementWizard = (
     const nextAck = mergeAcknowledged(acknowledged, {
       lowVariable: completeConfirm.lowVariableWarnings.length > 0,
       samePayPeriod: completeConfirm.samePayPeriod,
+      unrecorded: completeConfirm.unrecordedAmount !== null,
     });
     setAcknowledged(nextAck);
     setCompleteConfirm(null);
@@ -724,24 +701,13 @@ export const useSettlementWizard = (
         }
         const payload = validateStep3(step3);
         if (payload !== null) {
-          await saveStep3(payload, { targetStep: 4 });
+          await saveStep3(payload, { targetStep: 5 });
         }
         return;
       }
       case 4: {
-        if (step4 === null) {
-          return;
-        }
-        if (step4.overrideDirty) {
-          await confirmEditedExternal();
-          return;
-        }
-        if (step4.confirmedActual !== null && !step4.confirmedStale) {
-          clearBanners();
-          setActiveStep(5);
-          return;
-        }
-        await confirmRecordedExternal();
+        clearBanners();
+        setActiveStep(5);
         return;
       }
       case 5:
@@ -792,21 +758,7 @@ export const useSettlementWizard = (
           }
           break;
         }
-        case 4: {
-          if (step4 !== null) {
-            const parsed = parseBoundedInput(step4.externalActualText, TOTAL_AMOUNT_LIMIT);
-            if (parsed !== null) {
-              await saveStep4(
-                { recordedTotal: step4.recordedTotal, externalActual: parsed },
-                { targetStep: target },
-              );
-              return;
-            }
-            setDiscardTarget(target);
-            return;
-          }
-          break;
-        }
+        case 4:
         case 5:
           break;
       }
@@ -872,25 +824,9 @@ export const useSettlementWizard = (
         onNavigate("/settlements");
         return;
       }
-      case 4: {
-        if (step4 !== null) {
-          const parsed = parseBoundedInput(step4.externalActualText, TOTAL_AMOUNT_LIMIT);
-          if (parsed !== null) {
-            const ok = await saveStep4(
-              { recordedTotal: step4.recordedTotal, externalActual: parsed },
-              { targetStep: 4, allowExit: true },
-            );
-            if (!ok) {
-              return;
-            }
-          } else {
-            setDiscardTarget("exit");
-            return;
-          }
-        }
+      case 4:
         onNavigate("/settlements");
         return;
-      }
       case 5:
         onNavigate("/settlements");
         return;

@@ -8,10 +8,9 @@ export type NonEmptyText = string & { readonly [nonEmptyTextBrand]: true };
 export type NonEmptyTextError = { readonly type: "EmptyText" };
 
 export const NonEmptyText = {
-  /** 外部払いの表示名の既定値。初回セットアップで入れる（要件 §5.9） */
-  initialExternalPaymentLabel: "Suica" as NonEmptyText,
-  /** 行の固定表示名（要件 §5.9）。 */
-  preStartCostLineName: "使い始める前の利用分" as NonEmptyText,
+  /** 初回セットアップで作る予算の枠の名前（要件 §5.4・§5.9、schema §3.2） */
+  initialLunchBoxName: "昼ごはん" as NonEmptyText,
+  initialOtherBoxName: "それ以外" as NonEmptyText,
   of: (s: string): Result<NonEmptyText, NonEmptyTextError> => {
     const trimmed = s.trim();
     return trimmed.length > 0

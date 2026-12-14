@@ -32,10 +32,7 @@ describe("GeneralSettingsScreen（基本設定画面の結合確認）", () => {
               payday: 25,
               reminderOffsetDays: 3,
               defaultSalary: 250_000,
-              variableBudget: 50_000,
-              dailyCapAmount: null,
               pushEnabled: false,
-              externalPaymentLabel: "Suica",
               shortcutDefaultCategoryId: 1,
               sweepRule: { kind: "savings_only" },
             }),
@@ -47,9 +44,7 @@ describe("GeneralSettingsScreen（基本設定画面の結合確認）", () => {
               {
                 id: 1,
                 name: "食費",
-                defaultPaymentKind: "debit",
-                cycleLimit: null,
-                countsTowardDailyCap: true,
+                budgetBoxId: 1,
                 archived: false,
               },
             ],
@@ -67,7 +62,7 @@ describe("GeneralSettingsScreen（基本設定画面の結合確認）", () => {
       />,
     );
 
-    expect(await screen.findByDisplayValue("Suica")).toBeDefined();
+    expect(await screen.findByDisplayValue("250000")).toBeDefined();
     fireEvent.change(screen.getByRole("textbox", { name: "外部払いの表示名" }), {
       target: { value: "PASMO" },
     });

@@ -1,8 +1,7 @@
-// 支出の記録（要件 §5.2、ui-design §6.3）。金額とカテゴリだけで記録できる。支払方法はカテゴリの既定、発生日は今日が既定
+// 支出の記録（要件 §5.2、ui-design §6.3）。金額とカテゴリだけで記録できる。発生日は今日が既定
 import { useState } from "react";
 import { INPUT_AMOUNT_LIMIT } from "../../../contract/amount";
 import { RecordExpenseResponse } from "../../../contract/expense";
-import type { PaymentKind } from "../../../contract/payment-kind";
 import { MEMO_MAX_LENGTH } from "../../../contract/text";
 import { formatDate } from "../../format/date";
 import { formatYen, parseYen } from "../../format/yen";
@@ -23,8 +22,6 @@ export const useExpenseForm = (
 ) => {
   const [amountText, setAmountText] = useState("");
   const [categoryId, setCategoryId] = useState(categories[0]?.id ?? 0);
-  /** null はカテゴリの既定に従う。利用者が切り替えたときだけ値が入る */
-  const [paymentOverride, setPaymentOverride] = useState<PaymentKind | null>(null);
   /** null の間は API から受け取った today に追従する */
   const [occurredOnOverride, setOccurredOnOverride] = useState<string | null>(null);
   const [memo, setMemo] = useState("");
@@ -37,12 +34,10 @@ export const useExpenseForm = (
 
   // 一覧が変わって選んでいたカテゴリが無くなったときは、先頭に戻す
   const category = categories.find((c) => c.id === categoryId) ?? categories[0];
-  const paymentKind = paymentOverride ?? category?.defaultPaymentKind ?? "debit";
   const occurredOn = occurredOnOverride ?? today;
 
   const selectCategory = (id: number) => {
     setCategoryId(id);
-    setPaymentOverride(null);
     setBannerError(null);
   };
 
@@ -79,7 +74,6 @@ export const useExpenseForm = (
           json: {
             amount: parsed.value,
             categoryId: category.id,
-            paymentKind,
             occurredOn,
             memo,
           },
@@ -101,9 +95,8 @@ export const useExpenseForm = (
 
     setAmountText("");
     setMemo("");
-    setPaymentOverride(null);
     setOccurredOnOverride(null);
-    setRecorded({ amount: result.value.amount, categoryName: category.name });
+    setRecorded({ amount: result.value.expense.amount, categoryName: category.name });
     await onRecorded();
     setSubmitting(false);
     return true;
@@ -112,7 +105,6 @@ export const useExpenseForm = (
   return {
     amountText,
     categoryId: category?.id ?? null,
-    paymentKind,
     occurredOn,
     memo,
     amountError,
@@ -131,10 +123,6 @@ export const useExpenseForm = (
       setBannerError(null);
     },
     selectCategory,
-    setPaymentKind: (kind: PaymentKind) => {
-      setPaymentOverride(kind);
-      setBannerError(null);
-    },
     setOccurredOn: (date: string) => {
       setOccurredOnOverride(date);
       setOccurredOnError(null);

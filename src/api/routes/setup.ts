@@ -2,12 +2,12 @@ import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { SetUpRequest } from "../../contract/setup";
 import { type SetUpDeps, setUp } from "../../usecase/setup/set-up";
-import { invalidRequest, toFailure } from "../error-response";
+import { internalError, invalidRequest, toFailure } from "../error-response";
 import { fail } from "../respond";
-import { toAmount, toDayOfMonth } from "../to-domain";
+import { toAmount, toDayOfMonth, toText } from "../to-domain";
 import { setUpResponse } from "../to-response";
 
-/** POST /api/setup（要件 §5.9） */
+/** POST /api/setup（要件 §5.9、domain-design §7.1） */
 export const setupRoutes = (deps: SetUpDeps) =>
   new Hono().post(
     "/setup",
@@ -19,12 +19,27 @@ export const setupRoutes = (deps: SetUpDeps) =>
       const result = await setUp(deps, {
         payday: toDayOfMonth(body.payday),
         defaultSalary: toAmount(body.defaultSalary),
-        variableBudget: toAmount(body.variableBudget),
-        debitOpeningBalance:
-          body.debitOpeningBalance === undefined ? null : toAmount(body.debitOpeningBalance),
+        lunchDailyAmount: toAmount(body.lunchDailyAmount),
+        otherCycleAmount: toAmount(body.otherCycleAmount),
+        firstCycleOtherAmount: toAmount(body.firstCycleOtherAmount),
+        balances: {
+          main: toAmount(body.balances.main),
+          debit: toAmount(body.balances.debit),
+          suica: toAmount(body.balances.suica),
+          paypay: toAmount(body.balances.paypay),
+          cash: toAmount(body.balances.cash),
+          cards: body.balances.cards.map((card) => ({
+            name: toText(card.name),
+            unpaid: toAmount(card.unpaid),
+          })),
+        },
       });
-      return result.isOk()
-        ? c.json(setUpResponse(result.value), 201)
-        : fail(c, toFailure(result.error));
+      if (result.isOk()) {
+        return c.json(setUpResponse(result.value), 201);
+      }
+      return fail(
+        c,
+        result.error.type === "AlreadySetUp" ? toFailure(result.error) : internalError,
+      );
     },
   );

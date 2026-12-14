@@ -4,6 +4,7 @@ import { Result } from "better-result";
 import { describe, expect, it } from "vitest";
 import { failedWith, onlyRow } from "../../../src/db/client";
 import {
+  nonNull,
   readDate,
   readFlag,
   readInstant,
@@ -18,6 +19,8 @@ describe("列の値の変換", () => {
   it("確かめに失敗したら、列の名前を添えて例外にする", () => {
     expect(valid(Result.ok(1), "x")).toBe(1);
     expect(() => valid(Result.err({ type: "Bad" }), "t.c")).toThrow(/t\.c.*Bad/);
+    expect(nonNull(1, "c")).toBe(1);
+    expect(() => nonNull(null, "t.c")).toThrow(/t\.c.*null/);
   });
 
   it("暦日は YYYY-MM-DD の実在する日付だけ", () => {
@@ -58,18 +61,17 @@ describe("readSweepRule（schema §3.1）", () => {
   const row = {
     id: 1,
     defaultSalary: 0,
-    variableBudget: 0,
-    dailyCapAmount: null,
     payday: 25,
     reminderOffsetDays: 3,
     pushEnabled: 0,
-    externalPaymentLabel: "Suica",
     shortcutDefaultCategoryId: null,
     sweepRepayLabel: "返済",
     sweepRepayFixed: null,
     sweepRepayRatioBp: null,
+    budgetBoxRevision: 0,
     categoryRevision: 0,
     recurringCostRevision: 0,
+    cardRevision: 0,
     updatedAt: "x",
   };
 

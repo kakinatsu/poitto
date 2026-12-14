@@ -1,21 +1,26 @@
 import { z } from "zod";
-import { boundedAmount, nonNegativeInputAmount, signedAmount } from "./amount";
+import { boundedAmount, nonNegativeInputAmount } from "./amount";
+import { Balances, Step3BalancesInput } from "./balances";
 import { COST_LINES_MAX, CostLine, CostLineInput } from "./cost-line";
 import { CompletionError } from "./error";
 import { entityId } from "./id";
 import { SweepRule } from "./settings";
 import { PreviousActual, SettlementResult } from "./settlement-result";
-import { optionalText } from "./text";
+import { name, optionalText } from "./text";
 
-/** ウィザードのステップ（要件 §5.3。1〜6） */
-export const WizardStep = z.number().int().min(1).max(6);
+/** ウィザードのステップ（要件 §5.3。1〜5） */
+export const WizardStep = z.number().int().min(1).max(5);
 
 /**
- * 確定したときの計算の見込み（ステップ 5 の表示）。
- * 確認ダイアログ（低い変動費・同一給料期間）は確認済みとみなして計算する。確定のときに改めて確かめる
+ * 確定したときの計算の見込み（ステップ 4 の表示）。
+ * 確認ダイアログ（低い変動費・同一給料期間・記録漏れ）は確認済みとみなして計算する。確定のときに改めて確かめる
  */
 export const SettlementPreview = z.discriminatedUnion("kind", [
-  z.strictObject({ kind: z.literal("ready"), result: SettlementResult }),
+  z.strictObject({
+    kind: z.literal("ready"),
+    result: SettlementResult,
+    needsUnrecordedConfirmation: z.boolean(),
+  }),
   z.strictObject({ kind: z.literal("not_ready"), errors: z.array(CompletionError).min(1) }),
 ]);
 export type SettlementPreview = z.infer<typeof SettlementPreview>;
@@ -27,7 +32,7 @@ export type SettlementPreview = z.infer<typeof SettlementPreview>;
 export const SettlementDraftResponse = z.strictObject({
   cycleId: entityId,
   currentStep: WizardStep,
-  /** 完了した精算がまだ無い。pre_start の行が出る（要件 §5.9） */
+  /** 完了した精算がまだ無い（要件 §5.9） */
   isFirstSettlement: z.boolean(),
   /** 今のサイクルの開始日より後、今日までに給料日が無い。開始時に確認ダイアログを出す（要件 §5.3） */
   samePayPeriod: z.boolean(),
@@ -48,25 +53,17 @@ export const SettlementDraftResponse = z.strictObject({
     renewalReminders: z.array(entityId),
   }),
   step3: z.strictObject({
-    debitOpeningBalance: nonNegativeInputAmount,
-    topUpTotal: boundedAmount,
-    debitRecordedTotal: boundedAmount,
-    debitTheoreticalBalance: signedAmount,
-    /** null は未入力。stale は、入力の後にデビットの支出か途中補充が変わり、入れ直しが要る（schema §4.4） */
-    actualBalance: z.strictObject({ value: nonNegativeInputAmount, stale: z.boolean() }).nullable(),
+    /** null は未入力 */
+    balances: Balances.nullable(),
+    /** 写したあとに支出が追加・修正・削除された（schema §4.4） */
+    stale: z.boolean(),
+    /** 写したあとにカードが追加・アーカイブされ、写すべきカードの組が変わった */
+    cardsChanged: z.boolean(),
+    /** 今写すべきカード（アーカイブしていないカード） */
+    activeCards: z.array(z.strictObject({ id: entityId, name })),
   }),
-  step4: z.strictObject({
-    /** 今の外部払いの入力合計（ステップ 4 の初期値） */
-    recordedTotal: boundedAmount,
-    /** カテゴリ別の内訳（参考表示。要件 §5.3-4） */
-    byCategory: z.array(z.strictObject({ categoryId: entityId, total: boundedAmount })),
-    /** null は未確認。stale は、確認した合計が今の合計と違い、確認し直しが要る（schema §5.1） */
-    confirmed: z
-      .strictObject({ recordedTotal: boundedAmount, actual: boundedAmount, stale: z.boolean() })
-      .nullable(),
-  }),
-  /** 次のサイクルの変動費枠と配分ルール（今の設定。確定のときに写す） */
-  nextVariableBudget: nonNegativeInputAmount,
+  /** 次のサイクルの変動費枠（今の予算の枠マスタから計算。上限超過時は null） */
+  nextVariableBudget: boundedAmount.nullable(),
   sweepRule: SweepRule,
   preview: SettlementPreview,
 });
@@ -83,8 +80,8 @@ export type StartSettlementRequest = z.infer<typeof StartSettlementRequest>;
 export const StartSettlementResponse = SettlementDraftResponse;
 export type StartSettlementResponse = z.infer<typeof StartSettlementResponse>;
 
-/** PUT /api/settlement/draft/steps/:step のパス。入力のあるステップ 1〜4 だけ */
-export const SettlementStepParams = z.strictObject({ step: z.enum(["1", "2", "3", "4"]) });
+/** PUT /api/settlement/draft/steps/:step のパス。入力のあるステップ 1〜3 だけ */
+export const SettlementStepParams = z.strictObject({ step: z.enum(["1", "2", "3"]) });
 export type SettlementStepParams = z.infer<typeof SettlementStepParams>;
 
 /** ステップ 1：収入（要件 §5.3-1）。すべての項目を送る */
@@ -101,35 +98,22 @@ export const UpdateSettlementStep2Request = z.strictObject({
 });
 export type UpdateSettlementStep2Request = z.infer<typeof UpdateSettlementStep2Request>;
 
-/** ステップ 3：デビット口座の精算時実残高（要件 §5.3-3） */
-export const UpdateSettlementStep3Request = z.strictObject({
-  debitActualBalance: nonNegativeInputAmount,
-});
+/** ステップ 3：5 つの場所の残高とカードの未払い（要件 §5.3-3） */
+export const UpdateSettlementStep3Request = Step3BalancesInput;
 export type UpdateSettlementStep3Request = z.infer<typeof UpdateSettlementStep3Request>;
-
-/**
- * ステップ 4：外部払いの実績（要件 §5.3-4）。
- * recordedTotal は、画面に表示していた入力合計。今の合計と違えば ExternalTotalChanged で拒む。
- * 画面を開いている間に外部払いが入っても、古い合計のまま確認しないようにするため（schema §5.1）
- */
-export const UpdateSettlementStep4Request = z.strictObject({
-  recordedTotal: boundedAmount,
-  /** 外部払い実績。1億円の上限は適用しない（要件 §6 外部払い実績） */
-  externalActual: boundedAmount,
-});
-export type UpdateSettlementStep4Request = z.infer<typeof UpdateSettlementStep4Request>;
 
 export const UpdateSettlementStepResponse = SettlementDraftResponse;
 export type UpdateSettlementStepResponse = z.infer<typeof UpdateSettlementStepResponse>;
 
 /**
- * POST /api/settlement/draft/complete（要件 §5.3-6）。
+ * POST /api/settlement/draft/complete（要件 §5.3-5）。
  * 確認ダイアログの同意を送る。同意が要るのに無ければ SettlementNotReady で拒む（domain-design §9）
  */
 export const CompleteSettlementRequest = z.strictObject({
   acknowledged: z.strictObject({
     lowVariable: z.boolean(),
     samePayPeriod: z.boolean(),
+    unrecorded: z.boolean(),
   }),
 });
 export type CompleteSettlementRequest = z.infer<typeof CompleteSettlementRequest>;

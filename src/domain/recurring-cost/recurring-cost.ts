@@ -1,11 +1,12 @@
 import { Result } from "better-result";
 import type { Instant } from "../calendar/instant";
 import type { Month } from "../calendar/month";
+import type { DayOfMonth } from "../calendar/payday";
 import type { RecurringCostId } from "../ids";
 import { type BoundedYen, type PositiveBoundedYen, Yen } from "../money/yen";
 import type { NonEmptyText } from "../non-empty-text";
 
-/** 定期支出の区分（schema §3.3） */
+/** 定期支出の区分（schema §3.4） */
 export type CostGroup = "living" | "subscription" | "debt_minimum" | "other";
 
 /** 発生パターン（要件 §4 用語、coding-guide §4.7） */
@@ -14,6 +15,8 @@ export type RecurringCostKind = "fixed" | "annual_reserve" | "variable" | "occas
 type Common = {
   readonly name: NonEmptyText;
   readonly costGroup: CostGroup;
+  /** 引き落とし日（月の日。1〜31。要件 §4 用語、schema §3.4） */
+  readonly chargeDay: DayOfMonth;
 };
 
 /** マスタの定期支出。発生パターンごとに持つ値が違う（domain-design §3.3） */

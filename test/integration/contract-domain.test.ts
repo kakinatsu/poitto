@@ -18,11 +18,13 @@ import {
   offsetDays,
   PLAIN_DATE_MIN,
   plainDate,
+  plainMonth,
+  year,
 } from "../../src/contract/calendar";
 import { entityId } from "../../src/contract/id";
 import { ratioBp } from "../../src/contract/settings";
 import { name } from "../../src/contract/text";
-import { Month } from "../../src/domain/calendar/month";
+import { Month, PlainMonth, Year } from "../../src/domain/calendar/month";
 import { DayOfMonth, OffsetDays } from "../../src/domain/calendar/payday";
 import { PlainDate } from "../../src/domain/calendar/plain-date";
 import { Id } from "../../src/domain/ids";
@@ -89,13 +91,29 @@ describe("暦", () => {
       ),
     );
   });
-  it("dayOfMonth ⇔ DayOfMonth.of、offsetDays ⇔ OffsetDays.of、month ⇔ Month.of", () => {
+  it("dayOfMonth ⇔ DayOfMonth.of、offsetDays ⇔ OffsetDays.of、month ⇔ Month.of、year ⇔ Year.of", () => {
     fc.assert(
       fc.property(numbers, (n) => {
         expect(dayOfMonth.safeParse(n).success).toBe(DayOfMonth.of(n).isOk());
         expect(offsetDays.safeParse(n).success).toBe(OffsetDays.of(n).isOk());
         expect(month.safeParse(n).success).toBe(Month.of(n).isOk());
+        expect(year.safeParse(n).success).toBe(Year.of(n).isOk());
       }),
+    );
+  });
+  it("plainMonth ⇔ PlainMonth.from", () => {
+    fc.assert(
+      fc.property(
+        fc.oneof(integers, fc.integer({ min: 1898, max: 10001 })),
+        fc.integer({ min: 0, max: 13 }),
+        (y, m) => {
+          const parsed = plainMonth.safeParse({ year: y, month: m }).success;
+          const domainOk = Month.of(m)
+            .andThen((mm) => PlainMonth.from(y, mm))
+            .isOk();
+          expect(parsed).toBe(domainOk);
+        },
+      ),
     );
   });
 });

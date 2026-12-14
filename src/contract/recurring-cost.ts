@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { nonNegativeInputAmount, positiveInputAmount } from "./amount";
-import { month } from "./calendar";
+import { dayOfMonth, month } from "./calendar";
 import { entityId } from "./id";
 import { name } from "./text";
 
@@ -10,7 +10,7 @@ import { name } from "./text";
  */
 export const RECURRING_COSTS_MAX = 100;
 
-/** 定期支出の区分（schema §3.3、仮定 A3） */
+/** 定期支出の区分（schema §3.4、仮定 A3） */
 export const CostGroup = z.enum(["living", "subscription", "debt_minimum", "other"]);
 export type CostGroup = z.infer<typeof CostGroup>;
 
@@ -18,11 +18,13 @@ export type CostGroup = z.infer<typeof CostGroup>;
 export const RecurringCostKind = z.enum(["fixed", "annual_reserve", "variable", "occasional"]);
 export type RecurringCostKind = z.infer<typeof RecurringCostKind>;
 
-// 発生パターンごとに持つ値が違う（domain-design §3.3、schema §3.3 の表全体の CHECK）
+// 発生パターンごとに持つ値が違う（domain-design §3.3、schema §3.4 の表全体の CHECK）
 const commonShape = {
   name,
   costGroup: CostGroup,
-  /** アーカイブ済み（完済・解約。schema §3.3） */
+  /** 引き落とし日（毎月の日 1〜31。年払いは更新月のこの日。schema §3.4） */
+  chargeDay: dayOfMonth,
+  /** アーカイブ済み（完済・解約。schema §3.4） */
   archived: z.boolean(),
 };
 

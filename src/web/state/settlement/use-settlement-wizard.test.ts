@@ -1,6 +1,5 @@
 import { act, cleanup, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { TOTAL_AMOUNT_LIMIT } from "../../../contract/amount";
 import type { CompletedSettlement } from "../../../contract/settlement";
 import type { SettlementDraftResponse } from "../../../contract/settlement-draft";
 import { useSettlementWizard } from "./use-settlement-wizard";
@@ -14,12 +13,17 @@ const requestUrl = (input: RequestInfo | URL): string =>
   typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
 
 const readyResult = {
-  debitSpent: 32_000,
+  netBalance: 118_000,
+  chargedCostTotal: 70_000,
+  previousOutflow: 0,
+  expectedNetBalance: 120_000,
   unrecordedAmount: 2000,
-  mainSurplus: 50_000,
-  variableSurplus: 10_000,
+  flowSweep: 50_000,
+  mainRequired: 70_000,
   totalSweep: 60_000,
   debitRefill: 32_000,
+  mainRemaining: 30_000,
+  sweepReduction: 0,
   allocation: { kind: "surplus" as const, extraRepayment: 18_000, savings: 42_000 },
   transfers: [
     { kind: "debit_refill" as const, amount: 32_000 },
@@ -69,16 +73,10 @@ const baseDraft = (overrides?: Partial<SettlementDraftResponse>): SettlementDraf
     renewalReminders: [],
   },
   step3: {
-    debitOpeningBalance: 50_000,
-    topUpTotal: 0,
-    debitRecordedTotal: 30_000,
-    debitTheoreticalBalance: 20_000,
-    actualBalance: null,
-  },
-  step4: {
-    recordedTotal: 8000,
-    byCategory: [{ categoryId: 1, total: 8000 }],
-    confirmed: null,
+    balances: null,
+    stale: false,
+    cardsChanged: false,
+    activeCards: [],
   },
   nextVariableBudget: 50_000,
   sweepRule: { kind: "ratio", label: "返済先", ratioBp: 3000 },
@@ -87,8 +85,7 @@ const baseDraft = (overrides?: Partial<SettlementDraftResponse>): SettlementDraf
     errors: [
       { type: "SalaryMissing" },
       { type: "CostLineUnconfirmed", name: "電気代" },
-      { type: "DebitBalanceMissing" },
-      { type: "ExternalMissing" },
+      { type: "BalancesMissing" },
     ],
   },
   ...overrides,
@@ -97,7 +94,9 @@ const baseDraft = (overrides?: Partial<SettlementDraftResponse>): SettlementDraf
 const completedSample: CompletedSettlement = {
   id: 10,
   cycleId: 1,
+  startedAt: "2026-11-25T00:00:00.000Z",
   completedAt: "2026-12-25T08:00:00.000Z",
+  payMonth: { year: 2026, month: 12 },
   input: {
     salary: 250_000,
     extraIncome: 0,
@@ -124,17 +123,28 @@ const completedSample: CompletedSettlement = {
         amount: 5000,
       },
     ],
-    debitActualBalance: 18_000,
-    external: { recordedTotal: 8000, actual: 8000 },
+    balances: {
+      main: 100_000,
+      debit: 18_000,
+      suica: 0,
+      paypay: 0,
+      cash: 0,
+      cards: [],
+    },
     nextVariableBudget: 50_000,
   },
   result: {
-    debitSpent: 32_000,
+    netBalance: 118_000,
+    chargedCostTotal: 70_000,
+    previousOutflow: 0,
+    expectedNetBalance: 120_000,
     unrecordedAmount: 2000,
-    mainSurplus: 50_000,
-    variableSurplus: 10_000,
+    flowSweep: 50_000,
+    mainRequired: 70_000,
     totalSweep: 60_000,
     debitRefill: 32_000,
+    mainRemaining: 30_000,
+    sweepReduction: 0,
     allocation: { kind: "surplus", extraRepayment: 18_000, savings: 42_000 },
   },
   transfers: [
@@ -145,7 +155,7 @@ const completedSample: CompletedSettlement = {
 };
 
 describe("useSettlementWizard（状態フックと API 連携）", () => {
-  it("samePayPeriod=true の開始確認を保持し、Step 1〜4 保存から確定・振替チェック・取消まで進める", async () => {
+  it("samePayPeriod=true の開始確認を保持し、Step 1〜3 保存から確定・振替チェック・取消まで進める", async () => {
     const draftAfterStart = baseDraft({ samePayPeriod: true });
     const fetchMock = vi.fn<typeof fetch>((input, init) => {
       const url = requestUrl(input);
@@ -159,15 +169,12 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
         return Promise.resolve(Response.json(baseDraft({ currentStep: 3, samePayPeriod: true })));
       }
       if (url.endsWith("/api/settlement/draft/steps/3") && init?.method === "PUT") {
-        return Promise.resolve(Response.json(baseDraft({ currentStep: 4, samePayPeriod: true })));
-      }
-      if (url.endsWith("/api/settlement/draft/steps/4") && init?.method === "PUT") {
         return Promise.resolve(
           Response.json(
             baseDraft({
               currentStep: 5,
               samePayPeriod: true,
-              preview: { kind: "ready", result: readyResult },
+              preview: { kind: "ready", result: readyResult, needsUnrecordedConfirmation: false },
             }),
           ),
         );
@@ -191,7 +198,7 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
             baseDraft({
               currentStep: 5,
               samePayPeriod: true,
-              preview: { kind: "ready", result: readyResult },
+              preview: { kind: "ready", result: readyResult, needsUnrecordedConfirmation: false },
             }),
           ),
         );
@@ -224,16 +231,10 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
     });
     expect(result.current.activeStep).toBe(3);
 
-    // Step 3：実残高を保存
+    // Step 3：残高を保存
     act(() => result.current.setDebitActualText("18000"));
     await act(async () => {
       await result.current.nextStep();
-    });
-    expect(result.current.activeStep).toBe(4);
-
-    // Step 4：日次合計で確定
-    await act(async () => {
-      await result.current.confirmRecordedExternal();
     });
     expect(result.current.activeStep).toBe(5);
 
@@ -249,7 +250,9 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
       requestUrl(req).endsWith("/api/settlement/draft/complete"),
     );
     expect(completeCall?.[1]?.body).toBe(
-      JSON.stringify({ acknowledged: { lowVariable: false, samePayPeriod: true } }),
+      JSON.stringify({
+        acknowledged: { lowVariable: false, samePayPeriod: true, unrecorded: false },
+      }),
     );
 
     // Step 6：振替チェック
@@ -283,87 +286,6 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
     expect(onNavigate).toHaveBeenCalledWith("/settlements");
   });
 
-  it("Step 4 は 1 億円超〜1 兆円以下を許可し、409 ExternalTotalChanged で再読込と警告表示を行う", async () => {
-    let draftReads = 0;
-    const fetchMock = vi.fn<typeof fetch>((input, init) => {
-      const url = requestUrl(input);
-      if (url.endsWith("/api/settlement/draft") && init?.method === "POST") {
-        return Promise.resolve(Response.json(baseDraft({ currentStep: 4 })));
-      }
-      if (url.endsWith("/api/settlement/draft/steps/4") && init?.method === "PUT") {
-        if (String(init.body).includes('"recordedTotal":8000')) {
-          return Promise.resolve(
-            Response.json(
-              { error: { type: "ExternalTotalChanged", latest: 12_500 } },
-              { status: 409 },
-            ),
-          );
-        }
-        return Promise.resolve(
-          Response.json(
-            baseDraft({
-              currentStep: 5,
-              step4: {
-                recordedTotal: 12_500,
-                byCategory: [{ categoryId: 1, total: 12_500 }],
-                confirmed: { recordedTotal: 12_500, actual: 200_000_000, stale: false },
-              },
-              preview: { kind: "ready", result: readyResult },
-            }),
-          ),
-        );
-      }
-      if (url.endsWith("/api/settlement/draft")) {
-        draftReads += 1;
-        return Promise.resolve(
-          Response.json(
-            baseDraft({
-              currentStep: 4,
-              step4: {
-                recordedTotal: 12_500,
-                byCategory: [{ categoryId: 1, total: 12_500 }],
-                confirmed: null,
-              },
-            }),
-          ),
-        );
-      }
-      return Promise.resolve(Response.json({}, { status: 404 }));
-    });
-    vi.stubGlobal("fetch", fetchMock);
-
-    const { result } = renderHook(() =>
-      useSettlementWizard(
-        async () => {},
-        () => {},
-      ),
-    );
-    await waitFor(() => expect(result.current.activeStep).toBe(4));
-
-    // 1 兆円超は拒む
-    act(() => result.current.setExternalActualText(String(TOTAL_AMOUNT_LIMIT + 1)));
-    await act(async () => {
-      await result.current.confirmEditedExternal();
-    });
-    expect(result.current.step4?.externalActualError).toContain("1 兆円以下");
-
-    // 2 億円（1 億円超）は受け付けて送信し、409 なら最新下書きを読み直す
-    act(() => result.current.setExternalActualText("200000000"));
-    await act(async () => {
-      await result.current.confirmEditedExternal();
-    });
-    expect(draftReads).toBe(1);
-    expect(result.current.bannerError).toContain("12,500円");
-    expect(result.current.step4?.recordedTotal).toBe(12_500);
-
-    // 新しい recordedTotal (12,500) と修正値 200,000,000 で再確定できる
-    act(() => result.current.setExternalActualText("200000000"));
-    await act(async () => {
-      await result.current.confirmEditedExternal();
-    });
-    expect(result.current.activeStep).toBe(5);
-  });
-
   it("確定時の SettlementNotReady で修正理由が優先され、確認理由のみなら両同意を保持して再送し、Step 2 の変動編集で lowVariable を戻す", async () => {
     let completeCount = 0;
     const fetchMock = vi.fn<typeof fetch>((input, init) => {
@@ -373,7 +295,7 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
           Response.json(
             baseDraft({
               currentStep: 5,
-              preview: { kind: "ready", result: readyResult },
+              preview: { kind: "ready", result: readyResult, needsUnrecordedConfirmation: false },
             }),
           ),
         );
@@ -384,13 +306,19 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
             baseDraft({
               currentStep: 5,
               step3: {
-                debitOpeningBalance: 50_000,
-                topUpTotal: 0,
-                debitRecordedTotal: 30_000,
-                debitTheoreticalBalance: 20_000,
-                actualBalance: { value: 18_000, stale: true },
+                balances: {
+                  main: 100_000,
+                  debit: 18_000,
+                  suica: 0,
+                  paypay: 0,
+                  cash: 0,
+                  cards: [],
+                },
+                stale: true,
+                cardsChanged: false,
+                activeCards: [],
               },
-              preview: { kind: "not_ready", errors: [{ type: "DebitBalanceStale" }] },
+              preview: { kind: "not_ready", errors: [{ type: "BalancesStale" }] },
             }),
           ),
         );
@@ -400,7 +328,7 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
           Response.json(
             baseDraft({
               currentStep: 5,
-              preview: { kind: "ready", result: readyResult },
+              preview: { kind: "ready", result: readyResult, needsUnrecordedConfirmation: false },
             }),
           ),
         );
@@ -408,14 +336,14 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
       if (url.endsWith("/api/settlement/draft/complete") && init?.method === "POST") {
         completeCount += 1;
         if (completeCount === 1) {
-          // 修正理由（DebitBalanceStale）と確認理由（LowVariableNotAcknowledged）が混在
+          // 修正理由（BalancesStale）と確認理由（LowVariableNotAcknowledged）が混在
           return Promise.resolve(
             Response.json(
               {
                 error: {
                   type: "SettlementNotReady",
                   errors: [
-                    { type: "DebitBalanceStale" },
+                    { type: "BalancesStale" },
                     {
                       type: "LowVariableNotAcknowledged",
                       warnings: [{ recurringCostId: 2, name: "電気代", amount: 0, previous: 6000 }],
@@ -448,7 +376,7 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
           );
         }
         if (completeCount === 3) {
-          // 再送時に { lowVariable: true, samePayPeriod: true } が届き、別パターン確認で 409 になる想定
+          // 再送時に { lowVariable: true, samePayPeriod: true, unrecorded: false } が届き、別パターン確認で 409 になる想定
           return Promise.resolve(
             Response.json(
               {
@@ -489,8 +417,7 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
     expect(result.current.completeConfirm).toBeNull();
     expect(result.current.blockingErrors).toEqual([
       {
-        message:
-          "実残高の入力後にデビット支出または途中補充が変更されました。入れ直してください（Step 3）。",
+        message: "残高の入力後に支出が変更されました。入れ直してください（Step 3）。",
         targetStep: 3,
       },
     ]);
@@ -502,9 +429,10 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
     expect(result.current.completeConfirm).toEqual({
       lowVariableWarnings: [{ recurringCostId: 2, name: "電気代", amount: 0, previous: 6000 }],
       samePayPeriod: true,
+      unrecordedAmount: null,
     });
 
-    // 同意して再送 → 3 回目の呼び出しで { lowVariable: true, samePayPeriod: true } が送られる
+    // 同意して再送 → 3 回目の呼び出しで { lowVariable: true, samePayPeriod: true, unrecorded: false } が送られる
     await act(async () => {
       result.current.confirmCompleteDialog();
     });
@@ -513,7 +441,9 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
       requestUrl(req).endsWith("/api/settlement/draft/complete"),
     )[2];
     expect(thirdCall?.[1]?.body).toBe(
-      JSON.stringify({ acknowledged: { lowVariable: true, samePayPeriod: true } }),
+      JSON.stringify({
+        acknowledged: { lowVariable: true, samePayPeriod: true, unrecorded: false },
+      }),
     );
     expect(result.current.completeConfirm).not.toBeNull();
 
@@ -536,7 +466,9 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
       requestUrl(req).endsWith("/api/settlement/draft/complete"),
     )[3];
     expect(fourthCall?.[1]?.body).toBe(
-      JSON.stringify({ acknowledged: { lowVariable: false, samePayPeriod: true } }),
+      JSON.stringify({
+        acknowledged: { lowVariable: false, samePayPeriod: true, unrecorded: false },
+      }),
     );
     expect(result.current.phase).toBe("completed");
   });
@@ -700,7 +632,10 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
           }
           return Promise.resolve(
             Response.json(
-              baseDraft({ currentStep: 5, preview: { kind: "ready", result: readyResult } }),
+              baseDraft({
+                currentStep: 5,
+                preview: { kind: "ready", result: readyResult, needsUnrecordedConfirmation: false },
+              }),
             ),
           );
         }
@@ -739,7 +674,9 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
       await result.current.confirmUndo();
     });
     expect(result.current.undoConfirmOpen).toBe(false);
-    expect(result.current.bannerError).toContain("次のサイクルにすでに支出または途中補充");
+    expect(result.current.bannerError).toContain(
+      "次のサイクルにすでに支出があるため取り消せません",
+    );
 
     // 振替チェック時の 401 で unavailableOverlay になり、リトライで解除できる
     await act(async () => {

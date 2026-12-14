@@ -1,13 +1,14 @@
 import { z } from "zod";
-import { boundedAmount, nonNegativeInputAmount, positiveAmount, signedAmount } from "./amount";
-import { instant } from "./calendar";
+import { boundedAmount, nonNegativeInputAmount, positiveAmount } from "./amount";
+import { Balances } from "./balances";
+import { instant, plainMonth } from "./calendar";
 import { ConfirmedCostLine } from "./cost-line";
 import { entityId, entityIdParam } from "./id";
 import { SettlementDraftResponse } from "./settlement-draft";
-import { Allocation } from "./settlement-result";
+import { SettlementResultValues } from "./settlement-result";
 import { name, optionalText } from "./text";
 
-/** 振替チェックリストの 1 行（schema §5.3）。checkedAt の null は未実行 */
+/** 振替チェックリストの 1 行（schema §5.4）。checkedAt の null は未実行 */
 export const SettlementTransfer = z.discriminatedUnion("kind", [
   z.strictObject({
     id: entityId,
@@ -43,29 +44,23 @@ export const SettlementTransfer = z.discriminatedUnion("kind", [
 ]);
 export type SettlementTransfer = z.infer<typeof SettlementTransfer>;
 
-/** 完了した精算（要件 §5.6、domain-design §3.5 の CompletedSettlement） */
+/** 完了した精算（要件 §5.6、domain-design §3.5・§7.7.1・Issue #102 補足） */
 export const CompletedSettlement = z.strictObject({
   id: entityId,
   cycleId: entityId,
+  startedAt: instant,
   completedAt: instant,
+  /** 給料月（完了日の JST 日付と設定の給料日から算出。1900 年 1 月給料日より前のみ null） */
+  payMonth: plainMonth.nullable(),
   input: z.strictObject({
     salary: nonNegativeInputAmount,
     extraIncome: nonNegativeInputAmount,
     extraIncomeMemo: optionalText,
     costLines: z.array(ConfirmedCostLine),
-    debitActualBalance: nonNegativeInputAmount,
-    external: z.strictObject({ recordedTotal: boundedAmount, actual: boundedAmount }),
-    nextVariableBudget: nonNegativeInputAmount,
+    balances: Balances,
+    nextVariableBudget: boundedAmount,
   }),
-  result: z.strictObject({
-    debitSpent: signedAmount,
-    unrecordedAmount: signedAmount,
-    mainSurplus: signedAmount,
-    variableSurplus: signedAmount,
-    totalSweep: signedAmount,
-    debitRefill: signedAmount,
-    allocation: Allocation,
-  }),
+  result: SettlementResultValues,
   transfers: z.array(SettlementTransfer),
 });
 export type CompletedSettlement = z.infer<typeof CompletedSettlement>;
@@ -80,7 +75,7 @@ export const ListSettlementsResponse = z.strictObject({
 });
 export type ListSettlementsResponse = z.infer<typeof ListSettlementsResponse>;
 
-/** POST /api/settlements/latest/undo（要件 §5.3-6）。応答は、下書きに戻った精算 */
+/** POST /api/settlements/latest/undo（要件 §5.3-5）。応答は、下書きに戻った精算 */
 export const UndoLastSettlementRequest = z.strictObject({});
 export type UndoLastSettlementRequest = z.infer<typeof UndoLastSettlementRequest>;
 
@@ -94,7 +89,7 @@ export const CheckTransferParams = z.strictObject({
 });
 export type CheckTransferParams = z.infer<typeof CheckTransferParams>;
 
-/** 振替を実行済みにする（true）か、戻す（false）（要件 §5.3-6・§5.6） */
+/** 振替を実行済みにする（true）か、戻す（false）（要件 §5.3-5・§5.6） */
 export const CheckTransferRequest = z.strictObject({ checked: z.boolean() });
 export type CheckTransferRequest = z.infer<typeof CheckTransferRequest>;
 

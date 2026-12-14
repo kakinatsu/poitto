@@ -12,7 +12,6 @@ import {
   resetStep2RowToMaster,
   setStep2AdhocAmount,
   setStep2AdhocName,
-  setStep2PreStartZero,
   toggleStep2Occasional,
   updateStep2RowAmount,
 } from "./step2-form";
@@ -72,11 +71,6 @@ const sampleStep2: SettlementDraftResponse["step2"] = {
       amount: 2500,
       edited: true,
     },
-    {
-      state: "unconfirmed",
-      source: { kind: "pre_start" },
-      name: "使い始める前の利用分",
-    },
   ],
   previousActuals: [{ recurringCostId: 3, amount: 6400 }],
   occasionalHints: [4],
@@ -86,7 +80,7 @@ const sampleStep2: SettlementDraftResponse["step2"] = {
 describe("step2-form（Step 2 定期支出・臨時固定費の状態管理）", () => {
   it("未編集の定額・年払い行は master として送出し、手動編集時のみ manual にして戻せる", () => {
     const initial = createStep2Form(sampleStep2);
-    expect(countUnconfirmedStep2(initial.rows)).toBe(2);
+    expect(countUnconfirmedStep2(initial.rows)).toBe(1);
     expect(renewalReminderNames(initial.rows)).toEqual(["年払いソフト"]);
 
     const untouchedPayload = buildStep2Payload(initial);
@@ -98,7 +92,6 @@ describe("step2-form（Step 2 定期支出・臨時固定費の状態管理）",
         { kind: "recurring_cost", recurringCostId: 3, amount: { entry: "master" } },
         { kind: "recurring_cost", recurringCostId: 4, amount: { entry: "master" } },
         { kind: "adhoc", name: "掃除用品", amount: 2500 },
-        { kind: "pre_start", amount: null },
       ],
     });
 
@@ -160,9 +153,8 @@ describe("step2-form（Step 2 定期支出・臨時固定費の状態管理）",
     });
   });
 
-  it("pre_start の「なし（0円）」・毎月変動の入力・不定期スイッチのオン／オフを変換する", () => {
+  it("毎月変動の入力・不定期スイッチのオン／オフを変換する", () => {
     let state = createStep2Form(sampleStep2);
-    state = setStep2PreStartZero(state);
     state = updateStep2RowAmount(state, "rc-3", "5,800");
     state = toggleStep2Occasional(state, "rc-4", true);
     expect(countUnconfirmedStep2(state.rows)).toBe(0);
@@ -185,7 +177,6 @@ describe("step2-form（Step 2 定期支出・臨時固定費の状態管理）",
         { kind: "recurring_cost", recurringCostId: 3, amount: { entry: "manual", value: 5800 } },
         { kind: "recurring_cost", recurringCostId: 4, amount: { entry: "manual", value: 6200 } },
         { kind: "adhoc", name: "掃除用品", amount: 2500 },
-        { kind: "pre_start", amount: 0 },
       ],
     });
 

@@ -114,9 +114,9 @@ export const useGeneralSettings = ({
     setPaydayText(String(settings.payday));
     setReminderOffsetDaysText(String(settings.reminderOffsetDays));
     setDefaultSalaryText(String(settings.defaultSalary));
-    setVariableBudgetText(String(settings.variableBudget));
-    setDailyCapAmountText(settings.dailyCapAmount === null ? "" : String(settings.dailyCapAmount));
-    setExternalPaymentLabel(settings.externalPaymentLabel);
+    setVariableBudgetText("");
+    setDailyCapAmountText("");
+    setExternalPaymentLabel("");
     setShortcutDefaultCategoryId(settings.shortcutDefaultCategoryId);
     setSweepRuleKind(settings.sweepRule.kind);
     switch (settings.sweepRule.kind) {
@@ -203,22 +203,6 @@ export const useGeneralSettings = ({
     const payday = parseDayOfMonth(paydayText);
     const offsetDays = parseOffsetDays(reminderOffsetDaysText);
     const defaultSalary = readBoundedYen(defaultSalaryText, 0);
-    const variableBudget = readBoundedYen(variableBudgetText, 0);
-
-    let dailyCapAmount: number | null = null;
-    let dailyCapInvalid = false;
-    if (dailyCapAmountText.trim() !== "") {
-      const parsedCap = readBoundedYen(dailyCapAmountText, 0);
-      if (parsedCap === null) {
-        dailyCapInvalid = true;
-      } else {
-        dailyCapAmount = parsedCap;
-      }
-    }
-
-    const trimmedExternalLabel = externalPaymentLabel.trim();
-    const externalInvalid =
-      trimmedExternalLabel === "" || trimmedExternalLabel.length > NAME_MAX_LENGTH;
 
     let sweepRule: SweepRule | null = null;
     let sweepLabelInvalid = false;
@@ -259,15 +243,6 @@ export const useGeneralSettings = ({
     if (defaultSalary === null) {
       setDefaultSalaryError("0 円以上 1 億円以下の整数で入れてください（例：250,000）。");
     }
-    if (variableBudget === null) {
-      setVariableBudgetError("0 円以上 1 億円以下の整数で入れてください（例：50,000）。");
-    }
-    if (dailyCapInvalid) {
-      setDailyCapAmountError("0 円以上 1 億円以下の整数で入れてください（例：1,000）。");
-    }
-    if (externalInvalid) {
-      setExternalPaymentLabelError(`1〜${NAME_MAX_LENGTH} 文字で入れてください（例：Suica）。`);
-    }
     if (sweepLabelInvalid) {
       setSweepLabelError(`追加返済先の名称は 1〜${NAME_MAX_LENGTH} 文字で入れてください。`);
     }
@@ -278,15 +253,7 @@ export const useGeneralSettings = ({
       setSweepRatioError("0〜100 の数（小数第 2 位まで）で入れてください（例：30）。");
     }
 
-    if (
-      payday === null ||
-      offsetDays === null ||
-      defaultSalary === null ||
-      variableBudget === null ||
-      dailyCapInvalid ||
-      externalInvalid ||
-      sweepRule === null
-    ) {
+    if (payday === null || offsetDays === null || defaultSalary === null || sweepRule === null) {
       return false;
     }
 
@@ -299,10 +266,7 @@ export const useGeneralSettings = ({
             payday,
             reminderOffsetDays: offsetDays,
             defaultSalary,
-            variableBudget,
-            dailyCapAmount,
             pushEnabled,
-            externalPaymentLabel: trimmedExternalLabel,
             shortcutDefaultCategoryId,
             sweepRule,
           },

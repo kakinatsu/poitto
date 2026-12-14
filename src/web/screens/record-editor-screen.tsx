@@ -2,11 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import type { UiErrorAction } from "../state/error-message";
 import { type RecordRow, useRecordEditor } from "../state/records";
 import type { ActiveCategory, DashboardData } from "../state/session/use-app-state";
-import { ChipGroup, SegmentedToggle } from "../ui/controls";
+import { ChipGroup } from "../ui/controls";
 import { ConfirmDialog } from "../ui/dialog";
 import { Banner } from "../ui/feedback";
 import { DateField, YenField } from "../ui/fields";
-import { Button, ErrorText, Note, TextField } from "../ui/parts";
+import { Button, ErrorText, TextField } from "../ui/parts";
 import { UnavailableView } from "../ui/status-view";
 
 export const RecordFailure = ({
@@ -48,7 +48,7 @@ export const RecordFailure = ({
 };
 type Props = {
   visible?: boolean;
-  row: RecordRow | null;
+  row: RecordRow;
   dashboard: DashboardData;
   categories: readonly ActiveCategory[];
   onDone: () => void;
@@ -87,31 +87,16 @@ export const RecordEditorScreen = ({
   return (
     <>
       {form.failure?.pattern === "banner" ? failure : null}
-      {row === null ? <Note>メイン口座 → デビット口座への途中補充</Note> : null}
       <YenField label="金額" value={form.amount} onChange={form.setAmount} disabled={form.busy} />
-      {row?.kind === "expense" ? (
-        <>
-          <ChipGroup
-            legend="カテゴリ"
-            options={categories
-              .filter((c) => !c.archived || c.id === row.categoryId)
-              .map((c) => ({ value: c.id, label: c.name }))}
-            value={form.category}
-            onChange={form.setCategory}
-            disabled={form.busy}
-          />
-          <SegmentedToggle
-            label="支払方法"
-            options={[
-              { value: "debit", label: "デビット" },
-              { value: "external", label: dashboard.external.label },
-            ]}
-            value={form.payment}
-            onChange={form.setPayment}
-            disabled={form.busy}
-          />
-        </>
-      ) : null}
+      <ChipGroup
+        legend="カテゴリ"
+        options={categories
+          .filter((c) => !c.archived || c.id === row.categoryId)
+          .map((c) => ({ value: c.id, label: c.name }))}
+        value={form.category}
+        onChange={form.setCategory}
+        disabled={form.busy}
+      />
       <DateField
         label="発生日"
         value={form.date}
@@ -129,38 +114,34 @@ export const RecordEditorScreen = ({
       />
       {form.failure?.pattern === "inline" ? failure : null}
       <Button
-        disabled={form.busy || (row !== null && !form.changed)}
+        disabled={form.busy || !form.changed}
         onClick={() =>
           void form.save().then((ok) => {
             if (ok) onDone();
           })
         }
       >
-        {form.busy ? "保存しています…" : row === null ? "補充を記録する" : "保存"}
+        {form.busy ? "保存しています…" : "保存"}
       </Button>
-      {row === null ? null : (
-        <>
-          <Button variant="danger" disabled={form.busy} onClick={() => setConfirm(true)}>
-            削除
-          </Button>
-          <ConfirmDialog
-            open={confirm}
-            title="この記録を削除しますか？"
-            description="削除すると元に戻せません。"
-            confirmLabel="削除する"
-            cancelLabel="やめる"
-            tone="danger"
-            busy={form.busy}
-            onCancel={() => setConfirm(false)}
-            onConfirm={() =>
-              void form.remove().then((ok) => {
-                setConfirm(false);
-                if (ok) onDone();
-              })
-            }
-          />
-        </>
-      )}
+      <Button variant="danger" disabled={form.busy} onClick={() => setConfirm(true)}>
+        削除
+      </Button>
+      <ConfirmDialog
+        open={confirm}
+        title="この記録を削除しますか？"
+        description="削除すると元に戻せません。"
+        confirmLabel="削除する"
+        cancelLabel="やめる"
+        tone="danger"
+        busy={form.busy}
+        onCancel={() => setConfirm(false)}
+        onConfirm={() =>
+          void form.remove().then((ok) => {
+            setConfirm(false);
+            if (ok) onDone();
+          })
+        }
+      />
     </>
   );
 };

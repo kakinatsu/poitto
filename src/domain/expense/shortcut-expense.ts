@@ -3,7 +3,7 @@ import type { PlainDate } from "../calendar/plain-date";
 import type { Category } from "../category/category";
 import type { OpenCycle } from "../cycle/cycle";
 import type { CategoryId } from "../ids";
-import type { PositiveBoundedYen } from "../money/yen";
+import { type PositiveBoundedYen, Yen } from "../money/yen";
 import type { NonEmptyText } from "../non-empty-text";
 import {
   type ExpenseTotals,
@@ -11,12 +11,10 @@ import {
   newExpense,
   type RecordExpenseError,
 } from "./expense";
-import type { PaymentKind } from "./payment-kind";
 
 export type ShortcutExpenseInput = {
   readonly amount: PositiveBoundedYen;
   readonly category: NonEmptyText | null;
-  readonly paymentKind: PaymentKind | null;
   readonly memo: NonEmptyText | null;
 };
 
@@ -46,7 +44,13 @@ export const resolveShortcutExpense = (
   }
   return newExpense(
     cycle,
-    { ...input, category, occurredOn: today, source: "shortcut" },
+    {
+      spent: { amount: input.amount, pointsUsed: Yen.zero },
+      category,
+      occurredOn: today,
+      memo: input.memo,
+      source: "shortcut",
+    },
     totals,
   ).map((expense) => ({ expense, categoryName: category.name }));
 };

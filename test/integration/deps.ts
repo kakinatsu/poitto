@@ -4,6 +4,8 @@ import { applyD1Migrations, reset } from "cloudflare:test";
 import { env } from "cloudflare:workers";
 import { afterEach, beforeEach } from "vitest";
 import { database } from "../../src/db/client";
+import { budgetBoxRepository } from "../../src/db/repositories/budget-box-repository";
+import { cardRepository } from "../../src/db/repositories/card-repository";
 import { categoryRepository } from "../../src/db/repositories/category-repository";
 import { dashboardRepository } from "../../src/db/repositories/dashboard-repository";
 import { expenseRepository } from "../../src/db/repositories/expense-repository";
@@ -48,6 +50,8 @@ export const buildDeps = (start: Instant) => {
     clock: testClock(start),
     reminders: reminderRepository(db),
     setup: setupRepository(db),
+    budgetBoxes: budgetBoxRepository(db),
+    cards: cardRepository(db),
     categories: categoryRepository(db),
     expenses: expenseRepository(db),
     records: recordRepository(db),

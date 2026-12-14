@@ -15,16 +15,12 @@ export const SweepRule = z.discriminatedUnion("kind", [
 ]);
 export type SweepRule = z.infer<typeof SweepRule>;
 
-// 設定の画面で編集する項目（要件 §5.4、schema §3.1）。1日キャップの対象はカテゴリ側に持つ
+// 設定の画面で編集する項目（要件 §5.4、schema §3.1）
 const settingsShape = {
   payday: dayOfMonth,
   reminderOffsetDays: offsetDays,
   defaultSalary: nonNegativeInputAmount,
-  variableBudget: nonNegativeInputAmount,
-  /** null はキャップなし */
-  dailyCapAmount: nonNegativeInputAmount.nullable(),
   pushEnabled: z.boolean(),
-  externalPaymentLabel: name,
   /** null は未設定。未設定のままカテゴリを省略したショートカットの登録は拒む（schema §8 Q3） */
   shortcutDefaultCategoryId: entityId.nullable(),
   sweepRule: SweepRule,
