@@ -115,7 +115,7 @@ Vitest は、実行環境ごとに 3 つのプロジェクトに分けている�
 - 検査のしくみ自体が効いていること。次の 5 つのスクリプトで確かめる。
   - lint の規則が、違反するコードを本当に検出するか（`check-lint-rules.mjs`）。
   - `domain`・`usecase` に抑制コメントがないか（`check-suppressions.sh`）。
-  - `as` を許すファイル（lint の免除区域）が、指紋の一覧から黙って変わっていないか（`check-assertion-exempt-files.mjs`）。変えるには一覧の更新が要り、その PR は別のセッションのレビューを受ける。
+  - `as` を許すファイル（lint の免除区域）が、フィンガープリントの一覧から黙って変わっていないか（`check-assertion-exempt-files.mjs`）。変えるには一覧の更新が要り、その PR は別のセッションのレビューを受ける。
   - Migration guard の検査スクリプトが、期待どおりに検知・除外するか（`check-destructive-migrations.test.sh`）。
   - テスト専用のバインディングの型が、本番の型検査に漏れていないか（`check-test-env-isolation.sh`）。
 - 列・テーブルの削除や改名を、1 回の PR で出してしまうこと。キーワードで検知する。約束の中身は [自動デプロイ手順書](deployment.md) §3 が正本である。
