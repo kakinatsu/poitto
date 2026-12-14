@@ -31,7 +31,7 @@
 
 こうすると、計算の関数は「すべての入力に対して答えを返す」ことになり、性質ベースのテストで網羅的に確かめやすい。失敗の扱いは検証の 1 か所に集まる。
 
-「失敗しない」は、円の値の範囲でも成り立たせる。円の足し算は、一般には結果が安全な整数を超えうる（`Yen.add` は `Result` を返す。coding-guide §4.1）。そこで、計算に渡す値はすべて、絶対値が合計の上限（1兆円）以下の円にする［要件 §6 合計の上限］。入力の値（1億円以下）と 1 サイクルの合計は `BoundedYen`、符号のある前回の正味残高と前回の外への振替は `SignedBoundedYen` である。合計が上限を超える入力は、入力の時点で拒む。計算は、これらの値と、それから作った中間値を足し引きする `Yen.linear` だけで書く。どの計算値も入力を高々数十個足し引きしたものなので［要件 §6 合計の上限］、結果は ±数十兆円に収まり、失敗しない。`Yen.linear` が一度に受け取る項の数は、この見積もりが崩れない範囲で実装が決める。ダッシュボード（§3.6）も同じである。
+「失敗しない」は、円の値の範囲でも成り立たせる。円の足し算は、一般には結果が安全な整数を超えうる（`Yen.add` は `Result` を返す。coding-guide §4.1）。そこで、計算に渡す値はすべて、絶対値が合計の上限（1兆円）以下の円にする［要件 §6 合計の上限］。入力の値（1億円以下）と 1 サイクルの合計は `BoundedYen`、符号のある前回の正味残高と前回の外への振替は `SignedBoundedYen` である。合計が上限を超える入力は、入力の時点か確定時の検証（§3.5）で拒む。計算は、これらの値と、それから作った中間値を足し引きする `Yen.linear` だけで書く。どの計算値も入力を高々数十個足し引きしたものなので［要件 §6 合計の上限］、結果は ±数十兆円に収まり、失敗しない。`Yen.linear` が一度に受け取る項の数は、この見積もりが崩れない範囲で実装が決める。ダッシュボード（§3.6）も同じである。
 
 ### 1.3 0 円の振替は、型で作れなくする
 要件は、0 円の振替をチェックリストから省くと定めている［要件 §5.3-4］。振替の金額を `PositiveYen`（1 以上の円）にすると、0 円の振替を作るコードは型エラーになる。省き忘れが起きない。
@@ -95,12 +95,16 @@ type BudgetBox =
 // 要件 §6：サイクルの開始日と目安日から、サイクルの枠の額を決める
 // weekday → dailyAmount × weekdaysBetween(start, target の前日)
 // period  → cycleAmount
-function cycleBudgetBox(box: BudgetBox, start: PlainDate, target: PlainDate): CycleBudgetBox;
+// cycleAmount が合計の上限（1兆円）を超えれば AboveTotalLimit
+function cycleBudgetBox(box: BudgetBox, start: PlainDate, target: PlainDate): Result<CycleBudgetBox, { readonly type: "AboveTotalLimit" }>;
+
+// 要件 §6：サイクルの変動費の枠（boxes の cycleAmount の合計）。合計の上限（1兆円）を超えれば AboveTotalLimit
+function variableBudget(boxes: readonly CycleBudgetBox[]): Result<BoundedYen, { readonly type: "AboveTotalLimit" }>;
 ```
 
 - 精算の確定では、次のサイクルの開始日（精算日）と、その目安日を渡して、次のサイクルの枠を作る。`settlements.next_variable_budget` は、その `cycleAmount` の合計である［schema §4.2・§5.1］。
 - 初回サイクルの `period` の枠だけは、`cycleBudgetBox` を使わず、セットアップで入力した額にする［要件 §5.9］。
-- 平日型のサイクルの額は、1億円 × 平日数でも数十億円なので、`BoundedYen` に収まる。
+- 枠の数と平日数は型で抑えられないので、平日型のサイクルの額と枠の合計は、合計の上限（1兆円）を超えたら失敗を返す。精算の確定では、次のサイクルの枠の合計が上限を超えると `VariableBudgetOutOfRange` で拒む（§3.5）。
 
 ### 3.2 支出
 
@@ -246,15 +250,15 @@ function renewalReminders(costs: readonly RecurringCost[], payMonth: PlainMonth)
 // - fixed・variable・occasional：期間中に来た引き落とし日の回数 × 行の金額
 // - annual_reserve：期間中に更新月の引き落とし日が来た回数 × 年額
 // - adhoc：行の金額（期間中に支払い済みとみなす）
-function chargedCostTotal(lines: readonly ConfirmedCostLine[], period: DateRange): BoundedYen;
+function chargedCostTotal(lines: readonly ConfirmedCostLine[], period: DateRange): Result<BoundedYen, { readonly type: "AboveTotalLimit" }>;
 
 // 要件 §6：まだ引き落とされていない今月の定期支出
 // 引き落とし日が「今回の精算日の翌日〜次の給料日の前日」に来る行の金額の合計。annual_reserve と adhoc は含めない
-function pendingCostTotal(lines: readonly ConfirmedCostLine[], pending: DateRange): BoundedYen;
+function pendingCostTotal(lines: readonly ConfirmedCostLine[], pending: DateRange): Result<BoundedYen, { readonly type: "AboveTotalLimit" }>;
 
 // 要件 §6：年払いの積立残高
 // 項目ごとに、前回の更新月の引き落とし日より後の精算（今回を含む）で差し引いた月割り積立額を足す
-function annualReserveBalance(lines: readonly ConfirmedCostLine[], history: ReserveHistory, settledOn: PlainDate): BoundedYen;
+function annualReserveBalance(lines: readonly ConfirmedCostLine[], history: ReserveHistory, settledOn: PlainDate): Result<BoundedYen, { readonly type: "AboveTotalLimit" }>;
 
 // 開始日と終了日を両端に含む日付の範囲。開始日が終了日より後なら空
 type DateRange = { readonly from: PlainDate; readonly to: PlainDate };
@@ -265,7 +269,8 @@ type ReserveHistory = ReadonlyMap<RecurringCostId, readonly { readonly settledOn
 
 - 月の引き落とし日は、`chargeDateIn(月, chargeDay)` で求める。その月にない日は月末日とする［要件 §4 用語］。
 - 期間が 1 か月を超えれば、同じ項目の引き落とし日が 2 回以上来る。そのときは回数分を数える［要件 §6］。
-- 結果が `BoundedYen` に収まることは、行の合計の上限（1兆円）と、精算の期間の長さから見積もる。精算が年単位で止まっても、安全な整数の範囲に十分収まる（§1.2）。
+- 3 つの額は、どれも合計の上限（1兆円）を超えたら `AboveTotalLimit` を返す。精算の期間の長さ・積立の履歴の件数・行の数は型で抑えられず、引き落としの回数を掛けた合計は 1兆円を超えうるからである［要件 §6 合計の上限］。
+- 3 つの額は、確定時の検証（§3.5）で求める。どれかが上限を超えたら、`CostTotalOutOfRange` で拒む。`computeSettlement` は求めた額を受け取るだけなので、失敗しないままである（§1.2）。
 
 ### 3.4 配分ルール
 
@@ -353,7 +358,8 @@ type CompletionError =
   | { readonly type: "CycleMismatch" }                                    // 下書き・合計が cycle のものでない。これだけを返す
   | { readonly type: "SalaryMissing" }
   | { readonly type: "CostLineUnconfirmed"; readonly name: NonEmptyText }
-  | { readonly type: "CostTotalOutOfRange" }                              // 確定した行の合計が合計の上限（1兆円）を超える
+  | { readonly type: "CostTotalOutOfRange" }                              // 確定した行の合計、または期間中・未引き落とし・年払いの積立残高の額（§3.3）が合計の上限（1兆円）を超える
+  | { readonly type: "VariableBudgetOutOfRange" }                         // 次のサイクルの枠の合計が合計の上限（1兆円）を超える（§3.1）
   | { readonly type: "BalancesMissing" }
   | { readonly type: "BalancesStale" }                                    // 支出の変更回数が一致しない［schema §4.4］
   | { readonly type: "BalancesCardsChanged" }                             // 写したカードと、今のカードの組が一致しない
@@ -586,7 +592,7 @@ function weekAllowance(remainingAtWeekStart: Yen, weekStart: PlainDate, target: 
 | :--- | :--- | :--- |
 | `netBalance(balances: Balances): Yen` | 要件 §4 用語・§6 | 2 つの場所の間で同じ額を動かしても（例：メイン −x、デビット +x）、結果が変わらない。カードの未払いを x 増やし、メインを x 増やしても（カードからの借り入れにあたる）、変わらない |
 | `previousOutflow(transfers): Yen` | 要件 §6 | 未チェックの行と `debit_refill`・`debit_return` の行を足しても、結果が変わらない |
-| `computeSettlement(input): SettlementResult` | 要件 §6 月次精算・例1〜例4 | 例1〜例4 と一致する。`unrecordedAmount = expectedNetBalance − netBalance`。`totalSweep ≦ flowSweep` かつ `totalSweep ≦ main − debitRefill − mainRequired` で、どちらかが等号。支出を 1 件記録し、正味残高をその分だけ減らしても、`unrecordedAmount` と `totalSweep` が変わらない（記録したかどうかで、精算の結果が変わらない）。入力がすべて合計の上限ちょうどでも正しい値を返す |
+| `computeSettlement(input): SettlementResult` | 要件 §6 月次精算・例1〜例4 | 例1〜例4 と一致する。`unrecordedAmount = expectedNetBalance − netBalance`。`totalSweep ≦ flowSweep` かつ `totalSweep ≦ main − debitRefill − mainRequired` で、どちらかが等号。お金を使って支出を 1 件記録し、正味残高もその分だけ減らすと、`unrecordedAmount` は変わらない。正味残高が同じなら、支出を記録してもしなくても `totalSweep` は変わらず、差は `unrecordedAmount` に移る（記録したかどうかで、振り替える額が変わらない）。入力がすべて合計の上限ちょうどでも正しい値を返す |
 | `needsUnrecordedConfirmation(amount: Yen): boolean` | 要件 §5.3-4 | `amount < 0` または `amount ≧ 5,000` のときだけ `true` |
 | `allocate(total: Yen, rule: SweepRule): Allocation` | 要件 §6 総スイープ額の配分・端数処理 | `surplus` なら `extraRepayment + savings = total`、`0 ≦ extraRepayment ≦ total`。`deficit` なら `shortfall = −total` |
 | `buildTransfers(result, rule): readonly Transfer[]` | 要件 §5.3-4 | 0 円の振替が無い。赤字なら `savings_withdrawal` があり、`savings` と `extra_repayment` が無い |
@@ -611,7 +617,7 @@ function weekAllowance(remainingAtWeekStart: Yen, weekStart: PlainDate, target: 
 | 関数 | 要件 | 性質 |
 | :--- | :--- | :--- |
 | `cycleBudgetBox(box, start, target)` | 要件 §6 | `weekday` の `cycleAmount` は `dailyAmount × 平日数`。`period` はマスタの額のまま |
-| `weekAllowance(remaining, weekStart, target)` | 要件 §6（`floor`、目安日を過ぎた週は残り全部） | `remaining ≧ 0` なら `0 ≦ 結果 ≦ remaining`。支出が無ければ、サイクル内の各週の枠の和がサイクルの額と一致する |
+| `weekAllowance(remaining, weekStart, target)` | 要件 §6（`floor`、目安日を過ぎた週は残り全部） | `remaining ≧ 0` なら `0 ≦ 結果 ≦ remaining`。各週に今週の枠をちょうど使い切れば、サイクル内の各週の枠の和がサイクルの額と一致する。使い残した分は次の週の枠に繰り越すので、支出が無ければ和はサイクルの額を超える |
 | `buildDashboard(input): DashboardView` | 要件 §5.1・§6 | ある枠の支出を増やしても、ほかの枠の値が変わらない。平日でない日は、平日型の今日が `not_weekday` になる |
 
 ### 4.5 明細（`domain/statement/`）
@@ -1045,7 +1051,8 @@ Worker の Cron（`scheduled`）が 1 日に 1 回 `sendReminders` を呼ぶ。�
 | `CompletionError` | 状態コード | 画面の扱い |
 | :--- | :--- | :--- |
 | `SalaryMissing`・`CostLineUnconfirmed`（`name` 付き）・`BalancesMissing` | 422 | 該当するステップへ戻す |
-| `CostTotalOutOfRange` | 422 | ステップ 2 へ戻し、確定した行の合計が上限（1兆円）を超えていることを示す |
+| `CostTotalOutOfRange` | 422 | ステップ 2 へ戻し、定期支出の合計が上限（1兆円）を超えていることを示す |
+| `VariableBudgetOutOfRange` | 422 | 次のサイクルの予算の枠の合計が上限（1兆円）を超えていることを示し、予算の枠の設定を見直すよう促す |
 | `LowVariableNotAcknowledged`（`warnings` 付き）・`SamePayPeriodNotAcknowledged`・`UnrecordedNotAcknowledged`（`unrecordedAmount` 付き） | 409 | 確認ダイアログを表示し、同意後に再送する |
 | `BalancesStale`・`BalancesCardsChanged` | 409 | ステップ 3 へ戻し、残高を写し直させる |
 | `CycleMismatch` | 409 | 最新の状態を読み直して、もう一度試すよう促す |
