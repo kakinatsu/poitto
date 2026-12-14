@@ -123,10 +123,10 @@ describe("SettlementHubView（ui-design §6.7 精算ハブ＆履歴一覧 UI）"
     expect(screen.getByText("振替 1/2")).toBeDefined();
     expect(screen.getByText("振替完了 1/1")).toBeDefined();
     expect(screen.getByText("振替なし")).toBeDefined();
-    expect(screen.getAllByText("2026年12月28日(月) 確定").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getAllByText("2026年12月28日(月) 確定の精算").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText("+100,000,000,000円")).toBeDefined();
 
-    fireEvent.click(screen.getByRole("button", { name: /サイクル #2/ }));
+    fireEvent.click(screen.getByRole("button", { name: /2026年11月27日\(金\) 確定の精算/ }));
     expect(props.onOpenDetail).toHaveBeenCalledWith(11);
 
     fireEvent.click(screen.getByRole("button", { name: "直近の精算を取り消す" }));

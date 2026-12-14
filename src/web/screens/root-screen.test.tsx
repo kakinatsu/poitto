@@ -352,7 +352,9 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
     fireEvent.click(screen.getByRole("button", { name: "精算" }));
     expect(await screen.findByRole("heading", { name: "今月の精算" })).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "詳細を見る" }));
-    expect(await screen.findByRole("heading", { name: "サイクル #1 の精算" })).toBeDefined();
+    expect(
+      await screen.findByRole("heading", { name: "2026年12月1日(火) 確定の精算" }),
+    ).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "精算" }));
     expect(await screen.findByRole("heading", { name: "今月の精算" })).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "ホーム" }));

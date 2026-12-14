@@ -85,7 +85,9 @@ describe("SettlementDetailScreen（精算詳細画面の結合確認）", () => 
       </SWRConfig>,
     );
 
-    expect(await screen.findByRole("heading", { name: "サイクル #3 の精算" })).toBeDefined();
+    expect(
+      await screen.findByRole("heading", { name: "2026年12月26日(土) 確定の精算" }),
+    ).toBeDefined();
     expect(screen.queryByRole("button", { name: /取り消/ })).toBeNull();
     expect(screen.getByText("0 / 1 件完了")).toBeDefined();
     expect(screen.getByText("親戚からの臨時収入")).toBeDefined();
@@ -168,7 +170,9 @@ describe("SettlementDetailScreen（精算詳細画面の結合確認）", () => 
 
     expect(await screen.findByText(/サーバーで問題が起きました/)).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "もう一度読み込む" }));
-    expect(await screen.findByRole("heading", { name: "サイクル #3 の精算" })).toBeDefined();
+    expect(
+      await screen.findByRole("heading", { name: "2026年12月26日(土) 確定の精算" }),
+    ).toBeDefined();
 
     // 404 NotFound バナー＋再読み込み
     fireEvent.click(screen.getByRole("checkbox", { name: /メイン口座 → デビット口座/ }));
@@ -181,7 +185,9 @@ describe("SettlementDetailScreen（精算詳細画面の結合確認）", () => 
     fireEvent.click(screen.getByRole("checkbox", { name: /メイン口座 → デビット口座/ }));
     expect(await screen.findByText(/ログインの期限が切れました/)).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "もう一度読み込む" }));
-    expect(await screen.findByRole("heading", { name: "サイクル #3 の精算" })).toBeDefined();
+    expect(
+      await screen.findByRole("heading", { name: "2026年12月26日(土) 確定の精算" }),
+    ).toBeDefined();
 
     // 初期 NotSetUp
     cleanup();

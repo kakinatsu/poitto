@@ -144,7 +144,7 @@ export const SettlementDetailView = (props: Props) => {
 
   return (
     <FocusShell
-      title={`サイクル #${settlement.cycleId} の精算`}
+      title={`${formatInstantDate(settlement.completedAt)} 確定の精算`}
       backLabel="精算"
       onBack={props.onBack}
     >

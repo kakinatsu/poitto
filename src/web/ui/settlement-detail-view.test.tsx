@@ -113,7 +113,7 @@ describe("SettlementDetailView（ui-design §6.7 精算詳細 UI）", () => {
     expect(screen.queryByRole("navigation")).toBeNull();
     expect(screen.queryByRole("button", { name: /取り消/ })).toBeNull();
 
-    expect(screen.getByRole("heading", { name: "サイクル #4 の精算" })).toBeDefined();
+    expect(screen.getByRole("heading", { name: "2026年12月28日(月) 確定の精算" })).toBeDefined();
     expect(screen.getByText("2026年12月28日(月) 確定")).toBeDefined();
     expect(screen.getByText("-15,000円")).toBeDefined();
     expect(screen.getByText(/来月枠は削らず貯金口座から補填しました/)).toBeDefined();

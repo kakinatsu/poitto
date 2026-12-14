@@ -166,10 +166,7 @@ export const SettlementHubView = (props: Props) => {
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-control bg-surface-subtle p-3">
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="font-bold text-sm text-text tabular-nums">
-                  {`サイクル #${latest.cycleId}`}
-                </span>
-                <span className="text-muted text-xs tabular-nums">
-                  {`${formatInstantDate(latest.completedAt)} 確定`}
+                  {`${formatInstantDate(latest.completedAt)} 確定の精算`}
                 </span>
                 <span className="text-sm text-text tabular-nums">
                   {"総スイープ額 "}
@@ -243,15 +240,12 @@ export const SettlementHubView = (props: Props) => {
                       <div className="flex min-w-0 flex-1 flex-col gap-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-bold text-sm text-text tabular-nums">
-                            {`サイクル #${item.cycleId}`}
+                            {`${formatInstantDate(item.completedAt)} 確定の精算`}
                           </span>
                           {index === 0 ? <Badge tone="primary">最新</Badge> : null}
                           <Badge tone={tone.badgeTone}>{tone.label}</Badge>
                           <HistoryTransferBadge transfers={item.transfers} />
                         </div>
-                        <span className="text-muted text-xs tabular-nums">
-                          {`${formatInstantDate(item.completedAt)} 確定`}
-                        </span>
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
                         <span className={`font-bold text-base tabular-nums ${tone.textClass}`}>
