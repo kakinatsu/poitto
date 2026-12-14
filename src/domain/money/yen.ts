@@ -6,6 +6,8 @@ declare const yenBrand: unique symbol;
 declare const nonNegativeBrand: unique symbol;
 declare const positiveBrand: unique symbol;
 declare const boundedBrand: unique symbol;
+declare const linearBrand: unique symbol;
+declare const signedBoundedBrand: unique symbol;
 
 /** 符号付きの円。安全な整数（Number.isSafeInteger）だけを表す（coding-guide §4.1） */
 export type Yen = number & { readonly [yenBrand]: true };
@@ -14,27 +16,46 @@ export type NonNegativeYen = Yen & { readonly [nonNegativeBrand]: true };
 /** 1 以上の円 */
 export type PositiveYen = NonNegativeYen & { readonly [positiveBrand]: true };
 /**
+ * 絶対値が 7兆円以下の円。Yen.linear の結果がこれに当たる（項 7 個 × 1兆円）。
+ * この型の値を数個足し引きした結果も、必ず安全な整数に収まる（Yen.combine）。
+ */
+export type LinearYen = Yen & { readonly [linearBrand]: true };
+/**
+ * 絶対値が合計の上限（1兆円）以下の、符号付きの円（domain-design §2）。
+ * 前回の正味残高と、前回の外への振替に使う。
+ */
+export type SignedBoundedYen = LinearYen & { readonly [signedBoundedBrand]: true };
+/**
  * 合計の上限（1兆円）以下の、0 以上の円（要件 §6 合計の上限）。
  * 入力の値（1億円以下）と、1 サイクルの合計がこれに当たる。
  * この型の値を数個足し引きした結果は、必ず安全な整数に収まる（Yen.linear）。
  */
-export type BoundedYen = NonNegativeYen & { readonly [boundedBrand]: true };
+export type BoundedYen = NonNegativeYen & SignedBoundedYen & { readonly [boundedBrand]: true };
 /** 1 以上で、合計の上限以下の円 */
 export type PositiveBoundedYen = PositiveYen & BoundedYen;
 
+/** 項を 7 個まで並べた組。Yen.linear と Yen.combine の項に使う */
+type UpToSeven<T> =
+  | readonly []
+  | readonly [T]
+  | readonly [T, T]
+  | readonly [T, T, T]
+  | readonly [T, T, T, T]
+  | readonly [T, T, T, T, T]
+  | readonly [T, T, T, T, T, T]
+  | readonly [T, T, T, T, T, T, T];
+
 /**
  * Yen.linear の項の並び。項は 7 個まで。
- * 上限（1兆円）の値を 7 個足しても 7 兆円で、安全な整数（約 9,007 兆円）に収まる。
+ * 絶対値が上限（1兆円）以下の値を 7 個足しても 7 兆円で、安全な整数（約 9,007 兆円）に収まる。
  */
-export type BoundedTerms =
-  | readonly []
-  | readonly [BoundedYen]
-  | readonly [BoundedYen, BoundedYen]
-  | readonly [BoundedYen, BoundedYen, BoundedYen]
-  | readonly [BoundedYen, BoundedYen, BoundedYen, BoundedYen]
-  | readonly [BoundedYen, BoundedYen, BoundedYen, BoundedYen, BoundedYen]
-  | readonly [BoundedYen, BoundedYen, BoundedYen, BoundedYen, BoundedYen, BoundedYen]
-  | readonly [BoundedYen, BoundedYen, BoundedYen, BoundedYen, BoundedYen, BoundedYen, BoundedYen];
+export type BoundedTerms = UpToSeven<SignedBoundedYen>;
+
+/**
+ * Yen.combine の項の並び。項は 7 個まで。
+ * 絶対値が 7兆円以下の値を 7 個足しても 49 兆円で、plus と minus を合わせても安全な整数に収まる。
+ */
+export type LinearTerms = UpToSeven<LinearYen>;
 
 export type YenError =
   | { readonly type: "NotSafeInteger"; readonly value: number }
@@ -75,12 +96,17 @@ const withinInputLimit = <T extends Yen>(y: T): Result<T, YenError> =>
     ? Result.ok(y)
     : Result.err({ type: "AboveInputLimit", value: y, limit: INPUT_LIMIT });
 
+const withinSignedTotalLimit = (y: Yen): Result<SignedBoundedYen, YenError> =>
+  Math.abs(y) <= TOTAL_LIMIT
+    ? Result.ok(y as SignedBoundedYen)
+    : Result.err({ type: "AboveTotalLimit", value: y, limit: TOTAL_LIMIT });
+
 const withinTotalLimit = (y: NonNegativeYen): Result<BoundedYen, YenError> =>
   y <= TOTAL_LIMIT
     ? Result.ok(y as BoundedYen)
     : Result.err({ type: "AboveTotalLimit", value: y, limit: TOTAL_LIMIT });
 
-const sumTerms = (terms: BoundedTerms): number =>
+const sumTerms = (terms: BoundedTerms | LinearTerms): number =>
   terms.reduce<number>((total, term) => total + term, 0);
 
 // Yen は -0 を持たないので、和・差も -0 にならない（-0 になるのは -0 + -0 だけ）
@@ -101,6 +127,10 @@ export const Yen = {
   /** 合計の上限（1兆円）以下の 0 以上の円を作る。DB から読んだ合計などに使う */
   bounded: (n: number): Result<BoundedYen, YenError> =>
     ofSafeInteger(n).andThen(toNonNegative).andThen(withinTotalLimit),
+
+  /** 絶対値が合計の上限（1兆円）以下の符号付きの円を作る。DB から読んだ前回の正味残高などに使う */
+  signedBounded: (n: number): Result<SignedBoundedYen, YenError> =>
+    ofSafeInteger(n).andThen(withinSignedTotalLimit),
 
   /** 利用者の入力から作る。1億円を超える値を拒む（domain-design §2）。1億円は合計の上限以下 */
   input: {
@@ -133,8 +163,52 @@ export const Yen = {
    * plus の和 − minus の和。精算・ダッシュボードの計算に使う（domain-design §1.2）。
    * 各項は合計の上限以下で、項は 7 個までなので、結果は −7兆〜7兆円に収まり、失敗しない
    */
-  linear: (plus: BoundedTerms, minus: BoundedTerms): Yen =>
+  linear: (plus: BoundedTerms, minus: BoundedTerms): LinearYen =>
+    (sumTerms(plus) - sumTerms(minus)) as LinearYen,
+
+  /**
+   * plus の和 − minus の和。Yen.linear の結果どうしを、もう一段だけ足し引きする。
+   * 各項は絶対値が 7兆円以下で、項は 7 個までなので、結果は −98兆〜98兆円に収まり、失敗しない。
+   * 結果は LinearYen ではないので、さらに足し引きすることは型で防がれる。
+   */
+  combine: (plus: LinearTerms, minus: LinearTerms): Yen =>
     (sumTerms(plus) - sumTerms(minus)) as Yen,
+
+  /** 小さい方。結果は 2 つのどちらかなので、型も保たれる */
+  min: <T extends Yen>(a: T, b: T): T => Math.min(a, b) as T,
+  /** 大きい方 */
+  max: <T extends Yen>(a: T, b: T): T => Math.max(a, b) as T,
+
+  /**
+   * a × count。count 回の同じ支払いの合計に使う（要件 §6 期間中に引き落とされた定期支出）。
+   * count は 0 以上の安全な整数に限る。結果が合計の上限を超えたら失敗する。
+   * 真の積が 1兆円を超えるなら、浮動小数点で丸めた積も 1兆円を超えるので、判定は正しい。
+   */
+  timesBounded: (a: BoundedYen, count: number): Result<BoundedYen, YenError> => {
+    if (!Number.isSafeInteger(count)) {
+      return Result.err({ type: "NotSafeInteger", value: count });
+    }
+    if (count < 0) {
+      return Result.err({ type: "Negative", value: count });
+    }
+    const product = a * count;
+    return product <= TOTAL_LIMIT
+      ? Result.ok((product + 0) as BoundedYen)
+      : Result.err({ type: "AboveTotalLimit", value: product, limit: TOTAL_LIMIT });
+  },
+
+  /**
+   * floor(a × part ÷ whole)。part が whole を超えるときは whole として扱う。
+   * 期間型の枠の今週の枠に使う（要件 §6 端数処理ルール）。
+   * part ≦ whole なので結果の絶対値は a 以下になり、LinearYen に収まる。
+   * a × part をそのまま計算すると安全な整数を超えうるので、a を whole で割った商と余りに分ける。
+   */
+  floorShare: (a: LinearYen, part: DayCount, whole: DayCount): LinearYen => {
+    const share = Math.min(part, whole);
+    const quotient = Math.floor(a / whole);
+    const remainder = a - quotient * whole;
+    return (quotient * share + Math.floor((remainder * share) / whole)) as LinearYen;
+  },
 
   // 入力の上限（1億円）は 1 件ごとの制約で、何件も足した結果が安全な整数に収まる保証にはならない。
   // そこで、範囲を超えうる演算（足し算・引き算と、それを繰り返す合計）は Result を返し、

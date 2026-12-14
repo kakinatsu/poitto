@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { Month, PlainMonth, Year } from "./month";
 import {
   DayOfMonth,
+  dayIn,
   nextPaydayAfter,
   OffsetDays,
   paydayIn,
@@ -197,5 +198,26 @@ describe("samePayPeriod（開始日当日は数えず、次の給料日は当日
     expect(samePayPeriod(date(2026, 1, 31), date(2026, 2, 28), payday(31))).toBe(false);
     expect(samePayPeriod(date(9999, 12, 30), date(9999, 12, 31), payday(31))).toBe(false);
     expect(samePayPeriod(date(9999, 12, 31), date(9999, 12, 31), payday(31))).toBe(true);
+  });
+});
+
+describe("dayIn（給料日と引き落とし日。無い日は月末日）", () => {
+  it("例：31 日は 2 月なら月末日、12 月ならそのまま", () => {
+    expect(iso(dayIn(month(2027, 2), payday(31)))).toBe("2027-02-28");
+    expect(iso(dayIn(month(2028, 2), payday(30)))).toBe("2028-02-29");
+    expect(iso(dayIn(month(2026, 12), payday(31)))).toBe("2026-12-31");
+    expect(iso(dayIn(month(2026, 12), payday(1)))).toBe("2026-12-01");
+  });
+
+  it("結果は必ずその月の中にあり、その日が月にあればその日になる", () => {
+    fc.assert(
+      fc.property(arbDate, arbPayday, (d, day) => {
+        const m = PlainMonth.of(d);
+        const result = dayIn(m, day);
+        expect(PlainMonth.of(result)).toEqual(m);
+        expect(PlainDate.day(result)).toBe(Math.min(day, PlainDate.daysInMonth(m)));
+        expect(paydayIn(m, day)).toBe(result);
+      }),
+    );
   });
 });

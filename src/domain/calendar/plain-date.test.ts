@@ -220,3 +220,28 @@ describe("Instant.of", () => {
     expect(r.isOk() && Object.is(r.value, 0)).toBe(true);
   });
 });
+
+describe("daysThroughSunday（今週の枠の日数。要件 §6）", () => {
+  it("月曜日は 7 日、日曜日は 1 日。結果の日を足すと翌週の月曜日になる", () => {
+    const monday = PlainDate.of(2026, 12, 14).unwrap();
+    expect(PlainDate.daysThroughSunday(monday)).toBe(7);
+    expect(PlainDate.daysThroughSunday(PlainDate.addDays(monday, 6).unwrap())).toBe(1);
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 36_500 }), (n) => {
+        const d = PlainDate.addDays(monday, n).unwrap();
+        const next = PlainDate.addDays(d, PlainDate.daysThroughSunday(d)).unwrap();
+        expect(PlainDate.dayOfWeek(next)).toBe(1);
+        expect(PlainDate.daysBetween(d, next)).toBeLessThanOrEqual(7);
+      }),
+    );
+  });
+});
+
+describe("later", () => {
+  it("2 つの日付の遅い方を返す", () => {
+    const a = PlainDate.of(2026, 12, 14).unwrap();
+    const b = PlainDate.of(2026, 12, 16).unwrap();
+    expect(PlainDate.later(a, b)).toBe(b);
+    expect(PlainDate.later(b, a)).toBe(b);
+  });
+});
