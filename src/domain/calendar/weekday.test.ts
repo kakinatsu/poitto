@@ -65,6 +65,9 @@ describe("weekdaysBetween（範囲の中の平日の数）", () => {
     expect(weekdaysBetween({ from: date(2026, 12, 14), to: date(2026, 12, 14) })).toBe(1);
     expect(weekdaysBetween({ from: date(2026, 12, 19), to: date(2026, 12, 20) })).toBe(0);
     expect(weekdaysBetween({ from: date(2026, 12, 15), to: date(2026, 12, 14) })).toBe(0);
+    // 範囲の両端が祝日でも、祝日として除く
+    expect(weekdaysBetween({ from: date(2027, 1, 1), to: date(2027, 1, 1) })).toBe(0);
+    expect(weekdaysBetween({ from: date(2026, 12, 31), to: date(2027, 1, 1) })).toBe(1);
   });
 
   it("1 日ずつ isWeekday で数えた数と一致する", () => {
