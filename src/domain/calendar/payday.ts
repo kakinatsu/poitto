@@ -34,11 +34,13 @@ export const OffsetDays = {
 };
 
 /** その月の給料日の実日付。その月にない日（31 日など）は月末日にする（要件 §5.4、schema §3.1.1） */
-export const paydayIn = (month: PlainMonth, payday: DayOfMonth): PlainDate => {
+export const dayIn = (month: PlainMonth, payday: DayOfMonth): PlainDate => {
   const day = Math.min(payday, PlainDate.daysInMonth(month));
   // その月の中の日なので、PlainMonth の範囲（＝ PlainDate の範囲）から出ない
   return (PlainDate.firstDayOfMonth(month) + (day - 1)) as PlainDate;
 };
+
+export const paydayIn = dayIn;
 
 /**
  * 給料月：date 以前で直近の給料日が属する月（要件 §4 用語、schema §3.1.1）。
