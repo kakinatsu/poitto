@@ -100,6 +100,12 @@ export const PlainDate = {
     return (zeroBasedFromMonday + 1) as DayOfWeek;
   },
 
+  /** 2 つの日付の遅い方 */
+  later: (a: PlainDate, b: PlainDate): PlainDate => Math.max(a, b) as PlainDate,
+
+  /** d からその週の日曜日までの日数。d と日曜日を両方含む（1〜7）。今週の枠の日数に使う（要件 §6） */
+  daysThroughSunday: (d: PlainDate): DayCount => (8 - PlainDate.dayOfWeek(d)) as DayCount,
+
   /** その週の月曜日。今週は月〜日（要件 §5.1） */
   weekStart: (d: PlainDate): PlainDate => (d - (PlainDate.dayOfWeek(d) - 1)) as PlainDate,
 

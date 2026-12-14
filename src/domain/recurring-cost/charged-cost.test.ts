@@ -1,0 +1,316 @@
+import { Result } from "better-result";
+import fc from "fast-check";
+import { describe, expect, it } from "vitest";
+import { DateRange } from "../calendar/date-range";
+import { Month, PlainMonth } from "../calendar/month";
+import { DayOfMonth, dayIn } from "../calendar/payday";
+import { PlainDate } from "../calendar/plain-date";
+import { Id, type RecurringCostId } from "../ids";
+import { Yen } from "../money/yen";
+import { NonEmptyText } from "../non-empty-text";
+import {
+  annualReserveBalance,
+  type ConfirmedCostLine,
+  chargedCostTotal,
+  pendingCostTotal,
+  type ReserveHistory,
+} from "./charged-cost";
+
+const date = (y: number, m: number, d: number): PlainDate => PlainDate.of(y, m, d).unwrap();
+const bounded = (n: number) => Yen.bounded(n).unwrap();
+const name = NonEmptyText.of("項目").unwrap();
+const costId = (n: number): RecurringCostId => Id.of<"RecurringCost">(n).unwrap();
+
+const monthly = (
+  id: number,
+  chargeDay: number,
+  amount: number,
+  kind: "fixed" | "variable" | "occasional" = "fixed",
+): ConfirmedCostLine => ({
+  state: "confirmed",
+  source: {
+    id: costId(id),
+    kind,
+    costGroup: "living",
+    chargeDay: DayOfMonth.of(chargeDay).unwrap(),
+  },
+  name,
+  amount: bounded(amount),
+  edited: false,
+});
+
+const annual = (
+  id: number,
+  renewal: { readonly month: number; readonly day: number },
+  annualAmount: number,
+  installment: number,
+): ConfirmedCostLine => ({
+  state: "confirmed",
+  source: {
+    id: costId(id),
+    kind: "annual_reserve",
+    costGroup: "subscription",
+    chargeDay: DayOfMonth.of(renewal.day).unwrap(),
+    renewalMonth: Month.of(renewal.month).unwrap(),
+    annualAmount: Yen.input.positive(annualAmount).unwrap(),
+  },
+  name,
+  amount: bounded(installment),
+  edited: false,
+});
+
+const adhoc = (amount: number): ConfirmedCostLine => ({
+  state: "confirmed",
+  source: "adhoc",
+  name,
+  amount: bounded(amount),
+  edited: true,
+});
+
+const range = (from: PlainDate, to: PlainDate): DateRange => ({ from, to });
+const aboveLimit = Result.err({ type: "AboveTotalLimit" });
+
+const BASE = date(2020, 1, 1);
+const arbDate = fc.integer({ min: 0, max: 3650 }).map((n) => PlainDate.addDays(BASE, n).unwrap());
+const arbKind = fc.constantFrom<"fixed" | "variable" | "occasional">(
+  "fixed",
+  "variable",
+  "occasional",
+);
+const arbAmount = fc.integer({ min: 0, max: 1_000_000 });
+const arbMonthly = fc
+  .tuple(fc.integer({ min: 1, max: 5 }), fc.integer({ min: 1, max: 31 }), arbAmount, arbKind)
+  .map(([id, day, amount, kind]) => monthly(id, day, amount, kind));
+const arbAnnual = fc
+  .tuple(
+    fc.integer({ min: 1, max: 12 }),
+    fc.integer({ min: 1, max: 31 }),
+    fc.integer({ min: 1, max: 1_000_000 }),
+  )
+  .map(([month, day, amount]) => annual(9, { month, day }, amount, Math.ceil(amount / 12)));
+const arbLines = fc.array(fc.oneof(arbMonthly, arbAnnual), { maxLength: 6 });
+
+describe("chargedCostTotal（期間中に引き落とされた定期支出。要件 §6）", () => {
+  it("例：11/29〜12/28 で、12/27 の家賃と 12/26 のサブスクと臨時固定費を数える", () => {
+    const period = DateRange.afterThrough(date(2026, 11, 28), date(2026, 12, 28));
+    const lines = [monthly(1, 27, 80_000), monthly(2, 26, 70_000), adhoc(5_000)];
+    expect(chargedCostTotal(lines, period)).toEqual(Result.ok(155_000));
+  });
+
+  it("前回の精算日の当日は数えず、今回の精算日の当日は数える", () => {
+    const period = DateRange.afterThrough(date(2026, 11, 27), date(2026, 12, 27));
+    expect(chargedCostTotal([monthly(1, 27, 1_000)], period)).toEqual(Result.ok(1_000));
+    const before = DateRange.afterThrough(date(2026, 11, 27), date(2026, 12, 26));
+    expect(chargedCostTotal([monthly(1, 27, 1_000)], before)).toEqual(Result.ok(0));
+  });
+
+  it("期間が 1 か月を超えれば、同じ項目を回数分数える。無い日は月末日", () => {
+    const period = range(date(2027, 1, 1), date(2027, 3, 31));
+    expect(chargedCostTotal([monthly(1, 31, 100)], period)).toEqual(Result.ok(300));
+    expect(
+      chargedCostTotal(
+        [monthly(1, 31, 100, "variable")],
+        range(date(2027, 2, 28), date(2027, 2, 28)),
+      ),
+    ).toEqual(Result.ok(100));
+  });
+
+  it("年払いは、更新月の引き落とし日に年額を数える。月割り積立額は数えない", () => {
+    const line = annual(1, { month: 12, day: 10 }, 12_000, 1_000);
+    expect(chargedCostTotal([line], range(date(2026, 12, 1), date(2026, 12, 31)))).toEqual(
+      Result.ok(12_000),
+    );
+    expect(chargedCostTotal([line], range(date(2026, 11, 1), date(2026, 11, 30)))).toEqual(
+      Result.ok(0),
+    );
+    expect(chargedCostTotal([line], range(date(2026, 1, 1), date(2027, 12, 31)))).toEqual(
+      Result.ok(24_000),
+    );
+  });
+
+  it("空の期間では、臨時固定費だけを数える", () => {
+    expect(chargedCostTotal([monthly(1, 1, 5), adhoc(7)], DateRange.empty)).toEqual(Result.ok(7));
+  });
+
+  it("合計が上限（1兆円）を超えたら失敗する", () => {
+    const L = Yen.totalLimit;
+    const period = range(date(2027, 1, 1), date(2027, 2, 28));
+    expect(
+      chargedCostTotal([monthly(1, 1, L)], range(date(2027, 1, 1), date(2027, 1, 31))),
+    ).toEqual(Result.ok(L));
+    expect(chargedCostTotal([monthly(1, 1, L)], period)).toEqual(aboveLimit);
+    expect(
+      chargedCostTotal([monthly(1, 1, L), adhoc(1)], range(date(2027, 1, 1), date(2027, 1, 1))),
+    ).toEqual(aboveLimit);
+    expect(chargedCostTotal([adhoc(1), monthly(1, 1, L)], period)).toEqual(aboveLimit);
+  });
+
+  it("期間を 2 つに分けて求めた和と一致する（臨時固定費は片方にだけ入れる）", () => {
+    fc.assert(
+      fc.property(
+        arbLines,
+        arbDate,
+        fc.nat(400),
+        fc.nat(400),
+        arbAmount,
+        (lines, from, a, b, extra) => {
+          const mid = PlainDate.addDays(from, Math.min(a, b)).unwrap();
+          const to = PlainDate.addDays(from, Math.max(a, b)).unwrap();
+          const whole = chargedCostTotal([...lines, adhoc(extra)], range(from, to)).unwrap();
+          const left = chargedCostTotal([...lines, adhoc(extra)], range(from, mid)).unwrap();
+          const right = chargedCostTotal(
+            lines,
+            range(PlainDate.addDays(mid, 1).unwrap(), to),
+          ).unwrap();
+          expect(left + right).toBe(whole);
+        },
+      ),
+    );
+  });
+
+  it("年払いの月割り積立額は結果に影響しない", () => {
+    fc.assert(
+      fc.property(arbAnnual, arbAmount, arbDate, fc.nat(800), (line, installment, from, n) => {
+        const period = range(from, PlainDate.addDays(from, n).unwrap());
+        expect(chargedCostTotal([{ ...line, amount: bounded(installment) }], period)).toEqual(
+          chargedCostTotal([line], period),
+        );
+      }),
+    );
+  });
+});
+
+describe("pendingCostTotal（まだ引き落とされていない今月の定期支出。要件 §6）", () => {
+  it("例：12/28 の精算で、1/10 にカードで決済される 50,000 円だけを数える", () => {
+    const pending = DateRange.between(date(2026, 12, 27), date(2027, 1, 25));
+    const lines = [
+      monthly(1, 27, 80_000),
+      monthly(2, 25, 20_000),
+      monthly(3, 10, 50_000, "occasional"),
+    ];
+    expect(pendingCostTotal(lines, pending)).toEqual(Result.ok(50_000));
+  });
+
+  it("年払い積立と臨時固定費の行を足しても、結果が変わらない", () => {
+    fc.assert(
+      fc.property(
+        fc.array(arbMonthly, { maxLength: 5 }),
+        arbAnnual,
+        arbAmount,
+        arbDate,
+        fc.nat(40),
+        (lines, a, extra, from, n) => {
+          const pending = range(from, PlainDate.addDays(from, n).unwrap());
+          expect(pendingCostTotal([...lines, a, adhoc(extra)], pending)).toEqual(
+            pendingCostTotal(lines, pending),
+          );
+        },
+      ),
+    );
+  });
+
+  it("毎月の項目は、範囲に来た回数 × 行の金額。合計が上限を超えたら失敗する", () => {
+    const L = Yen.totalLimit;
+    expect(
+      pendingCostTotal([monthly(1, 5, 3)], range(date(2027, 1, 1), date(2027, 3, 31))),
+    ).toEqual(Result.ok(9));
+    expect(
+      pendingCostTotal([monthly(1, 5, L)], range(date(2027, 1, 1), date(2027, 2, 28))),
+    ).toEqual(aboveLimit);
+  });
+});
+
+describe("annualReserveBalance（年払いの積立残高。要件 §6）", () => {
+  const line = annual(1, { month: 11, day: 27 }, 12_000, 1_000);
+  const history = (entries: readonly [PlainDate, number][]): ReserveHistory =>
+    new Map([
+      [costId(1), entries.map(([settledOn, amount]) => ({ settledOn, amount: bounded(amount) }))],
+    ]);
+
+  it("例：11/27 の更新のあと、12/28・1/28 と積み立てたら、2/28 の精算で 3 回分", () => {
+    const h = history([
+      [date(2026, 10, 28), 1_000],
+      [date(2026, 11, 27), 1_000],
+      [date(2026, 12, 28), 1_000],
+      [date(2027, 1, 28), 1_000],
+    ]);
+    expect(annualReserveBalance([line], h, date(2027, 2, 28))).toEqual(Result.ok(3_000));
+  });
+
+  it("更新月の引き落とし日の直後の精算では、その精算の月割り積立額だけになる", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 12 }),
+        fc.integer({ min: 1, max: 31 }),
+        fc.integer({ min: 2001, max: 2090 }),
+        fc.integer({ min: 1, max: 27 }),
+        fc.array(fc.tuple(fc.nat(800), arbAmount), { maxLength: 12 }),
+        arbAmount,
+        (month, day, year, after, past, installment) => {
+          const l = annual(1, { month, day }, 12_000, installment);
+          const renewal = dayIn(
+            PlainMonth.from(year, Month.of(month).unwrap()).unwrap(),
+            DayOfMonth.of(day).unwrap(),
+          );
+          const h = history(
+            past.map(([back, amount]) => [PlainDate.addDays(renewal, -back).unwrap(), amount]),
+          );
+          const settledOn = PlainDate.addDays(renewal, after).unwrap();
+          expect(annualReserveBalance([l], h, settledOn)).toEqual(Result.ok(installment));
+        },
+      ),
+    );
+  });
+
+  it("引き落とし日の当日の精算は、引き落とした後とみなし、今回の分も数えない", () => {
+    const h = history([[date(2026, 10, 28), 1_000]]);
+    expect(annualReserveBalance([line], h, date(2026, 11, 27))).toEqual(Result.ok(0));
+    expect(annualReserveBalance([line], h, date(2026, 11, 26))).toEqual(Result.ok(2_000));
+  });
+
+  it("履歴が無ければ今回の分だけ。年払い以外の行と臨時固定費は数えない", () => {
+    expect(
+      annualReserveBalance(
+        [
+          line,
+          monthly(2, 1, 50),
+          monthly(3, 1, 60, "variable"),
+          monthly(4, 1, 70, "occasional"),
+          adhoc(9),
+        ],
+        new Map(),
+        date(2027, 1, 5),
+      ),
+    ).toEqual(Result.ok(1_000));
+  });
+
+  it("暦の下限の近くで更新日がまだ来ていなければ、すべての履歴を数える", () => {
+    const early = annual(1, { month: 6, day: 1 }, 12_000, 1_000);
+    const h = history([[date(1900, 1, 2), 500]]);
+    expect(annualReserveBalance([early], h, date(1900, 1, 5))).toEqual(Result.ok(1_500));
+    expect(annualReserveBalance([early], new Map(), date(1900, 1, 5))).toEqual(Result.ok(1_000));
+  });
+
+  it("更新日は 1 年前までさかのぼって探す（2 月 29 日をはさむ年も）", () => {
+    const leap = annual(1, { month: 2, day: 29 }, 12_000, 1_000);
+    // 2028-02-29 の次は 2029-02-28。その前日の精算では 2028-02-29 より後を数える
+    const h = history([
+      [date(2028, 2, 28), 700],
+      [date(2028, 3, 1), 300],
+    ]);
+    expect(annualReserveBalance([leap], h, date(2029, 2, 27))).toEqual(Result.ok(1_300));
+    expect(annualReserveBalance([leap], h, date(2029, 2, 28))).toEqual(Result.ok(0));
+  });
+
+  it("合計が上限（1兆円）を超えるか、履歴の額が上限を超えていれば失敗する", () => {
+    const L = Yen.totalLimit;
+    const h = history([[date(2026, 12, 28), L]]);
+    expect(annualReserveBalance([line], h, date(2027, 1, 28))).toEqual(aboveLimit);
+    const huge: ReserveHistory = new Map([
+      [costId(1), [{ settledOn: date(2026, 12, 28), amount: Yen.nonNegative(L + 1).unwrap() }]],
+    ]);
+    expect(
+      annualReserveBalance([annual(1, { month: 11, day: 27 }, 12_000, 0)], huge, date(2027, 1, 28)),
+    ).toEqual(aboveLimit);
+  });
+});

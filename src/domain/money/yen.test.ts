@@ -1,12 +1,14 @@
 import { Result } from "better-result";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { type DayCount, PlainDate } from "../calendar/plain-date";
 import { RatioBp } from "./ratio-bp";
 import {
   type BoundedTerms,
   type BoundedYen,
   type NonNegativeYen,
   type PositiveBoundedYen,
+  type SignedBoundedYen,
   Yen,
 } from "./yen";
 
@@ -319,5 +321,120 @@ describe("符号の分類・分割・割り算", () => {
   it("ceilDivBy12：12 の倍数はそのまま、それ以外は切り上げ", () => {
     expect(Yen.ceilDivBy12(Yen.input.positive(24).unwrap())).toBe(2);
     expect(Yen.ceilDivBy12(Yen.input.positive(25).unwrap())).toBe(3);
+  });
+});
+
+describe("符号付きの上限と、二段の線形計算（domain-design §1.2）", () => {
+  const T = Yen.totalLimit;
+  const signed = (n: number): SignedBoundedYen => Yen.signedBounded(n).unwrap();
+
+  it("Yen.signedBounded：絶対値が 1兆円以下なら受け入れ、超えたら拒む", () => {
+    expect(Yen.signedBounded(T)).toEqual(Result.ok(T));
+    expect(Yen.signedBounded(-T)).toEqual(Result.ok(-T));
+    expect(Yen.signedBounded(T + 1)).toEqual(
+      Result.err({ type: "AboveTotalLimit", value: T + 1, limit: T }),
+    );
+    expect(Yen.signedBounded(-T - 1)).toEqual(
+      Result.err({ type: "AboveTotalLimit", value: -T - 1, limit: T }),
+    );
+    expect(Yen.signedBounded(0.5)).toEqual(Result.err({ type: "NotSafeInteger", value: 0.5 }));
+  });
+
+  it("Yen.linear：符号付きの項も受け取る", () => {
+    expect(Yen.linear([signed(-T), signed(5)], [signed(-T)])).toBe(5);
+  });
+
+  it("Yen.combine：linear の結果を、項 7 個ずつ上限ちょうどでも正しく足し引きする", () => {
+    const max = signed(T);
+    const big = Yen.linear([max, max, max, max, max, max, max], []);
+    const seven = [big, big, big, big, big, big, big] as const;
+    expect(Yen.combine(seven, [])).toBe(49 * T);
+    expect(Yen.combine([], seven)).toBe(-49 * T);
+    expect(Yen.combine([big], [big, big])).toBe(-7 * T);
+    expect(Object.is(Yen.combine([], []), 0)).toBe(true);
+  });
+
+  it("Yen.min・Yen.max：小さい方・大きい方を返す", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: -T, max: T }), fc.integer({ min: -T, max: T }), (a, b) => {
+        expect(Yen.min(signed(a), signed(b))).toBe(Math.min(a, b));
+        expect(Yen.max(signed(a), signed(b))).toBe(Math.max(a, b));
+      }),
+    );
+  });
+
+  it("Yen.timesBounded：a × count。上限ちょうどは受け入れ、超えたら拒む", () => {
+    const b = (n: number) => Yen.bounded(n).unwrap();
+    expect(Yen.timesBounded(b(600), 21)).toEqual(Result.ok(12_600));
+    expect(Yen.timesBounded(b(T / 4), 4)).toEqual(Result.ok(T));
+    expect(Yen.timesBounded(b(T / 4), 5)).toEqual(
+      Result.err({ type: "AboveTotalLimit", value: T * 1.25, limit: T }),
+    );
+    expect(Yen.timesBounded(b(1), T + 1)).toEqual(
+      Result.err({ type: "AboveTotalLimit", value: T + 1, limit: T }),
+    );
+    expect(Yen.timesBounded(b(5), 0)).toEqual(Result.ok(0));
+    expect(Yen.timesBounded(b(5), -1)).toEqual(Result.err({ type: "Negative", value: -1 }));
+    expect(Yen.timesBounded(b(5), 1.5)).toEqual(Result.err({ type: "NotSafeInteger", value: 1.5 }));
+    const zero = Yen.timesBounded(b(5), -0);
+    expect(zero.isOk() && Object.is(zero.value, 0)).toBe(true);
+  });
+
+  it("Yen.timesBounded：BigInt の厳密な積と一致する（上限以下のとき）", () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: T }), fc.nat({ max: 10_000 }), (a, n) => {
+        const exact = BigInt(a) * BigInt(n);
+        const r = Yen.timesBounded(Yen.bounded(a).unwrap(), n);
+        expect(r.isOk()).toBe(exact <= BigInt(T));
+        expect(r.isOk() ? BigInt(r.value) : exact).toBe(exact);
+      }),
+    );
+  });
+
+  const linearYen = (n: number) => Yen.linear([signed(n)], []);
+  const dayCount = (n: number): DayCount => {
+    const until = PlainDate.daysUntil(PlainDate.min, PlainDate.addDays(PlainDate.min, n).unwrap());
+    if (until.kind === "reached") {
+      throw new Error("日数は 1 以上");
+    }
+    return until.days;
+  };
+  // 負の数の割り算も −∞ の向きに切り捨てる
+  const exactFloor = (a: bigint, p: bigint, w: bigint): bigint => {
+    const q = (a * p) / w;
+    return a * p < 0n && q * w !== a * p ? q - 1n : q;
+  };
+
+  it("Yen.floorShare：floor(a × min(part, whole) ÷ whole) が、BigInt の厳密な値と一致する", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: -T, max: T }),
+        fc.boolean(),
+        fc.integer({ min: 1, max: 40 }),
+        fc.integer({ min: 1, max: 100_000 }),
+        (a, sevenTimes, part, whole) => {
+          // 7 倍すると、Yen.linear の結果の上限（7兆円）まで届く。a × whole が安全な整数を超える大きさも試す
+          const s = signed(a);
+          const value = sevenTimes ? Yen.linear([s, s, s, s, s, s, s], []) : linearYen(a);
+          const actual = Yen.floorShare(value, dayCount(part), dayCount(whole));
+          const share = BigInt(Math.min(part, whole));
+          expect(BigInt(actual)).toBe(exactFloor(BigInt(value), share, BigInt(whole)));
+          expect(Math.abs(actual)).toBeLessThanOrEqual(Math.abs(value));
+        },
+      ),
+    );
+  });
+
+  it("Yen.floorShare：例（要件 §6 今週の枠：21,000円 × 7 ÷ 21 = 7,000円）と端数", () => {
+    expect(Yen.floorShare(linearYen(21_000), dayCount(7), dayCount(21))).toBe(7_000);
+    expect(Yen.floorShare(linearYen(10), dayCount(1), dayCount(3))).toBe(3);
+    expect(Yen.floorShare(linearYen(-10), dayCount(1), dayCount(3))).toBe(-4);
+    expect(Yen.floorShare(linearYen(10), dayCount(5), dayCount(3))).toBe(10);
+    const max = signed(T);
+    const sevenT = Yen.linear([max, max, max, max, max, max, max], []);
+    expect(Yen.floorShare(sevenT, dayCount(7), dayCount(7))).toBe(7 * T);
+    expect(
+      Yen.floorShare(Yen.linear([], [max, max, max, max, max, max, max]), dayCount(6), dayCount(7)),
+    ).toBe(-6 * T);
   });
 });
