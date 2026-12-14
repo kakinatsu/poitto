@@ -1,9 +1,9 @@
-// 型アサーション（`as`）を許すファイルの中身を、指紋（SHA-256）で固定する（coding-guide §4.1・§6.1）。
+// 型アサーション（`as`）を許すファイルの中身を、フィンガープリント（SHA-256）で固定する（coding-guide §4.1・§6.1）。
 //
 // biome.json は、Branded Type を作るファイルに限って noUnsafeTypeAssertion を切っている。
 // このファイルの中では、検査をせずに `as` するだけの関数を足しても lint は通る。
 // たとえば「安全な整数に収まる」ことを型で保証していた関数の入力を広げ、保証をコメント頼みにできる。
-// そこで、対象のファイルの追加・変更・削除をすべて、指紋の一覧（assertion-exempt-files.sha256）の更新として表に出す。
+// そこで、対象のファイルの追加・変更・削除をすべて、フィンガープリントの一覧（assertion-exempt-files.sha256）の更新として表に出す。
 // 一覧は .github/scripts/ にあるので、更新した PR は AGENTS.md §5.2 により、別のセッションのレビューを受ける。
 //
 // 対象のファイルは、biome.json の overrides のうち noUnsafeTypeAssertion を "off" にしたものの includes で決める。
@@ -23,7 +23,7 @@ import { fileURLToPath } from "node:url";
 const RULE = "noUnsafeTypeAssertion";
 const MANIFEST_NAME = "assertion-exempt-files.sha256";
 
-const HEADER = `# 型アサーション（as）を許すファイルの指紋（check-assertion-exempt-files.mjs が作る）
+const HEADER = `# 型アサーション（as）を許すファイルのフィンガープリント（check-assertion-exempt-files.mjs が作る）
 #
 # この一覧を変えた PR は、AGENTS.md §5.2 により別のセッションのレビューを受ける。
 # レビューでは、対象のファイルの差分を見て、次を確かめる。
@@ -57,11 +57,11 @@ export const matchesIncludes = (path, includes) => {
 export const exemptFiles = (paths, groups) =>
   paths.filter((p) => groups.some((includes) => matchesIncludes(p, includes))).toSorted();
 
-/** 指紋の一覧の本文 */
+/** フィンガープリントの一覧の本文 */
 export const renderManifest = (entries) =>
   `${HEADER}${entries.map(({ path, hash }) => `${hash}  ${path}`).join("\n")}\n`;
 
-/** 指紋の一覧を読む（# の行と空行は飛ばす） */
+/** フィンガープリントの一覧を読む（# の行と空行は飛ばす） */
 export const parseManifest = (text) =>
   new Map(
     text
@@ -71,7 +71,7 @@ export const parseManifest = (text) =>
       .map((l) => {
         const m = /^([0-9a-f]{64}) {2}(.+)$/.exec(l);
         if (m === null) {
-          throw new Error(`指紋の一覧の行の形が違います：${l}`);
+          throw new Error(`フィンガープリントの一覧の行の形が違います：${l}`);
         }
         return [m[2], m[1]];
       }),
@@ -101,7 +101,7 @@ const KIND_TEXT = {
   removed: "as を許すファイルが消えた",
 };
 
-// 改行は LF にそろえてから計算する。Windows の手元（core.autocrlf）と CI で指紋が変わらないようにするため
+// 改行は LF にそろえてから計算する。Windows の手元（core.autocrlf）と CI でフィンガープリントが変わらないようにするため
 const sha256 = (text) => createHash("sha256").update(text.replaceAll("\r\n", "\n")).digest("hex");
 
 const main = () => {
@@ -139,7 +139,7 @@ const main = () => {
 
   const problems = diffManifest(parseManifest(readFileSync(manifestPath, "utf8")), actual);
   if (problems.length === 0) {
-    console.log(`as を許す ${actual.size} ファイルは、指紋の一覧と一致しています。`);
+    console.log(`as を許す ${actual.size} ファイルは、フィンガープリントの一覧と一致しています。`);
     return 0;
   }
   for (const { path, kind } of problems) {

@@ -9,7 +9,7 @@
 # 加えて、検査のしくみそのものが効いているかを確かめる。
 #   - Biome の設定が、coding-guide §6.1 の禁止を本当に検出するか
 #   - domain・usecase に抑制コメントがないか
-#   - as を許すファイル（lint の免除区域）が、指紋の一覧から黙って変わっていないか
+#   - as を許すファイル（lint の免除区域）が、フィンガープリントの一覧から黙って変わっていないか
 #   - Migration guard の検査スクリプトが、期待どおりに検知・除外するか
 #   - テストでだけ渡すバインディングの型が、本番の型検査に漏れていないか
 #
@@ -113,7 +113,7 @@ jobs:
         run: bash .github/scripts/check-suppressions.sh
 
       # 免除区域で、検査なしの as を足して lint を通す迂回を、一覧の更新（＝別のセッションのレビュー）として表に出す
-      - name: as を許すファイルの指紋の照合
+      - name: as を許すファイルのフィンガープリントの照合
         if: steps.scope.outputs.docs_only != 'true'
         run: |
           node --test .github/scripts/check-assertion-exempt-files.test.mjs

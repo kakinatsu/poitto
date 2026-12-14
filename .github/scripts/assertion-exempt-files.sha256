@@ -1,4 +1,4 @@
-# 型アサーション（as）を許すファイルの指紋（check-assertion-exempt-files.mjs が作る）
+# 型アサーション（as）を許すファイルのフィンガープリント（check-assertion-exempt-files.mjs が作る）
 #
 # この一覧を変えた PR は、AGENTS.md §5.2 により別のセッションのレビューを受ける。
 # レビューでは、対象のファイルの差分を見て、次を確かめる。
