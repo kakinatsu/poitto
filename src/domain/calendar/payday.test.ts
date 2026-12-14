@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import { Month, PlainMonth, Year } from "./month";
 import {
   DayOfMonth,
+  dayIn,
   nextPaydayAfter,
   OffsetDays,
   paydayIn,
@@ -87,23 +88,24 @@ describe("値の型", () => {
   });
 });
 
-describe("paydayIn（その月にない日は月末日。要件 §5.4）", () => {
+describe("dayIn・paydayIn（その月にない日は月末日。要件 §4 用語・§5.4）", () => {
   it("例", () => {
-    expect(iso(paydayIn(month(2026, 12), payday(25)))).toBe("2026-12-25");
-    expect(iso(paydayIn(month(2026, 2), payday(31)))).toBe("2026-02-28");
-    expect(iso(paydayIn(month(2028, 2), payday(30)))).toBe("2028-02-29");
+    expect(iso(dayIn(month(2026, 12), payday(25)))).toBe("2026-12-25");
+    expect(iso(dayIn(month(2026, 2), payday(31)))).toBe("2026-02-28");
+    expect(iso(dayIn(month(2028, 2), payday(30)))).toBe("2028-02-29");
     expect(iso(paydayIn(month(2026, 4), payday(31)))).toBe("2026-04-30");
     expect(iso(paydayIn(month(2026, 1), payday(1)))).toBe("2026-01-01");
   });
 
-  it("結果は必ずその月の中にあり、給料日の日を超えない", () => {
+  it("結果は必ずその月の中にあり、指定日を超えない", () => {
     fc.assert(
       fc.property(
         fc.integer({ min: 2000, max: 2099 }),
         fc.integer({ min: 1, max: 12 }),
         arbPayday,
         (y, m, p) => {
-          const d = paydayIn(month(y, m), p);
+          const d = dayIn(month(y, m), p);
+          expect(d).toBe(paydayIn(month(y, m), p));
           expect(PlainDate.year(d)).toBe(y);
           expect(PlainDate.month(d)).toBe(m);
           expect(PlainDate.day(d)).toBeLessThanOrEqual(p);

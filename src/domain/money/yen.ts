@@ -5,7 +5,8 @@ import { RatioBp } from "./ratio-bp";
 declare const yenBrand: unique symbol;
 declare const nonNegativeBrand: unique symbol;
 declare const positiveBrand: unique symbol;
-declare const boundedBrand: unique symbol;
+declare const calcBrand: unique symbol;
+declare const signedBoundedBrand: unique symbol;
 
 /** 符号付きの円。安全な整数（Number.isSafeInteger）だけを表す（coding-guide §4.1） */
 export type Yen = number & { readonly [yenBrand]: true };
@@ -13,12 +14,18 @@ export type Yen = number & { readonly [yenBrand]: true };
 export type NonNegativeYen = Yen & { readonly [nonNegativeBrand]: true };
 /** 1 以上の円 */
 export type PositiveYen = NonNegativeYen & { readonly [positiveBrand]: true };
+/** 合計の上限以下の入力から精算・ダッシュボードの計算で作る中間値（domain-design §1.2）。安全な整数に収まる */
+export type CalcYen = Yen & { readonly [calcBrand]: true };
+/** 0 以上の CalcYen */
+export type NonNegativeCalcYen = NonNegativeYen & CalcYen;
+/** 絶対値が合計の上限（1兆円）以下の符号付きの円（domain-design §2） */
+export type SignedBoundedYen = CalcYen & { readonly [signedBoundedBrand]: true };
 /**
  * 合計の上限（1兆円）以下の、0 以上の円（要件 §6 合計の上限）。
  * 入力の値（1億円以下）と、1 サイクルの合計がこれに当たる。
  * この型の値を数個足し引きした結果は、必ず安全な整数に収まる（Yen.linear）。
  */
-export type BoundedYen = NonNegativeYen & { readonly [boundedBrand]: true };
+export type BoundedYen = NonNegativeCalcYen & SignedBoundedYen;
 /** 1 以上で、合計の上限以下の円 */
 export type PositiveBoundedYen = PositiveYen & BoundedYen;
 
@@ -28,13 +35,13 @@ export type PositiveBoundedYen = PositiveYen & BoundedYen;
  */
 export type BoundedTerms =
   | readonly []
-  | readonly [BoundedYen]
-  | readonly [BoundedYen, BoundedYen]
-  | readonly [BoundedYen, BoundedYen, BoundedYen]
-  | readonly [BoundedYen, BoundedYen, BoundedYen, BoundedYen]
-  | readonly [BoundedYen, BoundedYen, BoundedYen, BoundedYen, BoundedYen]
-  | readonly [BoundedYen, BoundedYen, BoundedYen, BoundedYen, BoundedYen, BoundedYen]
-  | readonly [BoundedYen, BoundedYen, BoundedYen, BoundedYen, BoundedYen, BoundedYen, BoundedYen];
+  | readonly [CalcYen]
+  | readonly [CalcYen, CalcYen]
+  | readonly [CalcYen, CalcYen, CalcYen]
+  | readonly [CalcYen, CalcYen, CalcYen, CalcYen]
+  | readonly [CalcYen, CalcYen, CalcYen, CalcYen, CalcYen]
+  | readonly [CalcYen, CalcYen, CalcYen, CalcYen, CalcYen, CalcYen]
+  | readonly [CalcYen, CalcYen, CalcYen, CalcYen, CalcYen, CalcYen, CalcYen];
 
 export type YenError =
   | { readonly type: "NotSafeInteger"; readonly value: number }
@@ -80,6 +87,11 @@ const withinTotalLimit = (y: NonNegativeYen): Result<BoundedYen, YenError> =>
     ? Result.ok(y as BoundedYen)
     : Result.err({ type: "AboveTotalLimit", value: y, limit: TOTAL_LIMIT });
 
+const withinSignedTotalLimit = (y: Yen): Result<SignedBoundedYen, YenError> =>
+  y >= -TOTAL_LIMIT && y <= TOTAL_LIMIT
+    ? Result.ok(y as SignedBoundedYen)
+    : Result.err({ type: "AboveTotalLimit", value: y, limit: TOTAL_LIMIT });
+
 const sumTerms = (terms: BoundedTerms): number =>
   terms.reduce<number>((total, term) => total + term, 0);
 
@@ -101,6 +113,10 @@ export const Yen = {
   /** 合計の上限（1兆円）以下の 0 以上の円を作る。DB から読んだ合計などに使う */
   bounded: (n: number): Result<BoundedYen, YenError> =>
     ofSafeInteger(n).andThen(toNonNegative).andThen(withinTotalLimit),
+
+  /** 絶対値が合計の上限（1兆円）以下の符号付き円を作る（domain-design §2） */
+  signedBounded: (n: number): Result<SignedBoundedYen, YenError> =>
+    ofSafeInteger(n).andThen(withinSignedTotalLimit),
 
   /** 利用者の入力から作る。1億円を超える値を拒む（domain-design §2）。1億円は合計の上限以下 */
   input: {
@@ -131,10 +147,36 @@ export const Yen = {
 
   /**
    * plus の和 − minus の和。精算・ダッシュボードの計算に使う（domain-design §1.2）。
-   * 各項は合計の上限以下で、項は 7 個までなので、結果は −7兆〜7兆円に収まり、失敗しない
+   * 各項は安全な見積もりの範囲内（高々数十兆円）なので、結果は安全な整数に収まり失敗しない
    */
-  linear: (plus: BoundedTerms, minus: BoundedTerms): Yen =>
-    (sumTerms(plus) - sumTerms(minus)) as Yen,
+  linear: (plus: BoundedTerms, minus: BoundedTerms): CalcYen =>
+    (sumTerms(plus) - sumTerms(minus)) as CalcYen,
+
+  /** 小さい方を返す */
+  min: <T extends Yen>(a: T, b: T): T => Math.min(a, b) as T,
+
+  /** floor(a × numerator ÷ denominator)。週の枠の計算に使う（要件 §6・端数処理ルール） */
+  floorRatio: <T extends Yen>(a: T, numerator: DayCount, denominator: DayCount): T => {
+    const prod = BigInt(a) * BigInt(numerator);
+    const den = BigInt(denominator);
+    const q = prod / den;
+    const r = prod % den;
+    return Number(r < 0n ? q - 1n : q) as T;
+  },
+
+  /** 合計の上限以下の円に、0 以上の整数（平日数や引き落とし回数）を掛ける */
+  mulCount: (a: BoundedYen, count: number): NonNegativeCalcYen => (a * count) as NonNegativeCalcYen,
+
+  /** NonNegativeCalcYen の配列を合計する */
+  sumCalc: (values: readonly NonNegativeCalcYen[]): NonNegativeCalcYen =>
+    values.reduce<number>((total, value) => total + value, 0) as NonNegativeCalcYen,
+
+  /** plus の和 − minus の和。途中の和のオーバーフローを避けるため BigInt で合算する */
+  netOf: (plus: readonly NonNegativeYen[], minus: readonly NonNegativeYen[]): Yen => {
+    const sumPlus = plus.reduce((total, value) => total + BigInt(value), 0n);
+    const sumMinus = minus.reduce((total, value) => total + BigInt(value), 0n);
+    return Number(sumPlus - sumMinus) as Yen;
+  },
 
   // 入力の上限（1億円）は 1 件ごとの制約で、何件も足した結果が安全な整数に収まる保証にはならない。
   // そこで、範囲を超えうる演算（足し算・引き算と、それを繰り返す合計）は Result を返し、

@@ -1,12 +1,14 @@
 import { Result } from "better-result";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { type DayCount, PlainDate } from "../calendar/plain-date";
 import { RatioBp } from "./ratio-bp";
 import {
   type BoundedTerms,
   type BoundedYen,
   type NonNegativeYen,
   type PositiveBoundedYen,
+  type SignedBoundedYen,
   Yen,
 } from "./yen";
 
@@ -319,5 +321,99 @@ describe("符号の分類・分割・割り算", () => {
   it("ceilDivBy12：12 の倍数はそのまま、それ以外は切り上げ", () => {
     expect(Yen.ceilDivBy12(Yen.input.positive(24).unwrap())).toBe(2);
     expect(Yen.ceilDivBy12(Yen.input.positive(25).unwrap())).toBe(3);
+  });
+});
+
+describe("Yen.signedBounded・CalcYen の演算（domain-design §1.2・§2）", () => {
+  const L = Yen.totalLimit;
+  const bounded = (n: number): BoundedYen => Yen.bounded(n).unwrap();
+  const baseDay = PlainDate.of(2026, 1, 1).unwrap();
+  const dayCount = (n: number): DayCount => {
+    const u = PlainDate.daysUntil(baseDay, PlainDate.addDays(baseDay, n).unwrap());
+    if (u.kind !== "ahead") throw new Error("Expected ahead");
+    return u.days;
+  };
+
+  it("signedBounded：±1兆円以下を受け入れ、超える値と小数を拒み、-0 は 0 にそろえる", () => {
+    const pos: SignedBoundedYen = Yen.signedBounded(L).unwrap();
+    const neg: SignedBoundedYen = Yen.signedBounded(-L).unwrap();
+    expect([pos, neg]).toEqual([L, -L]);
+    const zero = Yen.signedBounded(-0);
+    expect(zero.isOk() && Object.is(zero.value, 0)).toBe(true);
+    expect(Yen.signedBounded(L + 1)).toEqual(
+      Result.err({ type: "AboveTotalLimit", value: L + 1, limit: L }),
+    );
+    expect(Yen.signedBounded(-L - 1)).toEqual(
+      Result.err({ type: "AboveTotalLimit", value: -L - 1, limit: L }),
+    );
+    expect(Yen.signedBounded(0.5)).toEqual(Result.err({ type: "NotSafeInteger", value: 0.5 }));
+    fc.assert(
+      fc.property(fc.integer({ min: -L, max: L }), (n) => {
+        expect(Yen.signedBounded(n)).toEqual(Result.ok(n));
+      }),
+    );
+  });
+
+  it("min：小さい方を返す", () => {
+    expect(Yen.min(yen(10), yen(20))).toBe(10);
+    expect(Yen.min(yen(20), yen(10))).toBe(10);
+    expect(Yen.min(yen(-5), yen(-10))).toBe(-10);
+    expect(Yen.min(yen(5), yen(5))).toBe(5);
+    fc.assert(
+      fc.property(fc.integer({ min: -L, max: L }), fc.integer({ min: -L, max: L }), (a, b) => {
+        expect(Yen.min(yen(a), yen(b))).toBe(Math.min(a, b));
+      }),
+    );
+  });
+
+  it("floorRatio：整数と負数を含め BigInt の切り捨てと一致する", () => {
+    expect(Yen.floorRatio(yen(10), dayCount(1), dayCount(3))).toBe(3);
+    expect(Yen.floorRatio(yen(-10), dayCount(1), dayCount(3))).toBe(-4);
+    expect(Yen.floorRatio(yen(-9), dayCount(1), dayCount(3))).toBe(-3);
+    expect(Object.is(Yen.floorRatio(yen(0), dayCount(1), dayCount(3)), 0)).toBe(true);
+    expect(Yen.floorRatio(yen(MAX), dayCount(1), dayCount(2))).toBe(Number(BigInt(MAX) / 2n));
+    fc.assert(
+      fc.property(
+        fc.integer({ min: MIN, max: MAX }),
+        fc.integer({ min: 1, max: 30 }),
+        fc.integer({ min: 1, max: 30 }),
+        (a, x, y) => {
+          const num = Math.min(x, y);
+          const den = Math.max(x, y);
+          const prod = BigInt(a) * BigInt(num);
+          const d = BigInt(den);
+          const expected = Number(prod % d < 0n ? prod / d - 1n : prod / d);
+          expect(Yen.floorRatio(yen(a), dayCount(num), dayCount(den))).toBe(expected);
+        },
+      ),
+    );
+  });
+
+  it("mulCount・sumCalc：回数掛け算と CalcYen の合計", () => {
+    expect(Yen.mulCount(bounded(600), 21)).toBe(12_600);
+    expect(Yen.mulCount(bounded(600), 0)).toBe(0);
+    expect(Object.is(Yen.mulCount(bounded(0), 5), 0)).toBe(true);
+    expect(Yen.sumCalc([])).toBe(0);
+    expect(Yen.sumCalc([Yen.mulCount(bounded(600), 21), bounded(38_000)])).toBe(50_600);
+  });
+
+  it("netOf：途中の和が MAX_SAFE_INTEGER を超えても、差が収まれば正しい", () => {
+    expect(Yen.netOf([], [])).toBe(0);
+    expect(
+      Yen.netOf([nonNegative(100), nonNegative(200)], [nonNegative(50), nonNegative(30)]),
+    ).toBe(220);
+    expect(Yen.netOf([nonNegative(10)], [nonNegative(30)])).toBe(-20);
+    expect(Yen.netOf([nonNegative(MAX), nonNegative(MAX)], [nonNegative(MAX)])).toBe(MAX);
+    fc.assert(
+      fc.property(
+        fc.array(fc.integer({ min: 0, max: L }), { maxLength: 5 }),
+        fc.array(fc.integer({ min: 0, max: L }), { maxLength: 5 }),
+        (plus, minus) => {
+          const expected =
+            plus.reduce((t, v) => t + BigInt(v), 0n) - minus.reduce((t, v) => t + BigInt(v), 0n);
+          expect(Yen.netOf(plus.map(nonNegative), minus.map(nonNegative))).toBe(Number(expected));
+        },
+      ),
+    );
   });
 });

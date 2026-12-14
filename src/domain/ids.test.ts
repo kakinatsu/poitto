@@ -1,11 +1,14 @@
 import { Result } from "better-result";
 import { describe, expect, it } from "vitest";
-import { Id } from "./ids";
+import { type BudgetBoxId, type CardId, type CycleId, Id } from "./ids";
 import { NonEmptyText } from "./non-empty-text";
 
 describe("Id.of", () => {
   it("1 以上の安全な整数を受け入れ、それ以外を拒む", () => {
-    expect(Id.of<"Cycle">(1)).toEqual(Result.ok(1));
+    const cycleId: CycleId = Id.of<"Cycle">(1).unwrap();
+    const budgetBoxId: BudgetBoxId = Id.of<"BudgetBox">(2).unwrap();
+    const cardId: CardId = Id.of<"Card">(3).unwrap();
+    expect([cycleId, budgetBoxId, cardId]).toEqual([1, 2, 3]);
     for (const n of [0, -1, 1.5, Number.MAX_SAFE_INTEGER + 1]) {
       expect(Id.of<"Cycle">(n)).toEqual(Result.err({ type: "InvalidId", value: n }));
     }
