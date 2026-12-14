@@ -207,13 +207,45 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
     expect(screen.getByRole("status").textContent).toContain("1,200円（食費）を記録しました");
   });
 
-  it("明細・未実装の精算画面、設定ハブ配下、/settlement/wizard、未知パスへ遷移できる", async () => {
+  it("明細・精算ハブ・精算詳細、設定ハブ配下、/settlement/wizard、未知パスへ遷移できる", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof fetch>((input, init) => {
         const url = requestUrl(input);
         if (url.endsWith("/api/expenses")) return Promise.resolve(Response.json({ expenses: [] }));
         if (url.endsWith("/api/top-ups")) return Promise.resolve(Response.json({ topUps: [] }));
+        if (url.endsWith("/api/settlements")) {
+          return Promise.resolve(
+            Response.json({
+              settlements: [
+                {
+                  id: 1,
+                  cycleId: 1,
+                  completedAt: "2026-12-01T00:00:00.000Z",
+                  input: {
+                    salary: 250_000,
+                    extraIncome: 0,
+                    extraIncomeMemo: null,
+                    costLines: [],
+                    debitActualBalance: 20_000,
+                    external: { recordedTotal: 5000, actual: 5000 },
+                    nextVariableBudget: 50_000,
+                  },
+                  result: {
+                    debitSpent: 30_000,
+                    unrecordedAmount: 0,
+                    mainSurplus: 50_000,
+                    variableSurplus: 15_000,
+                    totalSweep: 65_000,
+                    debitRefill: 30_000,
+                    allocation: { kind: "surplus", extraRepayment: 0, savings: 65_000 },
+                  },
+                  transfers: [{ id: 11, kind: "debit_refill", amount: 30_000, checkedAt: null }],
+                },
+              ],
+            }),
+          );
+        }
         if (url.endsWith("/api/settlement/draft") && init?.method === "POST") {
           return Promise.resolve(
             Response.json({
@@ -249,6 +281,14 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
               sweepRule: { kind: "savings_only" },
               preview: { kind: "not_ready", errors: [{ type: "SalaryMissing" }] },
             }),
+          );
+        }
+        if (url.endsWith("/api/settlement/draft")) {
+          return Promise.resolve(
+            Response.json(
+              { error: { type: "NotFound", resource: "settlement_draft" } },
+              { status: 404 },
+            ),
           );
         }
         if (url.endsWith("/api/settings")) {
@@ -310,7 +350,13 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
     expect(screen.getByText("10,000円")).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "精算" }));
-    expect(screen.getByText("この画面は準備中です")).toBeDefined();
+    expect(await screen.findByRole("heading", { name: "今月の精算" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "詳細を見る" }));
+    expect(
+      await screen.findByRole("heading", { name: "2026年12月1日(火) 確定の精算" }),
+    ).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "精算" }));
+    expect(await screen.findByRole("heading", { name: "今月の精算" })).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "ホーム" }));
     expect(screen.getByText("10,000円")).toBeDefined();
 
@@ -337,6 +383,12 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
     cleanup();
     render(<TestRouter initialPath="/settlement/wizard" />);
     expect(await screen.findByRole("heading", { name: "収入の確認" })).toBeDefined();
+
+    cleanup();
+    render(<TestRouter initialPath="/settlements/abc" />);
+    await waitFor(() =>
+      expect(screen.getByRole("heading", { name: "ページが見つかりません" })).toBeDefined(),
+    );
 
     cleanup();
     render(<TestRouter initialPath="/unknown-page" />);

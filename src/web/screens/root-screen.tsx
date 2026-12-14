@@ -2,7 +2,7 @@
 import { useEffect, useState } from "react";
 import { useAppState } from "../state/session/use-app-state";
 import { EmptyState } from "../ui/feedback";
-import { AppShell, FocusShell, type NavTab } from "../ui/shell";
+import { FocusShell, type NavTab } from "../ui/shell";
 import { LoadingView, UnavailableView } from "../ui/status-view";
 import { CategorySettingsScreen } from "./category-settings-screen";
 import { CategorySetupScreen } from "./category-setup-screen";
@@ -12,12 +12,25 @@ import { QuickRecordScreen } from "./quick-record-screen";
 import { RecordsScreen } from "./records-screen";
 import { RecurringCostsScreen } from "./recurring-costs-screen";
 import { SettingsHubScreen } from "./settings-hub-screen";
+import { SettlementDetailScreen } from "./settlement-detail-screen";
+import { SettlementHubScreen } from "./settlement-hub-screen";
 import { SettlementWizardScreen } from "./settlement-wizard-screen";
 import { SetupScreen } from "./setup-screen";
 
 type Props = {
   readonly path: string;
   readonly onNavigate: (to: string, replace?: boolean) => void;
+};
+
+const SETTLEMENT_DETAIL_PATH = /^\/settlements\/([1-9]\d*)$/u;
+
+const parseSettlementDetailId = (path: string): number | null => {
+  const match = SETTLEMENT_DETAIL_PATH.exec(path);
+  if (match === null) {
+    return null;
+  }
+  const id = Number(match[1]);
+  return Number.isSafeInteger(id) ? id : null;
 };
 
 const pathForTab = (tab: NavTab): string => {
@@ -149,20 +162,29 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
       );
       if (path === "/settlements") {
         return (
-          <AppShell
-            title="精算"
-            activeTab="settlements"
-            settlementNotice={settlementNotice}
-            onNavigate={(tab) => onNavigate(pathForTab(tab))}
-            onQuickRecord={() => setQuick(true)}
-          >
-            <EmptyState
-              title="この画面は準備中です"
-              description="この機能は今後の段階で追加します。支出の記録と残額の確認はホームから行えます。"
-              action={{ label: "ホームへ戻る", onClick: () => onNavigate("/") }}
+          <>
+            <SettlementHubScreen
+              settlementTargetDate={state.dashboard.settlementTargetDate}
+              settlementDue={settlementNotice}
+              onQuickRecord={() => setQuick(true)}
+              onAppStateChanged={app.refresh}
+              onNavigate={onNavigate}
+              onNotSetUp={handleNotSetUp}
             />
             {quickSheet}
-          </AppShell>
+          </>
+        );
+      }
+
+      const settlementDetailId = parseSettlementDetailId(path);
+      if (settlementDetailId !== null) {
+        return (
+          <SettlementDetailScreen
+            settlementId={settlementDetailId}
+            externalLabel={state.dashboard.external.label}
+            onNavigate={onNavigate}
+            onNotSetUp={handleNotSetUp}
+          />
         );
       }
 
