@@ -415,6 +415,9 @@ const signed: Yen = salary;       // OK：0 以上の円は、符号付きの円
 - 足し算・引き算・合計（`Yen.add`・`sub`・`sum` など）は、結果が安全な整数の範囲を超えると `Result` の失敗（`OutOfSafeRange`）を返す。入力 1 件ごとの上限（1億円）は、何件も足した結果が範囲に収まる保証にならないためである。
 - 失敗させたくない計算（精算・ダッシュボード）は、`BoundedYen` を最大 7 個足し引きする `Yen.linear` で書く。項の数は型（`BoundedTerms`）で 7 個までに限るので、結果は必ず安全な整数に収まり、`Result` を返さない（domain-design §1.2）。
 - Branded Type の値を作る関数の中だけは、`number` を `Yen` とみなす型アサーション（`as`）を使ってよい。例外は `domain/money/`・`domain/calendar/`・`domain/ids.ts`・`domain/non-empty-text.ts` に限り、lint で強制する（本書 §6）。`as` の前の検査が正しいかは型検査では分からないので、性質ベースのテストとミューテーションテストで確かめる。
+- これらのファイルの中では、検査をせずに `as` するだけの関数を足しても lint が通る。そこで、これらのファイルの追加・変更・削除には、指紋の一覧（`.github/scripts/assertion-exempt-files.sha256`）の更新が要るようにする（本書 §6.1）。一覧の更新は機械検査の構成の変更なので、その PR は別のセッションのレビューを受ける（AGENTS.md §5.2）。レビューでは次の 2 点を見る。
+  - 新しい `as` の前に、型が表す性質を確かめる検査があるか。検査がないなら、入力の型だけから結果の性質が言えるか（例：安全な整数を 0 から引いた値は安全な整数）。
+  - 既存の関数の入力の型を広げて、出力の型の保証を崩していないか。
 
 ### 4.2 不変のデータと、新しい値を返すメソッド
 
@@ -736,6 +739,7 @@ architecture §5.2 の各項目を、具体的なコマンドと下限で書い�
 | Tailwind の既定の色を使えなくする | `theme.css` の `--color-*: initial;` | 手元で確認済み（2026-12-07、Tailwind 4.3.5。`bg-red-500`・`text-white` が CSS に出力されない） |
 | CSS のファイルは `src/web/theme.css` だけ | `.github/scripts/check-lint-rules.mjs` の中で、`git ls-files --cached --others --exclude-standard -- src/web` から CSS を拾い、`theme.css` の 1 つだけであることと、`theme.css` が実在することを確かめる。まだコミットしていない CSS も見つける | 作成済み（PR #64）。一時ファイル `src/web/extra.css` を置くと CI が落ちることを確かめた |
 | 抑制コメントを `domain`・`usecase` で使わない。Stryker の除外には理由を書く | CI のスクリプト（`.github/scripts/check-suppressions.sh`）で `git grep` し、等価な変異の除外以外があれば失敗させる。除外の行が `: <理由>` で終わっていなければ失敗させる | 作成済み（2026-12-05） |
+| `as` を許すファイル（本書 §4.1）を、レビューなしに変えない | CI のスクリプト（`.github/scripts/check-assertion-exempt-files.mjs`）で、`biome.json` のうち `noUnsafeTypeAssertion` を `off` にした `overrides` の `includes` に当たるファイル（未コミットを含む）の SHA-256 を、`.github/scripts/assertion-exempt-files.sha256` と照合する。ファイルが増えた・変わった・消えたら失敗させる。改行は LF にそろえてから計算する。一覧は `--update` で書き直す | 作成済み（2026-12-14）。`yen.ts` の変更、入れ子のフォルダへのファイルの追加、ファイルの削除を検出し、テストのファイルは対象にしないことを確かめた |
 
 nursery は、Biome の試験段階のルールである。Biome を更新すると、挙動や名前が変わる可能性があります。そのため Biome の版を固定し、更新するときは本書 §6.1 の確認をやり直す。
 
