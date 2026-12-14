@@ -7,11 +7,14 @@
 #     （例：安全な整数を 0 から引いた値は安全な整数）。コメントや呼び出し側の事情に頼っていないか。
 #   - 既存の関数の入力の型を広げて、出力の型の保証を崩していないか（例：BoundedYen だけを受けていた関数が、より広い型を受ける）。
 # 更新：node .github/scripts/check-assertion-exempt-files.mjs --update
+01032069fb901486ffc907c3de0d46a8177a7a46541f560cffa9c97240aa81b1  src/domain/calendar/date-range.ts
+fc13ef9c97a6cdba18451cc2c53f61a99ec842c9a94c4d50403712c0dac3a691  src/domain/calendar/holidays.ts
 cd22a6df4a6624a521d2d302bc15ca6e50d835439e9d2b304dadad003a817233  src/domain/calendar/instant.ts
 aa5897a88e52b05cd2b62e7e956f8eec7e2291b474861fedd98f2de1069d5f61  src/domain/calendar/month.ts
-df7ade2cb11b2c99459d79bbe37a4207a32608f2c2f2cff4e2f38c5981a22dba  src/domain/calendar/payday.ts
-a4fc825314b527079f14d37adeaa6ae30cf31a563834f66b82e807c3b03e9017  src/domain/calendar/plain-date.ts
-3b5f1e2abafa60c275a88f5694c4e15b9eaf1f0f2790bf2f74dc5338ceceb3b6  src/domain/ids.ts
+361e2f2847753a69a4c869a867fe9827f0e4be6750b5e8bf1122d0d30a26825f  src/domain/calendar/payday.ts
+7fdd065bb23cca9ca7cf8957765227d35d605fd8d0afe434061580841b7c5a64  src/domain/calendar/plain-date.ts
+c79661eba2d601339926b3a16ae600ea654956c4f26e21090e54033fcdb04fce  src/domain/calendar/weekday.ts
+8dc2edc069fd3562a402957be0086b0ee1b8171edb38a71117356b15f22a966b  src/domain/ids.ts
 37cea76aa9d99362ca7b2d10ad857214870404573dbd7f9ff285e563d027e8a1  src/domain/money/ratio-bp.ts
-5c9ba62a55f770f7f1e77c3debba0fd06ff446034b90726f1926f28d80111193  src/domain/money/yen.ts
+ba484b4dfcba36cd9e40489170576918da5f408655bc03edf460160711bfa558  src/domain/money/yen.ts
 96d906b91028fdfcd256bdbb2dd42469b2637a99ebd4b89babdaa9266b2697c0  src/domain/non-empty-text.ts
