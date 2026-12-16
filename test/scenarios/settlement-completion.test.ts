@@ -424,3 +424,21 @@ it("目安日翌日に通知したサイクルを後日精算しても振り返�
   await sendReminders({ ...deps, send });
   expect(send).toHaveBeenCalledTimes(1);
 });
+
+it("カード追加だけでも確定を拒み、未払残高を写し直すと履歴に残る", async () => {
+  const { call } = await setup();
+  await prepare(call);
+  expect(
+    (await call("PUT", "/api/cards", { cards: [{ id: null, name: "Cカード", archived: false }] }))
+      .status,
+  ).toBe(200);
+  expect(error(await complete(call))).toEqual({
+    type: "SettlementNotReady",
+    errors: [{ type: "BalancesCardsChanged" }],
+  });
+  expect(await history(call)).toEqual([]);
+  await step(call, 3, { ...balances(), cards: [{ cardId: 1, unpaid: 500 }] });
+  const saved = success(await complete(call));
+  expect(saved.input.balances.cards).toMatchObject([{ unpaid: 500 }]);
+  expect(await history(call)).toEqual([saved]);
+});
