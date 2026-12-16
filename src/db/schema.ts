@@ -67,7 +67,7 @@ export const settings = sqliteTable(
     sweepRepayRatioBp: integer("sweep_repay_ratio_bp"),
     /**
      * マスタ一覧の版。一覧を書き換えるたびに 1 増やす。
-     * 確かめた一覧と書き込むときの一覧が同じかを、トリガー（migrations/0001_triggers.sql）で照合する
+     * 確かめた一覧と書き込むときの一覧が同じかを、トリガー（migrations/0001_net_balance_triggers.sql）で照合する
      */
     budgetBoxRevision: integer("budget_box_revision").notNull().default(0),
     categoryRevision: integer("category_revision").notNull().default(0),
