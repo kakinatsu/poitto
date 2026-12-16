@@ -257,6 +257,8 @@ CREATE TABLE `settlements` (
 	`savings` integer,
 	`started_at` text NOT NULL,
 	`completed_at` text,
+	`pay_month` integer,
+	CONSTRAINT "settlements_pay_month_check" CHECK("settlements"."pay_month" IS NULL OR ("settlements"."status" = 'completed' AND typeof("settlements"."pay_month") = 'integer' AND "settlements"."pay_month" BETWEEN 190001 AND 999912 AND "settlements"."pay_month" % 100 BETWEEN 1 AND 12)),
 	FOREIGN KEY (`cycle_id`) REFERENCES `cycles`(`id`) ON UPDATE no action ON DELETE restrict,
 	CONSTRAINT "settlements_status_check" CHECK("settlements"."status" IN ('draft','completed')),
 	CONSTRAINT "settlements_current_step_check" CHECK(typeof("settlements"."current_step") = 'integer' AND "settlements"."current_step" BETWEEN 1 AND 5),

@@ -569,7 +569,9 @@ describe("精算ユースケース・リポジトリの境界と年払い積立�
       `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10001)
        INSERT INTO cards (name, sort_order, archived_at) SELECT 'C' || i, i, NULL FROM n`,
     ).run();
+    deps.clock.set(jst("1900-01-10T09:00"));
     await startSettlement(deps);
+    deps.clock.set(jst(date));
     expect(
       await updateStep3(deps, {
         ...emptyBalances,

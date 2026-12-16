@@ -32,6 +32,7 @@ export const settlementCompletionRepository = (
       balances,
       atChangeCount,
       nextBoxes,
+      payMonth,
       nextVariableBudget,
       result,
       now,
@@ -161,6 +162,7 @@ export const settlementCompletionRepository = (
               status: "completed",
               currentStep: 5,
               completedAt: time,
+              payMonth: payMonth === null ? null : payMonth.year * 100 + payMonth.month,
               nextVariableBudget,
               netBalance: result.netBalance,
               chargedCostTotal: result.chargedCostTotal,
@@ -274,6 +276,7 @@ export const settlementCompletionRepository = (
               extraRepayment: null,
               savings: null,
               completedAt: null,
+              payMonth: null,
             })
             .where(
               and(

@@ -1,5 +1,4 @@
 import { Result } from "better-result";
-import type { PlainMonth } from "../../domain/calendar/month";
 import { payMonth } from "../../domain/calendar/payday";
 import { PlainDate } from "../../domain/calendar/plain-date";
 import { computeSettlement } from "../../domain/settlement/compute-settlement";
@@ -29,9 +28,7 @@ export type CompleteSettlementError =
   | { readonly type: "SettlementNotReady"; readonly errors: readonly CompletionError[] }
   | { readonly type: "CompleteConflict" };
 
-export type CompletedSettlementView = CompletedSettlementRecord & {
-  readonly payMonth: PlainMonth | null;
-};
+export type CompletedSettlementView = CompletedSettlementRecord;
 
 /** 精算の確定（POST /api/settlement/draft/complete、要件 §5.3、domain-design §7.5.1） */
 export const completeSettlement = (
@@ -63,7 +60,10 @@ export const completeSettlement = (
       } satisfies CompleteSettlementError);
     }
     const computed = computeSettlement(ready.value);
+    const pm = payMonth(PlainDate.fromInstant(draft.draftStartedAt), settings.payday);
+    const savedMonth = pm.isOk() ? pm.value : null;
     const transfers = await deps.settlements.complete({
+      payMonth: savedMonth,
       context,
       draft: refreshedDraft,
       originalLines: draft.costLines,
@@ -78,13 +78,12 @@ export const completeSettlement = (
       return Result.err({ type: "CompleteConflict" } satisfies CompleteSettlementError);
     }
     const { transfers: _planned, ...resultValues } = computed;
-    const pm = payMonth(today, settings.payday);
     return Result.ok({
       id: draft.id,
       cycleId: cycle.id,
       startedAt: cycle.startedAt,
       completedAt: now,
-      payMonth: pm.isOk() ? pm.value : null,
+      payMonth: savedMonth,
       input: {
         salary: ready.value.salary,
         extraIncome: ready.value.extraIncome,

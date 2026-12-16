@@ -1511,6 +1511,13 @@
           "primaryKey": false,
           "notNull": false,
           "autoincrement": false
+        },
+        "pay_month": {
+          "name": "pay_month",
+          "type": "integer",
+          "primaryKey": false,
+          "notNull": false,
+          "autoincrement": false
         }
       },
       "indexes": {
@@ -1563,6 +1570,10 @@
         "settlements_signed_integers_check": {
           "name": "settlements_signed_integers_check",
           "value": "(\"settlements\".\"net_balance\" IS NULL OR typeof(\"settlements\".\"net_balance\") = 'integer') AND (\"settlements\".\"previous_outflow\" IS NULL OR typeof(\"settlements\".\"previous_outflow\") = 'integer') AND (\"settlements\".\"expected_net_balance\" IS NULL OR typeof(\"settlements\".\"expected_net_balance\") = 'integer') AND (\"settlements\".\"unrecorded_amount\" IS NULL OR typeof(\"settlements\".\"unrecorded_amount\") = 'integer') AND (\"settlements\".\"flow_sweep\" IS NULL OR typeof(\"settlements\".\"flow_sweep\") = 'integer') AND (\"settlements\".\"total_sweep\" IS NULL OR typeof(\"settlements\".\"total_sweep\") = 'integer') AND (\"settlements\".\"debit_refill\" IS NULL OR typeof(\"settlements\".\"debit_refill\") = 'integer')"
+        },
+        "settlements_pay_month_check": {
+          "name": "settlements_pay_month_check",
+          "value": "\"settlements\".\"pay_month\" IS NULL OR (\"settlements\".\"status\" = 'completed' AND typeof(\"settlements\".\"pay_month\") = 'integer' AND \"settlements\".\"pay_month\" BETWEEN 190001 AND 999912 AND \"settlements\".\"pay_month\" % 100 BETWEEN 1 AND 12)"
         }
       }
     }

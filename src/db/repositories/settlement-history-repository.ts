@@ -1,4 +1,5 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
+import { Month, PlainMonth } from "../../domain/calendar/month";
 import { Yen } from "../../domain/money/yen";
 import type { ConfirmedCostLine } from "../../domain/recurring-cost/cost-line";
 import { restoreDerivedTotals } from "../../domain/settlement/compute-settlement";
@@ -125,6 +126,16 @@ export const settlementHistoryRepository = (
       return {
         id,
         cycleId: readId<"Cycle">(row.cycleId, "settlements.cycle_id"),
+        payMonth:
+          row.payMonth === null
+            ? null
+            : valid(
+                PlainMonth.from(
+                  Math.floor(row.payMonth / 100),
+                  valid(Month.of(row.payMonth % 100), "settlements.pay_month"),
+                ),
+                "settlements.pay_month",
+              ),
         startedAt: readInstant(startedAt, "cycles.started_at"),
         completedAt: readInstant(
           nonNull(row.completedAt, "settlements.completed_at"),

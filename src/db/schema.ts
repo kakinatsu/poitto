@@ -279,6 +279,7 @@ export const settlements = sqliteTable(
     savings: integer("savings"),
     startedAt: text("started_at").notNull(),
     completedAt: text("completed_at"),
+    payMonth: integer("pay_month"),
   },
   (t) => {
     const output = [
@@ -323,6 +324,10 @@ export const settlements = sqliteTable(
       t.debitRefill,
     ];
     return [
+      check(
+        "settlements_pay_month_check",
+        sql`${t.payMonth} IS NULL OR (${t.status} = 'completed' AND typeof(${t.payMonth}) = 'integer' AND ${t.payMonth} BETWEEN 190001 AND 999912 AND ${t.payMonth} % 100 BETWEEN 1 AND 12)`,
+      ),
       check("settlements_status_check", sql`${t.status} IN ('draft','completed')`),
       check(
         "settlements_current_step_check",

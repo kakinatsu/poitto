@@ -2,6 +2,7 @@ import type { Result } from "better-result";
 import type { BudgetBox, BudgetBoxWrite, CycleBudgetBox } from "../domain/budget/budget-box";
 import type { BoxUsage, CalendarTotal, CycleTotal } from "../domain/budget/dashboard";
 import type { Instant } from "../domain/calendar/instant";
+import type { PlainMonth } from "../domain/calendar/month";
 import type { PlainDate } from "../domain/calendar/plain-date";
 import type { Card, CardWrite } from "../domain/card/card";
 import type { Category, CategoryWrite } from "../domain/category/category";
@@ -188,6 +189,7 @@ export interface DashboardRepository {
 
 /** 精算の下書き（DB の行と 1 対 1 の項目を追加） */
 export type StoredDraft = SettlementDraft & {
+  readonly draftStartedAt: Instant;
   readonly id: SettlementId;
   readonly extraIncomeMemo: NonEmptyText | null;
 };
@@ -225,6 +227,7 @@ export type DraftStepWrite =
   | { readonly step: 3; readonly balances: Balances };
 
 export type CompleteSettlementCommand = {
+  readonly payMonth: PlainMonth | null;
   readonly context: DraftContext;
   readonly draft: StoredDraft;
   readonly originalLines: readonly CostLine[];
@@ -242,6 +245,7 @@ export type SavedTransfer = Transfer & {
 };
 
 export type CompletedSettlementRecord = {
+  readonly payMonth: PlainMonth | null;
   readonly id: SettlementId;
   readonly cycleId: CycleId;
   readonly startedAt: Instant;

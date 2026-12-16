@@ -50,7 +50,7 @@ export const CompletedSettlement = z.strictObject({
   cycleId: entityId,
   startedAt: instant,
   completedAt: instant,
-  /** 給料月（完了日の JST 日付と設定の給料日から算出。1900 年 1 月給料日より前のみ null） */
+  /** 給料月（下書き開始日の JST 日付と確定時の給料日から算出して保存。1900 年 1 月給料日より前のみ null） */
   payMonth: plainMonth.nullable(),
   input: z.strictObject({
     salary: nonNegativeInputAmount,

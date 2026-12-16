@@ -60,6 +60,7 @@ export const readDraft = (
 ): StoredDraft => {
   const balances = readBalancesOrNull(balanceRows);
   return {
+    draftStartedAt: readInstant(row.startedAt, "settlements.started_at"),
     id: readId<"Settlement">(row.id, "settlements.id"),
     cycleId: readId<"Cycle">(row.cycleId, "settlements.cycle_id"),
     currentStep: readStep(row.currentStep),

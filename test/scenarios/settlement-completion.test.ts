@@ -26,8 +26,8 @@ beforeAll(async () => {
   token = await accessToken(key);
 });
 const root = "/api/settlement/draft";
-const setup = async () => {
-  const deps = buildDeps(jst("2026-12-10T08:00"));
+const setup = async (start = "2026-12-10T08:00") => {
+  const deps = buildDeps(jst(start));
   const app = createApp({
     ...deps,
     access: { teamDomain: TEAM_DOMAIN, audience: AUDIENCE, keys: async () => [key.publicJwk] },
@@ -440,5 +440,40 @@ it("カード追加だけでも確定を拒み、未払残高を写し直すと�
   await step(call, 3, { ...balances(), cards: [{ cardId: 1, unpaid: 500 }] });
   const saved = success(await complete(call));
   expect(saved.input.balances.cards).toMatchObject([{ unpaid: 500 }]);
+  expect(await history(call)).toEqual([saved]);
+});
+
+it("給料日の変更で確定済みの給料月を動かさない", async () => {
+  const { call } = await setup("2026-12-28T08:00");
+  await prepare(call);
+  const saved = success(await complete(call));
+  expect(saved.payMonth).toEqual({ year: 2026, month: 12 });
+  const settings = GetSettingsResponse.parse((await call("GET", "/api/settings")).body);
+  expect((await call("PUT", "/api/settings", { ...settings, payday: 31 })).status).toBe(200);
+  expect(await history(call)).toEqual([saved]);
+  await undo(call);
+  expect(await history(call)).toEqual([]);
+  expect(success(await complete(call)).payMonth).toEqual({ year: 2026, month: 11 });
+});
+
+it("給料日をまたいで確定しても下書き開始日の給料月を使う", async () => {
+  const { call, deps } = await setup("2026-12-24T23:59");
+  await prepare(call);
+  deps.clock.set(jst("2026-12-25T00:00"));
+  const saved = success(await complete(call));
+  expect(saved.payMonth).toEqual({ year: 2026, month: 11 });
+  expect(await history(call)).toEqual([saved]);
+});
+
+it("JST の給料日午前0時から当月分。下書き中の設定変更は確定時に反映する", async () => {
+  const { call } = await setup("2026-12-25T00:00");
+  await prepare(call);
+  expect(success(await complete(call)).payMonth).toEqual({ year: 2026, month: 12 });
+  expect((await undo(call)).status).toBe(200);
+  const settings = GetSettingsResponse.parse((await call("GET", "/api/settings")).body);
+  expect((await call("PUT", "/api/settings", { ...settings, payday: 26 })).status).toBe(200);
+  const saved = success(await complete(call));
+  expect(saved.payMonth).toEqual({ year: 2026, month: 11 });
+  expect((await call("PUT", "/api/settings", settings)).status).toBe(200);
   expect(await history(call)).toEqual([saved]);
 });
