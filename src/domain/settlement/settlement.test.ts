@@ -758,6 +758,19 @@ describe("ReadySettlement.validateForCompletion（要件 §5.3、domain-design �
 });
 
 describe("restoreDerivedTotals（保存しない表示項目の復元）", () => {
+  it("確定結果の保存列から残る額と減らした額を復元できる", () => {
+    fc.assert(
+      fc.property(arbScenario, (scenario) => {
+        const input = ready(scenario);
+        const { flowSweep, debitRefill, totalSweep, mainRemaining, sweepReduction } =
+          computeSettlement(input);
+        expect(
+          restoreDerivedTotals({ main: input.balances.main, flowSweep, debitRefill, totalSweep }),
+        ).toEqual(Result.ok({ mainRemaining, sweepReduction }));
+      }),
+    );
+  });
+
   it("メイン口座残高・出入り・デビット補充・総スイープから残る額と減らした額を求め直す", () => {
     expect(
       restoreDerivedTotals({

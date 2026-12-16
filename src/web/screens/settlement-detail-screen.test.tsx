@@ -27,6 +27,7 @@ const makeDetailSettlement = (checkedAt: string | null = null) => ({
           kind: "recurring_cost" as const,
           recurringCostId: 1,
           ruleKind: "fixed" as const,
+          chargeDay: 25,
           costGroup: "living" as const,
         },
         name: "家賃",

@@ -393,8 +393,8 @@ export const settlementCostLines = sqliteTable(
       "settlement_cost_lines_source_columns_check",
       sql`(${t.source} = 'recurring_cost'
         AND ${t.recurringCostId} IS NOT NULL
-        AND ${t.ruleKind} IN ('fixed','annual_reserve','variable','occasional')
-        AND ${t.costGroup} IN ('living','subscription','debt_minimum','other')
+        AND ${t.ruleKind} IS NOT NULL AND ${t.ruleKind} IN ('fixed','annual_reserve','variable','occasional')
+        AND ${t.costGroup} IS NOT NULL AND ${t.costGroup} IN ('living','subscription','debt_minimum','other')
         AND ${t.chargeDay} IS NOT NULL AND typeof(${t.chargeDay}) = 'integer' AND ${t.chargeDay} BETWEEN 1 AND 31)
       OR (${t.source} = 'adhoc'
         AND ${t.recurringCostId} IS NULL

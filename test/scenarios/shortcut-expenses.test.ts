@@ -167,6 +167,9 @@ describe("iPhone ショートカットの API（ローカル D1）", () => {
       body: { error: { type: "NotFound", resource: "category" } },
     });
     expect((await shortcut({ amount: 0, category: "文具" })).status).toBe(400);
+    expect((await shortcut({ amount: 1, paymentKind: "debit", category: "文具" })).status).toBe(
+      400,
+    );
     expect((await shortcut({ amount: 1, pointsUsed: 1, category: "文具" })).status).toBe(400);
     expect((await shortcut({ amount: 1, category: "文具", occurredOn: "2026-12-10" })).status).toBe(
       400,

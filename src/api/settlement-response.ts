@@ -25,6 +25,7 @@ const costSource = (source: CostLine["source"]): CostLineSource =>
         recurringCostId: source.id,
         ruleKind: source.kind,
         costGroup: source.costGroup,
+        chargeDay: source.chargeDay,
       };
 
 export const costLine = (line: CostLine): LineResponse => {
@@ -45,6 +46,7 @@ export const costLine = (line: CostLine): LineResponse => {
       recurringCostId: line.source.id,
       ruleKind: line.source.kind,
       costGroup: line.source.costGroup,
+      chargeDay: line.source.chargeDay,
     },
   };
 };

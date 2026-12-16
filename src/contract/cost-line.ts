@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { nonNegativeInputAmount } from "./amount";
+import { dayOfMonth } from "./calendar";
 import { entityId } from "./id";
 import { CostGroup, RecurringCostKind } from "./recurring-cost";
 import { name } from "./text";
@@ -16,6 +17,7 @@ export const CostLineSource = z.discriminatedUnion("kind", [
     recurringCostId: entityId,
     ruleKind: RecurringCostKind,
     costGroup: CostGroup,
+    chargeDay: dayOfMonth,
   }),
   z.strictObject({ kind: z.literal("adhoc") }),
 ]);
@@ -41,6 +43,7 @@ export const CostLine = z.discriminatedUnion("state", [
       recurringCostId: entityId,
       ruleKind: z.literal("variable"),
       costGroup: CostGroup,
+      chargeDay: dayOfMonth,
     }),
     name,
   }),

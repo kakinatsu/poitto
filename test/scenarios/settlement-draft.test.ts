@@ -159,6 +159,7 @@ describe("精算下書きの API（ローカル D1）", () => {
           kind: "recurring_cost",
           recurringCostId: electricity.id,
           ruleKind: "variable",
+          chargeDay: 25,
           costGroup: "living",
         },
       },

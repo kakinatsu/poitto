@@ -193,3 +193,26 @@ describe("CHECK 制約と部分ユニークインデックス", () => {
     await expect(addExpense(999, 999)).rejects.toThrow(/FOREIGN KEY constraint failed/);
   });
 });
+
+it("定期支出の発生パターンと区分は片方だけでも NULL にできない", async () => {
+  const cycle = await openCycle();
+  await run(
+    "INSERT INTO settlements (cycle_id,status,current_step,started_at) VALUES (?, 'draft',1,?)",
+    cycle,
+    "2026-12-01T00:00:00.000Z",
+  );
+  await run(
+    "INSERT INTO recurring_costs (name,cost_group,kind,amount,charge_day,sort_order) VALUES ('家賃','living','fixed',70000,27,0)",
+  );
+  const insert = (kind: string | null, group: string | null) =>
+    run(
+      "INSERT INTO settlement_cost_lines (settlement_id,source,recurring_cost_id,rule_kind,cost_group,name,charge_day,amount,confirmed,sort_order) VALUES (1,'recurring_cost',1,?,?,'家賃',27,70000,1,0)",
+      kind,
+      group,
+    );
+  await expect(insert(null, "living")).rejects.toThrow(
+    /settlement_cost_lines_source_columns_check/,
+  );
+  await expect(insert("fixed", null)).rejects.toThrow(/settlement_cost_lines_source_columns_check/);
+  await insert("fixed", "living");
+});

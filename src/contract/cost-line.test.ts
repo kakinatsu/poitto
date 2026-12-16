@@ -15,6 +15,7 @@ const fromMaster = {
   kind: "recurring_cost",
   recurringCostId: 1,
   ruleKind: "variable",
+  chargeDay: 25,
   costGroup: "living",
 };
 
@@ -24,12 +25,16 @@ describe("CostLineSource（行の出どころ）", () => {
     expect(CostLineSource.parse({ kind: "adhoc" })).toEqual({ kind: "adhoc" });
     expect(CostLineSource.safeParse({ kind: "pre_start" }).success).toBe(false);
   });
-  it("定期支出の行は ID・発生パターン・区分が必須で、臨時固定費には無い（schema §5.2 の CHECK）", () => {
-    for (const key of ["recurringCostId", "ruleKind", "costGroup"]) {
+  it("定期支出の行は ID・発生パターン・区分・引き落とし日が必須で、臨時固定費には無い（schema §5.2 の CHECK）", () => {
+    for (const key of ["recurringCostId", "ruleKind", "costGroup", "chargeDay"]) {
       const rest = omit(fromMaster, key);
       expect(CostLineSource.safeParse(rest).success).toBe(false);
     }
     expect(CostLineSource.safeParse({ kind: "adhoc", recurringCostId: 1 }).success).toBe(false);
+    expect(CostLineSource.safeParse({ kind: "adhoc", chargeDay: 1 }).success).toBe(false);
+    for (const chargeDay of [0, 32, 2.5]) {
+      expect(CostLineSource.safeParse({ ...fromMaster, chargeDay }).success).toBe(false);
+    }
     expect(CostLineSource.safeParse({ kind: "other" }).success).toBe(false);
   });
 });
@@ -51,6 +56,9 @@ describe("CostLine（下書きの行）", () => {
   it("未確定の行は金額を持たない", () => {
     const line = { state: "unconfirmed", source: fromMaster, name: "電気代" };
     expect(CostLine.parse(line)).toEqual(line);
+    expect(CostLine.safeParse({ ...line, source: omit(fromMaster, "chargeDay") }).success).toBe(
+      false,
+    );
     expect(CostLine.safeParse({ ...line, amount: 0 }).success).toBe(false);
   });
   it.each(["fixed", "annual_reserve", "occasional"])(

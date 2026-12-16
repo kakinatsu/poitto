@@ -196,8 +196,8 @@ CREATE TABLE `settlement_cost_lines` (
 	CONSTRAINT "settlement_cost_lines_source_check" CHECK("settlement_cost_lines"."source" IN ('recurring_cost','adhoc')),
 	CONSTRAINT "settlement_cost_lines_source_columns_check" CHECK(("settlement_cost_lines"."source" = 'recurring_cost'
         AND "settlement_cost_lines"."recurring_cost_id" IS NOT NULL
-        AND "settlement_cost_lines"."rule_kind" IN ('fixed','annual_reserve','variable','occasional')
-        AND "settlement_cost_lines"."cost_group" IN ('living','subscription','debt_minimum','other')
+        AND "settlement_cost_lines"."rule_kind" IS NOT NULL AND "settlement_cost_lines"."rule_kind" IN ('fixed','annual_reserve','variable','occasional')
+        AND "settlement_cost_lines"."cost_group" IS NOT NULL AND "settlement_cost_lines"."cost_group" IN ('living','subscription','debt_minimum','other')
         AND "settlement_cost_lines"."charge_day" IS NOT NULL AND typeof("settlement_cost_lines"."charge_day") = 'integer' AND "settlement_cost_lines"."charge_day" BETWEEN 1 AND 31)
       OR ("settlement_cost_lines"."source" = 'adhoc'
         AND "settlement_cost_lines"."recurring_cost_id" IS NULL

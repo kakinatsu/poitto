@@ -477,3 +477,42 @@ it("JST の給料日午前0時から当月分。下書き中の設定変更は�
   expect((await call("PUT", "/api/settings", settings)).status).toBe(200);
   expect(await history(call)).toEqual([saved]);
 });
+
+it("定期支出の引き落とし日を下書きと確定時に返し、マスタ変更後の履歴にも残す", async () => {
+  const { call } = await setup();
+  const saveMaster = async (id: number | null, chargeDay: number) => {
+    expect(
+      (
+        await call("PUT", "/api/recurring-costs", {
+          recurringCosts: [
+            {
+              id,
+              name: "家賃",
+              costGroup: "living",
+              kind: "fixed",
+              amount: 70000,
+              chargeDay,
+              archived: false,
+            },
+          ],
+        })
+      ).status,
+    ).toBe(200);
+  };
+  await saveMaster(null, 31);
+  const draft = SettlementDraftResponse.parse((await call("GET", root)).body);
+  expect(draft.step2.lines[0]?.source).toMatchObject({ chargeDay: 31 });
+  await step(call, 1, { salary: 100000, extraIncome: 0, extraIncomeMemo: null });
+  await step(call, 2, {
+    lines: [
+      { kind: "recurring_cost", recurringCostId: 1, amount: { entry: "master" } },
+      { kind: "adhoc", name: "臨時", amount: 500 },
+    ],
+  });
+  await step(call, 3, balances());
+  const saved = success(await complete(call));
+  expect(saved.input.costLines[0]?.source).toMatchObject({ chargeDay: 31 });
+  expect(saved.input.costLines[1]?.source).toEqual({ kind: "adhoc" });
+  await saveMaster(1, 12);
+  expect(await history(call)).toEqual([saved]);
+});
