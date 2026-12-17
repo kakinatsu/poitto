@@ -162,9 +162,9 @@ flowchart LR
 | `domain`・`contract`・`web/format` のテスト（`*.test.ts`） | その層の分に加えて、`vitest` と `fast-check` |
 | `db` | `drizzle-orm`・`zod`・`better-result` |
 | `runtime` | `better-result`・`@block65/webcrypto-web-push` |
-| `api` | `hono`・`@hono/zod-validator`・`zod`・`better-result` |
+| `api` | `hono`・`hono-openapi`・`zod`・`better-result` |
 | `web` | `react`・`react-dom/client`・`hono/client`・`wouter`・`swr`。テストでは、さらに `vitest`・`@testing-library/react`。どのフォルダで何を使えるかは、本書 §2.5 で絞る |
-| `test/` | 上の表に加えて、`vitest`・`fast-check`・`@cloudflare/vitest-plugin` |
+| `test/` | 上の表に加えて、`vitest`・`fast-check`・`@cloudflare/vitest-plugin`・`@scalar/openapi-to-markdown` |
 
 `runtime` に `@block65/webcrypto-web-push` を許すのは、Web Push の暗号化（RFC 8291）と VAPID の署名（RFC 8292）を、アプリで保守しないためである。このライブラリは、実行時の依存が `uint8array-extras` だけで、Workers の Web Crypto の上で動く。また、暗号化した送信要求を組み立てる処理と、実際の `fetch` を分けて呼べる。
 
@@ -292,7 +292,10 @@ src/web/
 | :--- | :--- | :--- | :--- |
 | 言語 | TypeScript | 7.0.2 | 2026-07-08 公開の 7.0 系。本書 §4.8 の厳格な設定で型検査できることを手元で確認済み |
 | Web フレームワーク | Hono | 4.13.23 | 既定どおり［architecture §1］。Workers で動き、RPC で応答の型を画面へ渡せる |
-| 入力の検証 | Zod ＋ `@hono/zod-validator` | 4.6.7 ／ 0.9.1 | 既定どおり。スキーマから TS の型を作れるので、型・検証・ドキュメントが 1 か所で済む |
+| 入力の検証と API の定義 | Zod ＋ `hono-openapi` | 4.6.7 ／ 1.6.0 | スキーマから TS の型を作れるので、型・検証・ドキュメントが 1 か所で済む。`hono-openapi` の `validator` は、検証に使うスキーマから OpenAPI（`docs/generated/api/`）も作る。Hono RPC の型も保てる |
+| Worker のビルドを通すための依存 | `zod-to-json-schema` | 3.25.2 | 実行時には使わない。`hono-openapi` が使う `@standard-community/standard-json` が、Zod 3 向けにこのパッケージを動的に import する。無いと、wrangler（esbuild）が解決できずに Worker のビルドが失敗する。テストと `vite build` では失敗しないので、外すときは `wrangler deploy --dry-run` で確かめる |
+| API の定義の Markdown | `@scalar/openapi-to-markdown`（開発用） | 1.8.2 | OpenAPI を GitHub で読める Markdown にする。例の生成を止められる（`schemaReferences` の `linked`）ので、日付で生成物が変わらない |
+| DB の表定義の生成 | tbls | 1.94.4 | `migrations/` を当てた SQLite から、表定義と ER 図（`docs/generated/db/`）を作る。npm の依存ではなく、CI でリリースのアーカイブを版とハッシュで固定して入れる |
 | D1 へのアクセス | Drizzle ORM ＋ drizzle-kit | 0.45.4 ／ 0.31.11 | 既定どおり。1.0 は RC のため、安定版を使う（本書 §3.3） |
 | Result 型 | better-result | 3.0.1 | Rust の Result に最も近い（本書 §3.3） |
 | テスト | Vitest ＋ `@vitest/coverage-istanbul` | 5.1.2 ／ 5.1.2 | 既定どおり。カバレッジの下限を CI で強制する。Workers 上のテストは V8 のカバレッジに対応せず、Istanbul を使うよう公式に案内されている（[Known issues](https://developers.cloudflare.com/workers/testing/vitest-integration/known-issues/)）。Node.js 側も同じ方式にそろえる |
@@ -308,7 +311,6 @@ src/web/
 | 画面のテスト | `@testing-library/react` ＋ jsdom | 16.3.3 ／ 31.1.0 | `ui`・`state`・`screens` のテストを Node.js の上で動かす（本書 §2.5・§3.3）。PR #64 で選んだ |
 
 ### 3.2 採用しないもの
-- **OpenAPI の生成（`@hono/zod-openapi` など）**：API の利用者は、自分の画面と iPhone ショートカットだけである。画面とは `contract` と Hono RPC で型を共有する。ショートカット用の API は 1 本なので、`docs/` に入出力を書けば足りると思います。
 - **依存関係の検査ツール（dependency-cruiser など）**：層の import 禁止は Biome だけで書けることを手元で確認したため、ツールを増やさない。
 - **日付ライブラリ（date-fns・Day.js など）と Temporal**：JST は UTC+9 で夏時間がない。そのため、時刻から JST の日付を出すには 9 時間を足すだけでよい。Temporal が Workers で使えるかは確かめていない（本書 §8）。
 - **モックのライブラリ**：ドメインは純粋なので、モックが要らない。ユースケースは、本物のリポジトリとローカルの D1 でテストする（本書 §5.1）。
@@ -544,7 +546,7 @@ function daysUntilTarget(today: PlainDate, target: PlainDate): number { /* ... *
 
 `api` のハンドラーは、次の 3 つだけを行う。
 
-1. `contract` のスキーマで入力を検証する（`@hono/zod-validator`）。検証に通らなければ 400 を返す。
+1. `contract` のスキーマで入力を検証する（`hono-openapi` の `validator`）。検証に通らなければ 400 を返す。あわせて `documented`（`src/api/openapi.ts`）で、成功の応答の形を宣言する。
 2. 検証済みの値をドメインの型（`PositiveYen` など）に変換し、ユースケースを呼ぶ。
 3. ユースケースの結果を、`contract` の形に詰め替えて返す。失敗は HTTP 応答に対応づける。
 

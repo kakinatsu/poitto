@@ -6,7 +6,7 @@
     "useIgnoreFile": true
   },
   "files": {
-    "includes": ["**", "!**/package-lock.json", "!**/*.md", "!migrations/meta"]
+    "includes": ["**", "!**/package-lock.json", "!**/*.md", "!migrations/meta", "!docs/generated"]
   },
   "css": {
     "parser": {
@@ -329,7 +329,7 @@
                       "**",
                       "!hono",
                       "!hono/**",
-                      "!@hono/zod-validator",
+                      "!hono-openapi",
                       "!zod",
                       "!better-result",
                       "!./**",
@@ -425,7 +425,7 @@
                     "group": [
                       "**",
                       "!@cloudflare/vitest-plugin",
-                      "!@hono/zod-validator",
+                      "!@scalar/openapi-to-markdown",
                       "!better-result",
                       "!cloudflare:test",
                       "!cloudflare:workers",
@@ -435,6 +435,7 @@
                       "!hono",
                       "!hono/**",
                       "!hono/client",
+                      "!hono-openapi",
                       "!vitest",
                       "!zod",
                       "!./**",

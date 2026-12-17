@@ -1,8 +1,9 @@
-import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
-import { RecordExpenseRequest } from "../../contract/expense";
+import { validator } from "hono-openapi";
+import { RecordExpenseRequest, RecordExpenseResponse } from "../../contract/expense";
 import { type RecordExpenseDeps, recordExpense } from "../../usecase/expense/record-expense";
-import { invalidRequest, toFailure } from "../error-response";
+import { toFailure } from "../error-response";
+import { documented, onInvalid } from "../openapi";
 import { fail } from "../respond";
 import { toId, toPlainDate, toSpentAmount, toText } from "../to-domain";
 import { recordedExpenseResponse } from "../to-response";
@@ -11,9 +12,12 @@ import { recordedExpenseResponse } from "../to-response";
 export const expenseRoutes = (deps: RecordExpenseDeps) =>
   new Hono().post(
     "/expenses",
-    zValidator("json", RecordExpenseRequest, (r, c) =>
-      r.success ? undefined : fail(c, invalidRequest(r.error)),
-    ),
+    documented("支出を記録する", {
+      status: 201,
+      description: "記録した支出",
+      schema: RecordExpenseResponse,
+    }),
+    validator("json", RecordExpenseRequest, onInvalid),
     async (c) => {
       const body = c.req.valid("json");
       const result = await recordExpense(deps, {

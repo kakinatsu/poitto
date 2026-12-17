@@ -1,0 +1,3 @@
+# コードから生成した文書（docs/generated/README.md）は、改行を LF に固定する。
+# Windows の checkout で CRLF に変わると、手元の照合（tbls diff・toMatchFileSnapshot）が食い違いとして落ちるため。
+docs/generated/** text eol=lf
