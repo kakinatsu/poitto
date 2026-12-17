@@ -1,22 +1,19 @@
-// 月次精算ウィザード（Step 1〜6）の状態と API 呼び出し（要件 §5.3・§5.9、ui-design §5.2・§6.6）
+// 月次精算ウィザード（Step 1〜5）の状態と API 呼び出し（要件 §5.3・§5.9、ui-design §5.2・§6.6）
 import { useEffect, useRef, useState } from "react";
 import { INPUT_AMOUNT_LIMIT } from "../../../contract/amount";
 import {
   CheckTransferResponse,
   type CompletedSettlement,
   CompleteSettlementResponse,
-  type SettlementTransfer,
   UndoLastSettlementResponse,
 } from "../../../contract/settlement";
-import type {
-  UpdateSettlementStep1Request,
-  UpdateSettlementStep2Request,
-  UpdateSettlementStep3Request,
-} from "../../../contract/settlement-draft";
 import {
   GetSettlementDraftResponse,
   type SettlementDraftResponse,
   StartSettlementResponse,
+  type UpdateSettlementStep1Request,
+  type UpdateSettlementStep2Request,
+  type UpdateSettlementStep3Request,
 } from "../../../contract/settlement-draft";
 import { MEMO_MAX_LENGTH } from "../../../contract/text";
 import { parseYen } from "../../format/yen";
@@ -42,21 +39,20 @@ import {
   type Step2FormState,
   setStep2AdhocAmount,
   setStep2AdhocName,
-  setStep2PreStartZero,
   toggleStep2Occasional,
   unconfirmedStep2Names,
   updateStep2RowAmount,
 } from "./step2-form";
 
-export type DraftStep = 1 | 2 | 3 | 4 | 5;
-export type WizardStepNumber = 1 | 2 | 3 | 4 | 5 | 6;
+/** 下書きのあいだに行き来できるステップ。Step 5（完了）は確定のあとにだけ出る */
+export type DraftStep = 1 | 2 | 3 | 4;
+export type WizardStepNumber = 1 | 2 | 3 | 4 | 5;
+type InputStep = 1 | 2 | 3;
 
-export type SweepRuleView = SettlementDraftResponse["sweepRule"];
 export type SettlementResultView = Extract<
   SettlementDraftResponse["preview"],
   { readonly kind: "ready" }
 >["result"];
-export type SettlementTransferView = SettlementTransfer;
 export type CompletedSettlementView = CompletedSettlement;
 
 export type Step1State = {
@@ -70,31 +66,24 @@ export type Step1State = {
   readonly extraIncomeMemoError: string | null;
 };
 
+/** Step 3 で写す 5 つの場所（要件 §5.3-3） */
+export const BALANCE_PLACES = ["main", "debit", "suica", "paypay", "cash"] as const;
+export type BalancePlace = (typeof BALANCE_PLACES)[number];
+
+export type Step3CardState = {
+  readonly cardId: number;
+  readonly name: string;
+  readonly unpaidText: string;
+  readonly error: string | null;
+};
+
 export type Step3State = {
-  readonly debitOpeningBalance: number;
-  readonly topUpTotal: number;
-  readonly debitRecordedTotal: number;
-  readonly debitTheoreticalBalance: number;
-  readonly actualBalanceStale: boolean;
-  readonly debitActualText: string;
-  readonly debitActualError: string | null;
-  readonly main: number;
-  readonly suica: number;
-  readonly paypay: number;
-  readonly cash: number;
-  readonly cards: readonly { readonly cardId: number; readonly unpaid: number }[];
+  readonly places: Readonly<Record<BalancePlace, string>>;
+  readonly placeErrors: Readonly<Partial<Record<BalancePlace, string>>>;
+  readonly cards: readonly Step3CardState[];
 };
 
-export type Step4State = {
-  readonly recordedTotal: number;
-  readonly byCategory: readonly { readonly categoryId: number; readonly total: number }[];
-  readonly confirmedActual: number | null;
-  readonly confirmedStale: boolean;
-  readonly externalActualText: string;
-  readonly externalActualError: string | null;
-  readonly overrideDirty: boolean;
-};
-
+/** 確定前・確定時の確認ダイアログ（ui-design §5.2 パターン 4）。複数の理由が同時に出うる */
 export type CompleteConfirmState = {
   readonly lowVariableWarnings: readonly LowVariableItem[];
   readonly samePayPeriod: boolean;
@@ -102,18 +91,30 @@ export type CompleteConfirmState = {
 };
 
 const INPUT_AMOUNT_ERROR = "0 円以上 1 億円以下の整数で入れてください（例：250,000）。";
+const BALANCE_AMOUNT_ERROR = "0 円以上 1 億円以下の整数で入れてください（例：120,000）。";
 
+const NO_ACK: SettlementAcknowledged = {
+  lowVariable: false,
+  samePayPeriod: false,
+  unrecorded: false,
+};
+
+/** サーバーの currentStep（下書きは 1〜4）を、画面で開くステップにする */
 const clampDraftStep = (step: number): DraftStep => {
-  if (step === 2 || step === 3 || step === 4 || step === 5) {
+  if (step === 2 || step === 3 || step === 4) {
     return step;
   }
-  return step >= 6 ? 5 : 1;
+  return step >= 5 ? 4 : 1;
 };
 
 const parseBoundedInput = (text: string, max: number): number | null => {
   const parsed = parseYen(text);
   return parsed.ok && parsed.value <= max ? parsed.value : null;
 };
+
+/** 残高の欄は空欄を 0 円とみなす（使っていない場所は 0 円のままでよい。ui-design §6.6） */
+const parseBalanceInput = (text: string): number | null =>
+  text.trim() === "" ? 0 : parseBoundedInput(text, INPUT_AMOUNT_LIMIT);
 
 const initialStep1State = (draft: SettlementDraftResponse): Step1State => ({
   salaryText:
@@ -129,34 +130,29 @@ const initialStep1State = (draft: SettlementDraftResponse): Step1State => ({
 
 const initialStep3State = (draft: SettlementDraftResponse): Step3State => {
   const balances = draft.step3.balances;
+  const placeText = (place: BalancePlace): string =>
+    balances === null ? "" : String(balances[place]);
   return {
-    debitOpeningBalance: 0,
-    topUpTotal: 0,
-    debitRecordedTotal: 0,
-    debitTheoreticalBalance: 0,
-    actualBalanceStale: draft.step3.stale,
-    debitActualText: balances !== null ? String(balances.debit) : "",
-    debitActualError: null,
-    main: balances?.main ?? 0,
-    suica: balances?.suica ?? 0,
-    paypay: balances?.paypay ?? 0,
-    cash: balances?.cash ?? 0,
-    cards: draft.step3.activeCards.map((card) => ({
-      cardId: card.id,
-      unpaid: balances?.cards.find((c) => c.cardId === card.id)?.unpaid ?? 0,
-    })),
+    places: {
+      main: placeText("main"),
+      debit: placeText("debit"),
+      suica: placeText("suica"),
+      paypay: placeText("paypay"),
+      cash: placeText("cash"),
+    },
+    placeErrors: {},
+    // 欄の並びは、応答の今写すべきカードの順（ui-design §6.6）
+    cards: draft.step3.activeCards.map((card) => {
+      const saved = balances?.cards.find((c) => c.cardId === card.id);
+      return {
+        cardId: card.id,
+        name: card.name,
+        unpaidText: saved === undefined ? "" : String(saved.unpaid),
+        error: null,
+      };
+    }),
   };
 };
-
-const initialStep4State = (_draft: SettlementDraftResponse): Step4State => ({
-  recordedTotal: 0,
-  byCategory: [],
-  confirmedActual: 0,
-  confirmedStale: false,
-  externalActualText: "0",
-  externalActualError: null,
-  overrideDirty: false,
-});
 
 export const useSettlementWizard = (
   onAppStateChanged: () => Promise<void>,
@@ -173,14 +169,9 @@ export const useSettlementWizard = (
   const [step1, setStep1] = useState<Step1State | null>(null);
   const [step2, setStep2] = useState<Step2FormState | null>(null);
   const [step3, setStep3] = useState<Step3State | null>(null);
-  const [step4, setStep4] = useState<Step4State | null>(null);
-  const [dirtyStep, setDirtyStep] = useState<DraftStep | null>(null);
+  const [dirtyStep, setDirtyStep] = useState<InputStep | null>(null);
 
-  const [acknowledged, setAcknowledged] = useState<SettlementAcknowledged>({
-    lowVariable: false,
-    samePayPeriod: false,
-    unrecorded: false,
-  });
+  const [acknowledged, setAcknowledged] = useState<SettlementAcknowledged>(NO_ACK);
   const [startConfirmOpen, setStartConfirmOpen] = useState(false);
   const [completeConfirm, setCompleteConfirm] = useState<CompleteConfirmState | null>(null);
   const [completeBlockingErrors, setCompleteBlockingErrors] = useState<
@@ -203,37 +194,16 @@ export const useSettlementWizard = (
   const acknowledgedRef = useRef(acknowledged);
   acknowledgedRef.current = acknowledged;
 
-  const hydrateFromDraft = useRef(
-    (nextDraft: SettlementDraftResponse, preserveStep?: DraftStep) => {
-      setDraft(nextDraft);
-      setStep1(initialStep1State(nextDraft));
-      setStep2(createStep2Form(nextDraft.step2));
-      setStep3(initialStep3State(nextDraft));
-      setStep4(initialStep4State(nextDraft));
-      setDirtyStep(null);
-      if (preserveStep !== undefined) {
-        setActiveStep(preserveStep);
-      }
-    },
-  ).current;
-
-  const resetFormFromDraft = (sourceDraft: SettlementDraftResponse, stepToReset: 1 | 2 | 3 | 4) => {
-    switch (stepToReset) {
-      case 1:
-        setStep1(initialStep1State(sourceDraft));
-        break;
-      case 2:
-        setStep2(createStep2Form(sourceDraft.step2));
-        break;
-      case 3:
-        setStep3(initialStep3State(sourceDraft));
-        break;
-      case 4:
-        setStep4(initialStep4State(sourceDraft));
-        break;
-    }
+  const hydrateFromDraft = useRef((nextDraft: SettlementDraftResponse, step?: DraftStep) => {
+    setDraft(nextDraft);
+    setStep1(initialStep1State(nextDraft));
+    setStep2(createStep2Form(nextDraft.step2));
+    setStep3(initialStep3State(nextDraft));
     setDirtyStep(null);
-  };
+    if (step !== undefined) {
+      setActiveStep(step);
+    }
+  }).current;
 
   const clearBanners = useRef(() => {
     setBannerError(null);
@@ -241,6 +211,20 @@ export const useSettlementWizard = (
     setAllowExitWithoutSave(false);
     setStatusNotice(null);
   }).current;
+
+  /**
+   * 入力のあるステップを編集した。Step 1〜3 のどれかを編集したら記録漏れの同意を、
+   * 毎月変動の金額を編集したら低い変動費の同意を、取り消して確かめ直させる（ui-design §6.6）
+   */
+  const markEdited = (step: InputStep, options?: { readonly resetLowVariable?: boolean }) => {
+    setDirtyStep(step);
+    clearBanners();
+    setAcknowledged((current) => ({
+      ...current,
+      unrecorded: false,
+      lowVariable: options?.resetLowVariable === true ? false : current.lowVariable,
+    }));
+  };
 
   const handleFailure = (
     result: Exclude<CallResult<unknown>, { readonly kind: "ok" }>,
@@ -335,32 +319,13 @@ export const useSettlementWizard = (
     onNavigate("/settlements");
   };
 
-  // --- Step 1 actions ---
-  const setSalaryText = (text: string) => {
+  // --- Step 1 ---
+  const updateStep1 = (patch: Partial<Step1State>) => {
     if (step1 === null) {
       return;
     }
-    setStep1({ ...step1, salaryText: text, salaryError: null });
-    setDirtyStep(1);
-    clearBanners();
-  };
-
-  const setExtraIncomeText = (text: string) => {
-    if (step1 === null) {
-      return;
-    }
-    setStep1({ ...step1, extraIncomeText: text, extraIncomeError: null });
-    setDirtyStep(1);
-    clearBanners();
-  };
-
-  const setExtraIncomeMemo = (text: string) => {
-    if (step1 === null) {
-      return;
-    }
-    setStep1({ ...step1, extraIncomeMemo: text, extraIncomeMemoError: null });
-    setDirtyStep(1);
-    clearBanners();
+    setStep1({ ...step1, ...patch });
+    markEdited(1);
   };
 
   const validateStep1 = (current: Step1State): UpdateSettlementStep1Request | null => {
@@ -378,45 +343,14 @@ export const useSettlementWizard = (
         ? `メモは ${MEMO_MAX_LENGTH} 文字以内にしてください。`
         : null;
 
-    if (salaryError !== null || extraIncomeError !== null || extraIncomeMemoError !== null) {
+    if (salary === null || extraIncome === null || extraIncomeMemoError !== null) {
       setStep1({ ...current, salaryError, extraIncomeError, extraIncomeMemoError });
       return null;
     }
-    if (salary === null || extraIncome === null) {
-      return null;
-    }
-    return {
-      salary,
-      extraIncome,
-      extraIncomeMemo: trimmedMemo === "" ? null : trimmedMemo,
-    };
+    return { salary, extraIncome, extraIncomeMemo: trimmedMemo === "" ? null : trimmedMemo };
   };
 
-  const saveStep1 = async (
-    payload: UpdateSettlementStep1Request,
-    options?: { readonly targetStep?: DraftStep; readonly allowExit?: boolean },
-  ): Promise<boolean> => {
-    setBusy(true);
-    clearBanners();
-    const result = await call(
-      () =>
-        api.settlement.draft.steps[":step"].$put({
-          param: { step: "1" },
-          json: payload,
-        }),
-      StartSettlementResponse,
-    );
-    setBusy(false);
-    if (result.kind !== "ok") {
-      handleFailure(result, { allowExit: options?.allowExit === true });
-      return false;
-    }
-    setCompleteBlockingErrors(null);
-    hydrateFromDraft(result.value, options?.targetStep ?? 2);
-    return true;
-  };
-
-  // --- Step 2 actions ---
+  // --- Step 2 ---
   const updateStep2 = (
     updater: (current: Step2FormState) => Step2FormState,
     options?: { readonly resetLowVariable?: boolean },
@@ -425,20 +359,11 @@ export const useSettlementWizard = (
       return;
     }
     setStep2(updater(step2));
-    setDirtyStep(2);
-    clearBanners();
-    if (options?.resetLowVariable === true) {
-      setAcknowledged((current) =>
-        current.lowVariable ? { ...current, lowVariable: false } : current,
-      );
-    }
+    markEdited(2, options);
   };
 
   const setStep2Amount = (key: string, amountText: string) => {
-    if (step2 === null) {
-      return;
-    }
-    const targetRow = step2.rows.find((row) => row.key === key);
+    const targetRow = step2?.rows.find((row) => row.key === key);
     updateStep2((current) => updateStep2RowAmount(current, key, amountText), {
       resetLowVariable: targetRow?.kind === "variable",
     });
@@ -448,18 +373,6 @@ export const useSettlementWizard = (
     updateStep2((current) => updateStep2RowAmount(current, key, String(previousAmount)), {
       resetLowVariable: true,
     });
-  };
-
-  const resetStep2Master = (key: string) => {
-    updateStep2((current) => resetStep2RowToMaster(current, key));
-  };
-
-  const toggleStep2OccasionalRow = (key: string, enabled: boolean) => {
-    updateStep2((current) => toggleStep2Occasional(current, key, enabled));
-  };
-
-  const setPreStartZero = () => {
-    updateStep2((current) => setStep2PreStartZero(current));
   };
 
   const changeAdhocName = (name: string) => {
@@ -485,13 +398,10 @@ export const useSettlementWizard = (
     const { next, added } = addAdhocRow(step2);
     setStep2(next);
     if (added) {
-      setDirtyStep(2);
+      markEdited(2);
+    } else {
+      clearBanners();
     }
-    clearBanners();
-  };
-
-  const deleteAdhoc = (key: string) => {
-    updateStep2((current) => removeAdhocRow(current, key));
   };
 
   const validateStep2 = (current: Step2FormState): UpdateSettlementStep2Request | null => {
@@ -507,121 +417,125 @@ export const useSettlementWizard = (
     return { lines: [...built.lines] };
   };
 
-  const saveStep2 = async (
-    payload: UpdateSettlementStep2Request,
-    options?: { readonly targetStep?: DraftStep; readonly allowExit?: boolean },
-  ): Promise<boolean> => {
-    setBusy(true);
-    clearBanners();
-    const result = await call(
-      () =>
-        api.settlement.draft.steps[":step"].$put({
-          param: { step: "2" },
-          json: payload,
-        }),
-      StartSettlementResponse,
-    );
-    setBusy(false);
-    if (result.kind !== "ok") {
-      handleFailure(result, { allowExit: options?.allowExit === true });
-      return false;
-    }
-    setCompleteBlockingErrors(null);
-    hydrateFromDraft(result.value, options?.targetStep ?? 3);
-    return true;
-  };
-
-  // --- Step 3 actions ---
-  const setDebitActualText = (text: string) => {
+  // --- Step 3 ---
+  const setBalanceText = (place: BalancePlace, text: string) => {
     if (step3 === null) {
       return;
     }
-    setStep3({ ...step3, debitActualText: text, debitActualError: null });
-    setDirtyStep(3);
-    clearBanners();
+    const { [place]: _removed, ...restErrors } = step3.placeErrors;
+    setStep3({ ...step3, places: { ...step3.places, [place]: text }, placeErrors: restErrors });
+    markEdited(3);
+  };
+
+  const setCardUnpaidText = (cardId: number, text: string) => {
+    if (step3 === null) {
+      return;
+    }
+    setStep3({
+      ...step3,
+      cards: step3.cards.map((card) =>
+        card.cardId === cardId ? { ...card, unpaidText: text, error: null } : card,
+      ),
+    });
+    markEdited(3);
   };
 
   const validateStep3 = (current: Step3State): UpdateSettlementStep3Request | null => {
-    const debit = parseBoundedInput(current.debitActualText, INPUT_AMOUNT_LIMIT);
-    if (debit === null) {
+    const main = parseBalanceInput(current.places.main);
+    const debit = parseBalanceInput(current.places.debit);
+    const suica = parseBalanceInput(current.places.suica);
+    const paypay = parseBalanceInput(current.places.paypay);
+    const cash = parseBalanceInput(current.places.cash);
+    const parsedPlaces = { main, debit, suica, paypay, cash };
+    const placeErrors = Object.fromEntries(
+      BALANCE_PLACES.flatMap((place) =>
+        parsedPlaces[place] === null ? [[place, BALANCE_AMOUNT_ERROR]] : [],
+      ),
+    );
+    const parsedCards = current.cards.map((card) => ({
+      card,
+      unpaid: parseBalanceInput(card.unpaidText),
+    }));
+    const cards = parsedCards.flatMap(({ card, unpaid }) =>
+      unpaid === null ? [] : [{ cardId: card.cardId, unpaid }],
+    );
+    if (
+      main === null ||
+      debit === null ||
+      suica === null ||
+      paypay === null ||
+      cash === null ||
+      cards.length !== current.cards.length
+    ) {
       setStep3({
         ...current,
-        debitActualError: "0 円以上 1 億円以下の整数で入れてください（例：18,000）。",
+        placeErrors,
+        cards: parsedCards.map(({ card, unpaid }) => ({
+          ...card,
+          error: unpaid === null ? BALANCE_AMOUNT_ERROR : null,
+        })),
       });
       return null;
     }
-    return {
-      main: current.main,
-      debit,
-      suica: current.suica,
-      paypay: current.paypay,
-      cash: current.cash,
-      cards: [...current.cards],
-    };
+    return { main, debit, suica, paypay, cash, cards };
   };
 
-  const saveStep3 = async (
-    payload: UpdateSettlementStep3Request,
-    options?: { readonly targetStep?: DraftStep; readonly allowExit?: boolean },
-  ): Promise<boolean> => {
+  // --- 保存（Step 1〜3 で共通） ---
+  const buildPayload = (step: InputStep) => {
+    switch (step) {
+      case 1:
+        return step1 === null ? null : { step: "1" as const, json: validateStep1(step1) };
+      case 2:
+        return step2 === null ? null : { step: "2" as const, json: validateStep2(step2) };
+      case 3:
+        return step3 === null ? null : { step: "3" as const, json: validateStep3(step3) };
+    }
+  };
+
+  /**
+   * 今のステップを検証して保存する。
+   * - "saved"：保存して targetStep へ移った
+   * - "invalid"：入力が保存できる形でない（項目のエラーを出した）
+   * - "failed"：API が失敗を返した（バナー等を出した）
+   */
+  const saveStep = async (
+    step: InputStep,
+    targetStep: DraftStep,
+    options?: { readonly allowExit?: boolean },
+  ): Promise<"saved" | "invalid" | "failed"> => {
+    const built = buildPayload(step);
+    if (built === null || built.json === null) {
+      return "invalid";
+    }
+    const { json } = built;
     setBusy(true);
     clearBanners();
     const result = await call(
       () =>
-        api.settlement.draft.steps[":step"].$put({
-          param: { step: "3" },
-          json: payload,
-        }),
+        built.step === "1"
+          ? api.settlement.draft.steps[":step"].$put({ param: { step: "1" }, json })
+          : built.step === "2"
+            ? api.settlement.draft.steps[":step"].$put({ param: { step: "2" }, json })
+            : api.settlement.draft.steps[":step"].$put({ param: { step: "3" }, json }),
       StartSettlementResponse,
     );
     setBusy(false);
     if (result.kind !== "ok") {
       handleFailure(result, { allowExit: options?.allowExit === true });
-      return false;
+      return "failed";
     }
     setCompleteBlockingErrors(null);
-    hydrateFromDraft(result.value, options?.targetStep ?? 5);
-    return true;
+    hydrateFromDraft(result.value, targetStep);
+    return "saved";
   };
 
-  // --- Step 4 (removed in backend; keep minimal UI handler) ---
-  const setExternalActualText = (text: string) => {
-    if (step4 === null) {
-      return;
-    }
-    setStep4({
-      ...step4,
-      externalActualText: text,
-      externalActualError: null,
-      overrideDirty: true,
-    });
-    setDirtyStep(4);
-    clearBanners();
-  };
-
-  const confirmRecordedExternal = async () => {
-    clearBanners();
-    setActiveStep(5);
-  };
-
-  const confirmEditedExternal = async () => {
-    clearBanners();
-    setActiveStep(5);
-  };
-
-  // --- Step 5 completion ---
-  const submitComplete = async (ackOverride?: SettlementAcknowledged) => {
-    if (busy) {
-      return;
-    }
+  // --- 確定 ---
+  const submitComplete = async (ack: SettlementAcknowledged) => {
     setBusy(true);
     clearBanners();
     setCompleteBlockingErrors(null);
     const result = await call(
-      () =>
-        api.settlement.draft.complete.$post({
-          json: { acknowledged: ackOverride ?? acknowledged },
-        }),
+      () => api.settlement.draft.complete.$post({ json: { acknowledged: ack } }),
       CompleteSettlementResponse,
     );
     if (result.kind !== "ok") {
@@ -643,10 +557,30 @@ export const useSettlementWizard = (
     await onAppStateChanged();
   };
 
+  /**
+   * 「精算を確定する」。見込みが記録漏れの確認を求めていて未同意なら、送る前に確認ダイアログを出す
+   * （ui-design §6.6 Step 4。判定はサーバーの needsUnrecordedConfirmation に従う）
+   */
+  const requestComplete = async () => {
+    if (busy || draft === null || draft.preview.kind !== "ready") {
+      return;
+    }
+    if (draft.preview.needsUnrecordedConfirmation && !acknowledged.unrecorded) {
+      setCompleteConfirm({
+        lowVariableWarnings: [],
+        samePayPeriod: false,
+        unrecordedAmount: draft.preview.result.unrecordedAmount,
+      });
+      return;
+    }
+    await submitComplete(acknowledged);
+  };
+
   const confirmCompleteDialog = () => {
     if (completeConfirm === null || busy) {
       return;
     }
+    // すでに同意済みのフラグも保持したまま、ダイアログに出た理由の同意を加える（ui-design §5.2 パターン 4）
     const nextAck = mergeAcknowledged(acknowledged, {
       lowVariable: completeConfirm.lowVariableWarnings.length > 0,
       samePayPeriod: completeConfirm.samePayPeriod,
@@ -657,32 +591,17 @@ export const useSettlementWizard = (
     void submitComplete(nextAck);
   };
 
-  const cancelCompleteDialog = () => {
-    setCompleteConfirm(null);
-  };
-
-  // --- Navigation & Step progression ---
+  // --- ステップの移動 ---
   const nextStep = async () => {
     if (busy || phase !== "draft") {
       return;
     }
     switch (activeStep) {
-      case 1: {
-        if (step1 === null) {
-          return;
-        }
-        const payload = validateStep1(step1);
-        if (payload !== null) {
-          await saveStep1(payload, { targetStep: 2 });
-        }
+      case 1:
+        await saveStep(1, 2);
         return;
-      }
       case 2: {
         if (step2 === null) {
-          return;
-        }
-        const payload = validateStep2(step2);
-        if (payload === null) {
           return;
         }
         const unconfirmed = unconfirmedStep2Names(step2.rows);
@@ -692,26 +611,14 @@ export const useSettlementWizard = (
           );
           return;
         }
-        await saveStep2(payload, { targetStep: 3 });
+        await saveStep(2, 3);
         return;
       }
-      case 3: {
-        if (step3 === null) {
-          return;
-        }
-        const payload = validateStep3(step3);
-        if (payload !== null) {
-          await saveStep3(payload, { targetStep: 5 });
-        }
+      case 3:
+        await saveStep(3, 4);
         return;
-      }
-      case 4: {
-        clearBanners();
-        setActiveStep(5);
-        return;
-      }
-      case 5:
-        await submitComplete();
+      case 4:
+        await requestComplete();
         return;
     }
   };
@@ -720,48 +627,12 @@ export const useSettlementWizard = (
     if (busy || phase !== "draft" || target === activeStep || draft === null) {
       return;
     }
-    if (dirtyStep === activeStep) {
-      switch (activeStep) {
-        case 1: {
-          if (step1 !== null) {
-            const payload = validateStep1(step1);
-            if (payload !== null) {
-              await saveStep1(payload, { targetStep: target });
-              return;
-            }
-            setDiscardTarget(target);
-            return;
-          }
-          break;
-        }
-        case 2: {
-          if (step2 !== null) {
-            const payload = validateStep2(step2);
-            if (payload !== null) {
-              await saveStep2(payload, { targetStep: target });
-              return;
-            }
-            setDiscardTarget(target);
-            return;
-          }
-          break;
-        }
-        case 3: {
-          if (step3 !== null) {
-            const payload = validateStep3(step3);
-            if (payload !== null) {
-              await saveStep3(payload, { targetStep: target });
-              return;
-            }
-            setDiscardTarget(target);
-            return;
-          }
-          break;
-        }
-        case 4:
-        case 5:
-          break;
+    if (dirtyStep !== null && dirtyStep === activeStep) {
+      const outcome = await saveStep(dirtyStep, target);
+      if (outcome === "invalid") {
+        setDiscardTarget(target);
       }
+      return;
     }
     clearBanners();
     setActiveStep(target);
@@ -771,65 +642,15 @@ export const useSettlementWizard = (
     if (busy) {
       return;
     }
-    if (phase === "completed" || dirtyStep === null || dirtyStep !== activeStep) {
+    if (phase !== "draft" || dirtyStep === null || dirtyStep !== activeStep) {
       onNavigate("/settlements");
       return;
     }
-    switch (activeStep) {
-      case 1: {
-        if (step1 !== null) {
-          const payload = validateStep1(step1);
-          if (payload !== null) {
-            const ok = await saveStep1(payload, { targetStep: 1, allowExit: true });
-            if (!ok) {
-              return;
-            }
-          } else {
-            setDiscardTarget("exit");
-            return;
-          }
-        }
-        onNavigate("/settlements");
-        return;
-      }
-      case 2: {
-        if (step2 !== null) {
-          const payload = validateStep2(step2);
-          if (payload !== null) {
-            const ok = await saveStep2(payload, { targetStep: 2, allowExit: true });
-            if (!ok) {
-              return;
-            }
-          } else {
-            setDiscardTarget("exit");
-            return;
-          }
-        }
-        onNavigate("/settlements");
-        return;
-      }
-      case 3: {
-        if (step3 !== null) {
-          const payload = validateStep3(step3);
-          if (payload !== null) {
-            const ok = await saveStep3(payload, { targetStep: 3, allowExit: true });
-            if (!ok) {
-              return;
-            }
-          } else {
-            setDiscardTarget("exit");
-            return;
-          }
-        }
-        onNavigate("/settlements");
-        return;
-      }
-      case 4:
-        onNavigate("/settlements");
-        return;
-      case 5:
-        onNavigate("/settlements");
-        return;
+    const outcome = await saveStep(dirtyStep, dirtyStep, { allowExit: true });
+    if (outcome === "saved") {
+      onNavigate("/settlements");
+    } else if (outcome === "invalid") {
+      setDiscardTarget("exit");
     }
   };
 
@@ -839,9 +660,8 @@ export const useSettlementWizard = (
     }
     const target = discardTarget;
     setDiscardTarget(null);
-    if (activeStep !== 5) {
-      resetFormFromDraft(draft, activeStep);
-    }
+    // 最後に保存した内容へ戻す
+    hydrateFromDraft(draft);
     clearBanners();
     if (target === "exit") {
       onNavigate("/settlements");
@@ -850,7 +670,7 @@ export const useSettlementWizard = (
     setActiveStep(target);
   };
 
-  // --- Step 6 transfer checklist & undo ---
+  // --- Step 5：振替チェックと直近の取り消し ---
   const toggleTransfer = async (transferId: number, checked: boolean) => {
     if (completed === null || checkingTransferId !== null || busy) {
       return;
@@ -886,17 +706,18 @@ export const useSettlementWizard = (
       () => api.settlements.latest.undo.$post({ json: {} }),
       UndoLastSettlementResponse,
     );
+    setUndoConfirmOpen(false);
     if (result.kind !== "ok") {
       setBusy(false);
-      setUndoConfirmOpen(false);
       handleFailure(result);
       return;
     }
-    setUndoConfirmOpen(false);
     setCompleted(null);
     setPhase("draft");
     setCompleteConfirm(null);
     setCompleteBlockingErrors(null);
+    // 取り消した精算の同意は引き継がない。下書きを確かめ直してから確定させる
+    setAcknowledged(NO_ACK);
     hydrateFromDraft(result.value, clampDraftStep(result.value.currentStep));
     setStatusNotice("直近の精算を取り消して下書きに戻しました。");
     setBusy(false);
@@ -925,7 +746,7 @@ export const useSettlementWizard = (
     return classified.pattern === "blocking_list" ? classified.items : [];
   };
 
-  const currentStepNumber: WizardStepNumber = phase === "completed" ? 6 : activeStep;
+  const currentStepNumber: WizardStepNumber = phase === "completed" ? 5 : activeStep;
 
   return {
     phase,
@@ -937,7 +758,7 @@ export const useSettlementWizard = (
     step1,
     step2,
     step3,
-    step4,
+    acknowledged,
     unconfirmedStep2Count: step2 === null ? 0 : countUnconfirmedStep2(step2.rows),
     renewalReminders: step2 === null ? [] : renewalReminderNames(step2.rows),
     blockingErrors: previewBlockingItems(),
@@ -957,27 +778,28 @@ export const useSettlementWizard = (
     dismissStatusNotice: () => setStatusNotice(null),
     confirmStartSamePayPeriod,
     cancelStartSamePayPeriod,
-    setSalaryText,
-    setExtraIncomeText,
-    setExtraIncomeMemo,
+    setSalaryText: (text: string) => updateStep1({ salaryText: text, salaryError: null }),
+    setExtraIncomeText: (text: string) =>
+      updateStep1({ extraIncomeText: text, extraIncomeError: null }),
+    setExtraIncomeMemo: (text: string) =>
+      updateStep1({ extraIncomeMemo: text, extraIncomeMemoError: null }),
     setStep2Amount,
     fillStep2VariablePrevious,
-    resetStep2Master,
-    toggleStep2OccasionalRow,
-    setPreStartZero,
+    resetStep2Master: (key: string) =>
+      updateStep2((current) => resetStep2RowToMaster(current, key)),
+    toggleStep2OccasionalRow: (key: string, enabled: boolean) =>
+      updateStep2((current) => toggleStep2Occasional(current, key, enabled)),
     changeAdhocName,
     changeAdhocAmount,
     submitAddAdhoc,
-    deleteAdhoc,
-    setDebitActualText,
-    setExternalActualText,
-    confirmRecordedExternal,
-    confirmEditedExternal,
+    deleteAdhoc: (key: string) => updateStep2((current) => removeAdhocRow(current, key)),
+    setBalanceText,
+    setCardUnpaidText,
     nextStep,
     goToStep,
     interrupt,
     confirmCompleteDialog,
-    cancelCompleteDialog,
+    cancelCompleteDialog: () => setCompleteConfirm(null),
     toggleTransfer,
     openUndoDialog: () => setUndoConfirmOpen(true),
     cancelUndoDialog: () => setUndoConfirmOpen(false),

@@ -6,8 +6,8 @@ afterEach(cleanup);
 
 const makeDetail = (overrides?: Partial<SettlementDetailViewData>): SettlementDetailViewData => ({
   id: 15,
-  cycleId: 4,
   completedAt: "2026-12-27T15:00:00.000Z",
+  payMonth: { year: 2026, month: 12 },
   input: {
     salary: 250_000,
     extraIncome: 10_000,
@@ -53,29 +53,28 @@ const makeDetail = (overrides?: Partial<SettlementDetailViewData>): SettlementDe
         name: "臨時維持費",
         amount: 0,
       },
-      {
-        source: { kind: "adhoc" },
-        name: "冠婚葬祭",
-        amount: 30_000,
-      },
-      {
-        source: { kind: "pre_start" },
-        name: "使い始める前の利用分",
-        amount: 5000,
-      },
+      { source: { kind: "adhoc" }, name: "冠婚葬祭", amount: 30_000 },
     ],
-    debitActualBalance: 40_000,
-    externalRecordedTotal: 8000,
-    externalActual: 1_000_000_000_000,
+    balances: {
+      main: 123_000,
+      debit: 18_000,
+      suica: 2_500,
+      paypay: 0,
+      cash: 4_000,
+      cards: [
+        { cardId: 1, name: "メインカード", unpaid: 45_000 },
+        { cardId: 2, name: "カ".repeat(50), unpaid: 100_000_000 },
+      ],
+    },
     nextVariableBudget: 30_000,
   },
   result: {
-    debitSpent: 10_000,
+    netBalance: -45_000,
+    expectedNetBalance: -44_500,
     unrecordedAmount: -500,
-    mainSurplus: -20_000,
-    variableSurplus: 5000,
     totalSweep: -15_000,
-    debitRefill: -10_000,
+    mainRequired: 60_000,
+    mainRemaining: -3_000,
     allocation: { kind: "deficit", shortfall: 15_000 },
   },
   transfers: [
@@ -91,7 +90,7 @@ const makeDetail = (overrides?: Partial<SettlementDetailViewData>): SettlementDe
 });
 
 describe("SettlementDetailView（ui-design §6.7 精算詳細 UI）", () => {
-  it("スナップショット全項目・計算結果・赤字補填・余剰回収・振替チェックを描画し、取り消しボタンを置かない", () => {
+  it("給料月の見出し・計算結果・写した残高一式・振替チェックを描画し、取り消しボタンを置かない", () => {
     const onToggleTransfer = vi.fn();
     const onBack = vi.fn();
     const onReload = vi.fn();
@@ -99,7 +98,6 @@ describe("SettlementDetailView（ui-design §6.7 精算詳細 UI）", () => {
     render(
       <SettlementDetailView
         settlement={makeDetail()}
-        externalLabel="Suica"
         checkingTransferId={null}
         bannerError="対象が見つかりません。"
         bannerReload={true}
@@ -113,22 +111,31 @@ describe("SettlementDetailView（ui-design §6.7 精算詳細 UI）", () => {
     expect(screen.queryByRole("navigation")).toBeNull();
     expect(screen.queryByRole("button", { name: /取り消/ })).toBeNull();
 
-    expect(screen.getByRole("heading", { name: "2026年12月28日(月) 確定の精算" })).toBeDefined();
-    expect(screen.getByText("2026年12月28日(月) 確定")).toBeDefined();
-    expect(screen.getByText("-15,000円")).toBeDefined();
+    expect(screen.getByRole("heading", { name: "2026年12月分（12月28日確定）" })).toBeDefined();
+    expect(screen.getAllByText("-15,000円").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText(/来月枠は削らず貯金口座から補填しました/)).toBeDefined();
 
-    // 計算結果・バッジ
-    expect(screen.getByText("調整分")).toBeDefined();
-    expect(screen.getAllByText("余剰回収").length).toBeGreaterThanOrEqual(2);
+    // 計算結果（API の値をそのまま出す）
+    expect(screen.getByText("-45,000円")).toBeDefined();
+    expect(screen.getByText("-44,500円")).toBeDefined();
+    expect(screen.getByText("-500円")).toBeDefined();
+    expect(screen.getByText("マイナス")).toBeDefined();
+    expect(screen.getByText("60,000円")).toBeDefined();
+    expect(screen.getByText("-3,000円")).toBeDefined();
 
-    // 入力スナップショット（200文字メモ・50文字項目名・1兆円外部払い修正）
+    // 写した残高一式（5 つの場所とカード。50 文字のカード名と 1 億円）
+    expect(screen.getByText("123,000円")).toBeDefined();
+    expect(screen.getByText("18,000円")).toBeDefined();
+    expect(screen.getByText("2,500円")).toBeDefined();
+    expect(screen.getByText("4,000円")).toBeDefined();
+    expect(screen.getByText("メインカードの未払い")).toBeDefined();
+    expect(screen.getByText(`${"カ".repeat(50)}の未払い`)).toBeDefined();
+    expect(screen.getByText("100,000,000円")).toBeDefined();
+
+    // 入力（200 文字メモ・50 文字項目名）と定期支出の行
     expect(screen.getByText("メ".repeat(200))).toBeDefined();
     expect(screen.getByText("あ".repeat(50))).toBeDefined();
-    expect(screen.getByText("修正あり")).toBeDefined();
-    expect(screen.getByText("1,000,000,000,000円")).toBeDefined();
-    expect(screen.getByText("8,000円")).toBeDefined();
-    expect(screen.getByText("6 件")).toBeDefined();
+    expect(screen.getByText("5 件")).toBeDefined();
     expect(screen.getByText("毎月定額")).toBeDefined();
     expect(screen.getByText("年払い積立")).toBeDefined();
     expect(screen.getByText("毎月変動")).toBeDefined();
@@ -147,31 +154,29 @@ describe("SettlementDetailView（ui-design §6.7 精算詳細 UI）", () => {
     expect(onReload).toHaveBeenCalledOnce();
   });
 
-  it("余剰配分と定期支出 0 件の空状態を描画する", () => {
+  it("余剰配分・給料月なし・定期支出 0 件・カード 0 枚を描画する", () => {
     render(
       <SettlementDetailView
         settlement={makeDetail({
+          payMonth: null,
           input: {
             salary: 250_000,
             extraIncome: 0,
             extraIncomeMemo: null,
             costLines: [],
-            debitActualBalance: 20_000,
-            externalRecordedTotal: 8000,
-            externalActual: 8000,
+            balances: { main: 0, debit: 0, suica: 0, paypay: 0, cash: 0, cards: [] },
             nextVariableBudget: 50_000,
           },
           result: {
-            debitSpent: 30_000,
+            netBalance: 0,
+            expectedNetBalance: 0,
             unrecordedAmount: 0,
-            mainSurplus: 50_000,
-            variableSurplus: 12_000,
             totalSweep: 62_000,
-            debitRefill: 30_000,
+            mainRequired: 0,
+            mainRemaining: 0,
             allocation: { kind: "surplus", extraRepayment: 18_600, savings: 43_400 },
           },
           transfers: [
-            { id: 401, kind: "debit_refill", amount: 30_000, checkedAt: null },
             {
               id: 402,
               kind: "extra_repayment",
@@ -182,7 +187,6 @@ describe("SettlementDetailView（ui-design §6.7 精算詳細 UI）", () => {
             { id: 403, kind: "savings", amount: 43_400, checkedAt: null },
           ],
         })}
-        externalLabel="Suica"
         checkingTransferId={null}
         bannerError={null}
         bannerReload={false}
@@ -192,11 +196,13 @@ describe("SettlementDetailView（ui-design §6.7 精算詳細 UI）", () => {
       />,
     );
 
+    expect(screen.getByRole("heading", { name: "2026年12月28日確定の精算" })).toBeDefined();
     expect(screen.getByText("余剰配分")).toBeDefined();
     expect(screen.getByText("追加返済（奨学金）")).toBeDefined();
     expect(screen.getAllByText("18,600円").length).toBeGreaterThanOrEqual(2);
     expect(screen.getAllByText("43,400円").length).toBeGreaterThanOrEqual(2);
-    expect(screen.queryByText("修正あり")).toBeNull();
+    expect(screen.queryByText("マイナス")).toBeNull();
+    expect(screen.queryByText(/の未払い/)).toBeNull();
     expect(screen.getByText("確定した定期支出・臨時固定費はありません。")).toBeDefined();
   });
 });

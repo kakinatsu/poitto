@@ -32,6 +32,8 @@ const makeHistoryItems = (): readonly SettlementHubHistoryItem[] => [
     id: 12,
     cycleId: 3,
     completedAt: "2026-12-27T15:00:00.000Z",
+    payMonth: { year: 2026, month: 12 },
+    unrecordedAmount: -3000,
     totalSweep: -15_000,
     allocationKind: "deficit",
     transfers: [
@@ -43,6 +45,8 @@ const makeHistoryItems = (): readonly SettlementHubHistoryItem[] => [
     id: 11,
     cycleId: 2,
     completedAt: "2026-11-27T05:00:00.000Z",
+    payMonth: { year: 2026, month: 11 },
+    unrecordedAmount: 2000,
     totalSweep: 100_000_000_000,
     allocationKind: "surplus",
     transfers: [
@@ -59,6 +63,8 @@ const makeHistoryItems = (): readonly SettlementHubHistoryItem[] => [
     id: 10,
     cycleId: 1,
     completedAt: "2026-10-27T05:00:00.000Z",
+    payMonth: null,
+    unrecordedAmount: 0,
     totalSweep: 0,
     allocationKind: "surplus",
     transfers: [],
@@ -99,7 +105,7 @@ describe("SettlementHubView（ui-design §6.7 精算ハブ＆履歴一覧 UI）"
     expect(screen.getByText("下書きあり")).toBeDefined();
     expect(screen.getByText("精算時期")).toBeDefined();
     expect(screen.getByText("（確認が必要）")).toBeDefined();
-    expect(screen.getByRole("button", { name: "下書きから再開する（Step 4 / 6）" })).toBeDefined();
+    expect(screen.getByRole("button", { name: "下書きから再開する（Step 4 / 5）" })).toBeDefined();
 
     // エラーバナーと再読み込み
     expect(screen.getByRole("alert").textContent).toContain("別の更新と重なりました。");
@@ -123,10 +129,14 @@ describe("SettlementHubView（ui-design §6.7 精算ハブ＆履歴一覧 UI）"
     expect(screen.getByText("振替 1/2")).toBeDefined();
     expect(screen.getByText("振替完了 1/1")).toBeDefined();
     expect(screen.getByText("振替なし")).toBeDefined();
-    expect(screen.getAllByText("2026年12月28日(月) 確定の精算").length).toBeGreaterThanOrEqual(2);
+    // 見出しは給料月と確定日（#105 補足）。給料月が無い精算は確定日だけで示す
+    expect(screen.getAllByText("2026年12月分（12月28日確定）").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("2026年10月27日確定の精算")).toBeDefined();
+    expect(screen.getAllByText("記録漏れ -3,000円").length).toBeGreaterThanOrEqual(2);
+    expect(screen.getByText("記録漏れ +2,000円")).toBeDefined();
     expect(screen.getByText("+100,000,000,000円")).toBeDefined();
 
-    fireEvent.click(screen.getByRole("button", { name: /2026年11月27日\(金\) 確定の精算/ }));
+    fireEvent.click(screen.getByRole("button", { name: /2026年11月分（11月27日確定）/ }));
     expect(props.onOpenDetail).toHaveBeenCalledWith(11);
 
     fireEvent.click(screen.getByRole("button", { name: "直近の精算を取り消す" }));

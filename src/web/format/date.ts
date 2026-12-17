@@ -39,11 +39,15 @@ const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/u;
 
-/**
- * ISO 8601 の日時文字列（例：`2026-12-27T15:00:00.000Z`）を JST 固定で `2026年12月28日(月)` の形にする。
- * 日時は API から受け取った正しい値だけを渡す前提で、形の違う文字列は例外にする
- */
-export const formatInstantDate = (isoInstant: string): string => {
+/** ISO 8601 の日時文字列を JST の年・月・日・曜日にする。形の違う文字列は例外にする */
+const jstDateParts = (
+  isoInstant: string,
+): {
+  readonly year: number;
+  readonly month: number;
+  readonly day: number;
+  readonly weekday: number;
+} => {
   if (!ISO_INSTANT.test(isoInstant)) {
     throw new Error(`日時の形ではありません：${isoInstant}`);
   }
@@ -52,11 +56,35 @@ export const formatInstantDate = (isoInstant: string): string => {
     throw new Error(`日時の形ではありません：${isoInstant}`);
   }
   const jst = new Date(timestampMs + JST_OFFSET_MS);
-  const year = jst.getUTCFullYear();
-  const month = jst.getUTCMonth() + 1;
-  const day = jst.getUTCDate();
-  const weekday = WEEKDAYS[jst.getUTCDay()];
-  return `${year}年${month}月${day}日(${weekday})`;
+  return {
+    year: jst.getUTCFullYear(),
+    month: jst.getUTCMonth() + 1,
+    day: jst.getUTCDate(),
+    weekday: jst.getUTCDay(),
+  };
+};
+
+/**
+ * ISO 8601 の日時文字列（例：`2026-12-27T15:00:00.000Z`）を JST 固定で `2026年12月28日(月)` の形にする。
+ * 日時は API から受け取った正しい値だけを渡す前提で、形の違う文字列は例外にする
+ */
+export const formatInstantDate = (isoInstant: string): string => {
+  const { year, month, day, weekday } = jstDateParts(isoInstant);
+  return `${year}年${month}月${day}日(${WEEKDAYS[weekday]})`;
+};
+
+/**
+ * 精算の見出し。給料月と確定日（JST）で示す（例：`2026年12月分（12月28日確定）`）。
+ * 給料月が無い精算（1900 年 1 月の給料日より前）は、確定日だけで示す（例：`2026年12月28日確定の精算`）
+ */
+export const formatSettlementTitle = (
+  payMonth: { readonly year: number; readonly month: number } | null,
+  completedAt: string,
+): string => {
+  const { year, month, day } = jstDateParts(completedAt);
+  return payMonth === null
+    ? `${year}年${month}月${day}日確定の精算`
+    : `${payMonth.year}年${payMonth.month}月分（${month}月${day}日確定）`;
 };
 
 /**
