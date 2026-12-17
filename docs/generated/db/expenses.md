@@ -41,7 +41,7 @@ CREATE TABLE `expenses` (
 | amount | INTEGER |  | false |  |  | 支出額。ポイントの分を差し引いた額［要件 §5.2・§6］ |
 | points_used | INTEGER | 0 | false |  |  | 使ったポイント［要件 §5.2］ |
 | category_id | INTEGER |  | false |  | [categories](categories.md) | カテゴリ［要件 §5.2］ |
-| memo | TEXT |  | true |  |  | 用途メモ［要件 §5.2・§5.7］ |
+| memo | TEXT |  | true |  |  | 用途メモ（手で書き換えた） |
 | source | TEXT |  | false |  |  | 登録経路（web／shortcut） |
 | client_request_id | TEXT |  | true |  |  | ショートカットの二重送信を弾くための ID［仮定 A4］ |
 | created_at | TEXT |  | false |  |  |  |
