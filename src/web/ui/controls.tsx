@@ -47,15 +47,15 @@ export const ChipGroup = <T extends string | number>({
   </fieldset>
 );
 
-type SegmentedToggleProps<T extends string> = {
+type SegmentedToggleProps<T extends string | number> = {
   readonly label: string;
   readonly options: readonly Option<T>[];
-  readonly value: T;
+  readonly value: T | null;
   readonly onChange: (value: T) => void;
   readonly disabled?: boolean;
 };
 
-export const SegmentedToggle = <T extends string>({
+export const SegmentedToggle = <T extends string | number>({
   label,
   options,
   value,
@@ -69,15 +69,15 @@ export const SegmentedToggle = <T extends string>({
         const selected = option.value === value;
         return (
           <button
-            key={option.value}
+            key={String(option.value)}
             type="button"
             aria-pressed={selected}
             disabled={disabled}
             onClick={() => onChange(option.value)}
             className={
               selected
-                ? "min-h-11 flex-1 whitespace-nowrap rounded-control bg-primary px-3 py-2 font-bold text-on-primary text-sm disabled:opacity-50"
-                : "min-h-11 flex-1 whitespace-nowrap rounded-control px-3 py-2 font-medium text-sm text-text disabled:opacity-50"
+                ? "min-h-11 min-w-0 max-w-full flex-1 break-words rounded-control bg-primary px-3 py-2 text-center font-bold text-on-primary text-sm disabled:opacity-50"
+                : "min-h-11 min-w-0 max-w-full flex-1 break-words rounded-control px-3 py-2 text-center font-medium text-sm text-text disabled:opacity-50"
             }
           >
             {option.label}

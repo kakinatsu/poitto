@@ -11,6 +11,7 @@ import {
   UpdateRecurringCostsResponse,
 } from "../../../contract/recurring-cost";
 import { NAME_MAX_LENGTH } from "../../../contract/text";
+import { parseDayOfMonth } from "../../format/date";
 import { parseYen } from "../../format/yen";
 import { api } from "../api-client";
 import { call } from "../call";
@@ -40,6 +41,7 @@ export type RecurringCostEditorState = {
   readonly targetKey: string | null;
   readonly name: string;
   readonly costGroup: CostGroupOption;
+  readonly chargeDayText: string;
   readonly kind: RecurringCostKindOption;
   readonly amountText: string;
   readonly annualAmountText: string;
@@ -48,6 +50,7 @@ export type RecurringCostEditorState = {
   readonly originalAnnualAmount: number | null;
   readonly originalInstallment: number | null;
   readonly nameError: string | null;
+  readonly chargeDayError: string | null;
   readonly amountError: string | null;
   readonly annualAmountError: string | null;
   readonly renewalMonthError: string | null;
@@ -231,6 +234,7 @@ export const useRecurringCosts = ({
       targetKey: null,
       name: "",
       costGroup: "living",
+      chargeDayText: "",
       kind: "fixed",
       amountText: "",
       annualAmountText: "",
@@ -239,6 +243,7 @@ export const useRecurringCosts = ({
       originalAnnualAmount: null,
       originalInstallment: null,
       nameError: null,
+      chargeDayError: null,
       amountError: null,
       annualAmountError: null,
       renewalMonthError: null,
@@ -257,6 +262,7 @@ export const useRecurringCosts = ({
       targetKey: item.key,
       name: item.name,
       costGroup: item.costGroup,
+      chargeDayText: String(item.chargeDay),
       kind: item.kind,
       amountText: item.kind === "fixed" ? String(item.amount) : "",
       annualAmountText: item.kind === "annual_reserve" ? String(item.annualAmount) : "",
@@ -268,6 +274,7 @@ export const useRecurringCosts = ({
       originalAnnualAmount: item.kind === "annual_reserve" ? item.annualAmount : null,
       originalInstallment: item.kind === "annual_reserve" ? item.installment : null,
       nameError: null,
+      chargeDayError: null,
       amountError: null,
       annualAmountError: null,
       renewalMonthError: null,
@@ -290,6 +297,9 @@ export const useRecurringCosts = ({
       trimmedName === "" || trimmedName.length > NAME_MAX_LENGTH
         ? `項目名は 1〜${NAME_MAX_LENGTH} 文字で入れてください。`
         : null;
+    const chargeDay = parseDayOfMonth(editor.chargeDayText);
+    const chargeDayError =
+      chargeDay === null ? "引き落とし日は 1〜31 の整数で入れてください（例：27）。" : null;
 
     let amountError: string | null = null;
     let annualAmountError: string | null = null;
@@ -352,6 +362,7 @@ export const useRecurringCosts = ({
 
     if (
       nameError !== null ||
+      chargeDay === null ||
       amountError !== null ||
       annualAmountError !== null ||
       renewalMonthError !== null ||
@@ -359,6 +370,7 @@ export const useRecurringCosts = ({
     ) {
       updateEditor({
         nameError,
+        chargeDayError,
         amountError,
         annualAmountError,
         renewalMonthError,
@@ -375,6 +387,7 @@ export const useRecurringCosts = ({
                 ...item,
                 name: trimmedName,
                 costGroup: editor.costGroup,
+                chargeDay,
                 kind: editor.kind,
                 amount,
                 annualAmount,
@@ -396,7 +409,7 @@ export const useRecurringCosts = ({
           wasArchived: false,
           name: trimmedName,
           costGroup: editor.costGroup,
-          chargeDay: 1,
+          chargeDay,
           kind: editor.kind,
           amount,
           annualAmount,
@@ -564,6 +577,8 @@ export const useRecurringCosts = ({
     closeEditor,
     setEditorName: (name: string) => updateEditor({ name, nameError: null }),
     setEditorCostGroup: (costGroup: CostGroupOption) => updateEditor({ costGroup }),
+    setEditorChargeDayText: (chargeDayText: string) =>
+      updateEditor({ chargeDayText, chargeDayError: null }),
     setEditorKind: (kind: RecurringCostKindOption) =>
       updateEditor({
         kind,

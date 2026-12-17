@@ -62,9 +62,6 @@ export const useGeneralSettings = ({
   const [paydayText, setPaydayText] = useState("");
   const [reminderOffsetDaysText, setReminderOffsetDaysText] = useState("");
   const [defaultSalaryText, setDefaultSalaryText] = useState("");
-  const [variableBudgetText, setVariableBudgetText] = useState("");
-  const [dailyCapAmountText, setDailyCapAmountText] = useState("");
-  const [externalPaymentLabel, setExternalPaymentLabel] = useState("");
   const [shortcutDefaultCategoryId, setShortcutDefaultCategoryId] = useState<number | null>(null);
   const [sweepRuleKind, setSweepRuleKind] = useState<SweepRuleKindOption>("savings_only");
   const [sweepLabel, setSweepLabel] = useState("");
@@ -81,9 +78,6 @@ export const useGeneralSettings = ({
   const [paydayError, setPaydayError] = useState<string | null>(null);
   const [reminderOffsetDaysError, setReminderOffsetDaysError] = useState<string | null>(null);
   const [defaultSalaryError, setDefaultSalaryError] = useState<string | null>(null);
-  const [variableBudgetError, setVariableBudgetError] = useState<string | null>(null);
-  const [dailyCapAmountError, setDailyCapAmountError] = useState<string | null>(null);
-  const [externalPaymentLabelError, setExternalPaymentLabelError] = useState<string | null>(null);
   const [sweepLabelError, setSweepLabelError] = useState<string | null>(null);
   const [sweepFixedAmountError, setSweepFixedAmountError] = useState<string | null>(null);
   const [sweepRatioError, setSweepRatioError] = useState<string | null>(null);
@@ -99,9 +93,6 @@ export const useGeneralSettings = ({
     setPaydayError(null);
     setReminderOffsetDaysError(null);
     setDefaultSalaryError(null);
-    setVariableBudgetError(null);
-    setDailyCapAmountError(null);
-    setExternalPaymentLabelError(null);
     setSweepLabelError(null);
     setSweepFixedAmountError(null);
     setSweepRatioError(null);
@@ -114,9 +105,6 @@ export const useGeneralSettings = ({
     setPaydayText(String(settings.payday));
     setReminderOffsetDaysText(String(settings.reminderOffsetDays));
     setDefaultSalaryText(String(settings.defaultSalary));
-    setVariableBudgetText("");
-    setDailyCapAmountText("");
-    setExternalPaymentLabel("");
     setShortcutDefaultCategoryId(settings.shortcutDefaultCategoryId);
     setSweepRuleKind(settings.sweepRule.kind);
     switch (settings.sweepRule.kind) {
@@ -345,9 +333,6 @@ export const useGeneralSettings = ({
     paydayText,
     reminderOffsetDaysText,
     defaultSalaryText,
-    variableBudgetText,
-    dailyCapAmountText,
-    externalPaymentLabel,
     shortcutDefaultCategoryId,
     sweepRuleKind,
     sweepLabel,
@@ -362,9 +347,6 @@ export const useGeneralSettings = ({
     paydayError,
     reminderOffsetDaysError,
     defaultSalaryError,
-    variableBudgetError,
-    dailyCapAmountError,
-    externalPaymentLabelError,
     sweepLabelError,
     sweepFixedAmountError,
     sweepRatioError,
@@ -384,21 +366,6 @@ export const useGeneralSettings = ({
     setDefaultSalaryText: (value: string) => {
       setDefaultSalaryText(value);
       setDefaultSalaryError(null);
-      markDirty();
-    },
-    setVariableBudgetText: (value: string) => {
-      setVariableBudgetText(value);
-      setVariableBudgetError(null);
-      markDirty();
-    },
-    setDailyCapAmountText: (value: string) => {
-      setDailyCapAmountText(value);
-      setDailyCapAmountError(null);
-      markDirty();
-    },
-    setExternalPaymentLabel: (value: string) => {
-      setExternalPaymentLabel(value);
-      setExternalPaymentLabelError(null);
       markDirty();
     },
     setShortcutDefaultCategoryId: (value: number | null) => {

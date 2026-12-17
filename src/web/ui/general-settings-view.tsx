@@ -21,9 +21,6 @@ type Props = {
   readonly paydayText: string;
   readonly reminderOffsetDaysText: string;
   readonly defaultSalaryText: string;
-  readonly variableBudgetText: string;
-  readonly dailyCapAmountText: string;
-  readonly externalPaymentLabel: string;
   readonly shortcutDefaultCategoryId: number | null;
   readonly sweepRuleKind: SweepRuleKindView;
   readonly sweepLabel: string;
@@ -38,9 +35,6 @@ type Props = {
   readonly paydayError: string | null;
   readonly reminderOffsetDaysError: string | null;
   readonly defaultSalaryError: string | null;
-  readonly variableBudgetError: string | null;
-  readonly dailyCapAmountError: string | null;
-  readonly externalPaymentLabelError: string | null;
   readonly sweepLabelError: string | null;
   readonly sweepFixedAmountError: string | null;
   readonly sweepRatioError: string | null;
@@ -50,9 +44,6 @@ type Props = {
   readonly onChangePayday: (value: string) => void;
   readonly onChangeOffsetDays: (value: string) => void;
   readonly onChangeDefaultSalary: (value: string) => void;
-  readonly onChangeVariableBudget: (value: string) => void;
-  readonly onChangeDailyCapAmount: (value: string) => void;
-  readonly onChangeExternalPaymentLabel: (value: string) => void;
   readonly onChangeShortcutDefaultCategoryId: (id: number | null) => void;
   readonly onChangeSweepRuleKind: (kind: SweepRuleKindView) => void;
   readonly onChangeSweepLabel: (value: string) => void;
@@ -135,38 +126,7 @@ export const GeneralSettingsView = (props: Props) => {
             </Card>
 
             <Card>
-              <h2 className="font-bold text-base text-text">変動費・ペース</h2>
-              <YenField
-                label="変動費の月枠"
-                placeholder="例：50,000"
-                hint="※変更は次回の精算から適用されます（進行中サイクルの枠は変わりません）。"
-                value={props.variableBudgetText}
-                error={props.variableBudgetError}
-                disabled={props.saving}
-                onChange={props.onChangeVariableBudget}
-              />
-              <YenField
-                label="1 日キャップ上限額（任意）"
-                placeholder="例：1,000"
-                hint="空欄にすると 1 日キャップを無効にします。※変更はホームに即時反映されます。"
-                value={props.dailyCapAmountText}
-                error={props.dailyCapAmountError}
-                disabled={props.saving}
-                onChange={props.onChangeDailyCapAmount}
-              />
-            </Card>
-
-            <Card>
-              <h2 className="font-bold text-base text-text">外部払い・ショートカット</h2>
-              <TextField
-                label="外部払いの表示名"
-                placeholder="例：Suica"
-                maxLength={50}
-                value={props.externalPaymentLabel}
-                error={props.externalPaymentLabelError}
-                disabled={props.saving}
-                onChange={props.onChangeExternalPaymentLabel}
-              />
+              <h2 className="font-bold text-base text-text">ショートカット</h2>
               <div className="flex min-w-0 flex-col gap-1.5">
                 <label htmlFor={shortcutSelectId} className="font-medium text-sm text-text">
                   ショートカット既定カテゴリ

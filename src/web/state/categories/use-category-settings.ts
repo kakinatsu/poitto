@@ -1,6 +1,6 @@
 // カテゴリ管理画面（/settings/categories）の状態と API 呼び出し（要件 §5.4、ui-design §5.2・§6.8）
 import { useEffect, useRef, useState } from "react";
-import { INPUT_AMOUNT_LIMIT } from "../../../contract/amount";
+import { type BudgetBox, ListBudgetBoxesResponse } from "../../../contract/budget-box";
 import {
   CATEGORIES_MAX,
   type Category,
@@ -9,12 +9,15 @@ import {
   UpdateCategoriesResponse,
 } from "../../../contract/category";
 import { NAME_MAX_LENGTH } from "../../../contract/text";
-import { parseYen } from "../../format/yen";
 import { api } from "../api-client";
 import { call } from "../call";
 import { classifyFailure, failureMessage } from "../error-message";
 
-type PaymentKind = "debit" | "external";
+export type CategoryBudgetBoxOption = {
+  readonly id: number;
+  readonly name: string;
+  readonly kind: BudgetBox["kind"];
+};
 
 export type CategoryDraftItem = {
   readonly key: string;
@@ -22,20 +25,15 @@ export type CategoryDraftItem = {
   readonly wasArchived: boolean;
   readonly name: string;
   readonly budgetBoxId: number;
-  readonly defaultPaymentKind: PaymentKind;
-  readonly cycleLimit: number | null;
-  readonly countsTowardDailyCap: boolean;
 };
 
 export type CategoryEditorState = {
   readonly mode: "add" | "edit";
   readonly targetKey: string | null;
   readonly name: string;
-  readonly defaultPaymentKind: PaymentKind;
-  readonly cycleLimitText: string;
-  readonly countsTowardDailyCap: boolean;
+  readonly budgetBoxId: number | null;
   readonly nameError: string | null;
-  readonly cycleLimitError: string | null;
+  readonly budgetBoxError: string | null;
 };
 
 const toDraftItem = (category: Category): CategoryDraftItem => ({
@@ -44,9 +42,6 @@ const toDraftItem = (category: Category): CategoryDraftItem => ({
   wasArchived: category.archived,
   name: category.name,
   budgetBoxId: category.budgetBoxId,
-  defaultPaymentKind: "debit",
-  cycleLimit: null,
-  countsTowardDailyCap: false,
 });
 
 const toRequestItem = (
@@ -88,6 +83,7 @@ export const useCategorySettings = ({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [unavailableOverlay, setUnavailableOverlay] = useState<string | null>(null);
 
+  const [budgetBoxes, setBudgetBoxes] = useState<readonly CategoryBudgetBoxOption[]>([]);
   const [activeItems, setActiveItems] = useState<readonly CategoryDraftItem[]>([]);
   const [archivedItems, setArchivedItems] = useState<readonly CategoryDraftItem[]>([]);
   const [dirty, setDirty] = useState(false);
@@ -121,22 +117,39 @@ export const useCategorySettings = ({
     setPhase("loading");
     setLoadError(null);
     setUnavailableOverlay(null);
-    const result = await call(() => api.categories.$get(), ListCategoriesResponse);
+    const [categoriesResult, budgetBoxesResult] = await Promise.all([
+      call(() => api.categories.$get(), ListCategoriesResponse),
+      call(() => api["budget-boxes"].$get(), ListBudgetBoxesResponse),
+    ]);
     if (loadSeqRef.current !== seq) {
       return;
     }
-    if (result.kind === "ok") {
-      applyServerList(result.value.categories);
-      setPhase("ready");
-      return;
-    }
-    const action = classifyFailure(result);
-    if (action.pattern === "transition" && action.to === "/setup") {
+    if (
+      (categoriesResult.kind === "failed" && categoriesResult.error.type === "NotSetUp") ||
+      (budgetBoxesResult.kind === "failed" && budgetBoxesResult.error.type === "NotSetUp")
+    ) {
       await onNotSetUpRef.current();
       return;
     }
-    setLoadError(failureMessage(result) ?? "カテゴリを読み込めませんでした。");
-    setPhase("unavailable");
+    if (categoriesResult.kind !== "ok") {
+      setLoadError(failureMessage(categoriesResult) ?? "カテゴリを読み込めませんでした。");
+      setPhase("unavailable");
+      return;
+    }
+    if (budgetBoxesResult.kind !== "ok") {
+      setLoadError(failureMessage(budgetBoxesResult) ?? "予算の枠を読み込めませんでした。");
+      setPhase("unavailable");
+      return;
+    }
+    setBudgetBoxes(
+      budgetBoxesResult.value.budgetBoxes.map((box) => ({
+        id: box.id,
+        name: box.name,
+        kind: box.kind,
+      })),
+    );
+    applyServerList(categoriesResult.value.categories);
+    setPhase("ready");
   }).current;
 
   useEffect(() => {
@@ -151,16 +164,16 @@ export const useCategorySettings = ({
   };
 
   const openAdd = () => {
+    const defaultBoxId =
+      budgetBoxes.find((box) => box.kind === "period")?.id ?? budgetBoxes[0]?.id ?? null;
     setSavedNotice(null);
     setEditor({
       mode: "add",
       targetKey: null,
       name: "",
-      defaultPaymentKind: "debit",
-      cycleLimitText: "",
-      countsTowardDailyCap: false,
+      budgetBoxId: defaultBoxId,
       nameError: null,
-      cycleLimitError: null,
+      budgetBoxError: null,
     });
   };
 
@@ -174,11 +187,9 @@ export const useCategorySettings = ({
       mode: "edit",
       targetKey: item.key,
       name: item.name,
-      defaultPaymentKind: item.defaultPaymentKind,
-      cycleLimitText: item.cycleLimit === null ? "" : String(item.cycleLimit),
-      countsTowardDailyCap: item.countsTowardDailyCap,
+      budgetBoxId: item.budgetBoxId,
       nameError: null,
-      cycleLimitError: null,
+      budgetBoxError: null,
     });
   };
 
@@ -206,19 +217,14 @@ export const useCategorySettings = ({
       nameError = `「${trimmedName}」はアーカイブ済みカテゴリと同じ名前です。別の名前にするか、アーカイブ済みから復元してください。`;
     }
 
-    let cycleLimit: number | null = null;
-    let cycleLimitError: string | null = null;
-    if (editor.cycleLimitText.trim() !== "") {
-      const parsed = parseYen(editor.cycleLimitText);
-      if (!parsed.ok || parsed.value > INPUT_AMOUNT_LIMIT) {
-        cycleLimitError = "0 円以上 1 億円以下の整数で入れてください（例：10,000）。";
-      } else {
-        cycleLimit = parsed.value;
-      }
-    }
+    const validBudgetBoxId =
+      editor.budgetBoxId !== null && budgetBoxes.some((box) => box.id === editor.budgetBoxId)
+        ? editor.budgetBoxId
+        : null;
+    const budgetBoxError = validBudgetBoxId === null ? "属する予算の枠を選んでください。" : null;
 
-    if (nameError !== null || cycleLimitError !== null) {
-      updateEditor({ nameError, cycleLimitError });
+    if (nameError !== null || validBudgetBoxId === null) {
+      updateEditor({ nameError, budgetBoxError });
       return false;
     }
 
@@ -229,9 +235,7 @@ export const useCategorySettings = ({
             ? {
                 ...item,
                 name: trimmedName,
-                defaultPaymentKind: editor.defaultPaymentKind,
-                cycleLimit,
-                countsTowardDailyCap: editor.countsTowardDailyCap,
+                budgetBoxId: validBudgetBoxId,
               }
             : item,
         ),
@@ -246,10 +250,7 @@ export const useCategorySettings = ({
           id: null,
           wasArchived: false,
           name: trimmedName,
-          budgetBoxId: 1,
-          defaultPaymentKind: editor.defaultPaymentKind,
-          cycleLimit,
-          countsTowardDailyCap: editor.countsTowardDailyCap,
+          budgetBoxId: validBudgetBoxId,
         },
       ]);
     }
@@ -394,6 +395,7 @@ export const useCategorySettings = ({
     phase,
     loadError,
     unavailableOverlay,
+    budgetBoxes,
     activeItems,
     archivedItems,
     dirty,
@@ -410,11 +412,8 @@ export const useCategorySettings = ({
     openEdit,
     closeEditor,
     setEditorName: (name: string) => updateEditor({ name, nameError: null }),
-    setEditorPaymentKind: (defaultPaymentKind: PaymentKind) => updateEditor({ defaultPaymentKind }),
-    setEditorCycleLimitText: (cycleLimitText: string) =>
-      updateEditor({ cycleLimitText, cycleLimitError: null }),
-    setEditorCountsTowardDailyCap: (countsTowardDailyCap: boolean) =>
-      updateEditor({ countsTowardDailyCap }),
+    setEditorBudgetBoxId: (budgetBoxId: number) =>
+      updateEditor({ budgetBoxId, budgetBoxError: null }),
     applyEditor,
     moveUp,
     moveDown,
