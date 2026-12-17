@@ -19,24 +19,29 @@ useFreshDatabase();
 const setUpBody = {
   payday: 25,
   defaultSalary: 250_000,
-  variableBudget: 50_000,
-  debitOpeningBalance: 20_000,
+  lunchDailyAmount: 600,
+  otherCycleAmount: 30_000,
+  firstCycleOtherAmount: 20_000,
+  balances: {
+    main: 100_000,
+    debit: 20_000,
+    suica: 0,
+    paypay: 0,
+    cash: 0,
+    cards: [],
+  },
 };
-const category = (name: string, id: number | null = null) => ({
+const category = (name: string, id: number | null = null, budgetBoxId = 2) => ({
   id,
   name,
-  defaultPaymentKind: "debit",
-  cycleLimit: null,
-  countsTowardDailyCap: true,
+  budgetBoxId,
   archived: false,
 });
 
-const categoryInput = (name: string) => ({
+const categoryInput = (name: string, budgetBoxId = 2) => ({
   id: null,
   name: NonEmptyText.of(name).unwrap(),
-  defaultPaymentKind: "debit" as const,
-  cycleLimit: null,
-  countsTowardDailyCap: false,
+  budgetBoxId: Id.of<"BudgetBox">(budgetBoxId).unwrap(),
   archived: false,
 });
 
@@ -58,8 +63,11 @@ describe("初回セットアップから支出の記録まで", () => {
     expect(SetUpResponse.parse(setUp.body).cycle).toEqual({
       id: 1,
       startedAt: "2026-12-09T23:00:00.000Z",
-      debitOpeningBalance: 20_000,
-      variableBudget: 20_000,
+      openingNetBalance: 120_000,
+      boxes: [
+        { kind: "weekday", budgetBoxId: 1, dailyAmount: 600, cycleAmount: 7_200 },
+        { kind: "period", budgetBoxId: 2, cycleAmount: 20_000 },
+      ],
     });
 
     const categories = await call("PUT", "/api/categories", { categories: [category("食費")] });
@@ -69,7 +77,7 @@ describe("初回セットアップから支出の記録まで", () => {
     ]);
 
     const initial = GetDashboardResponse.parse((await call("GET", "/api/dashboard")).body);
-    expect(initial.spendableRemaining).toBe(20_000);
+    expect(initial.boxes[1]?.cycleRemaining).toBe(20_000);
 
     clock.set(jst("2026-12-10T12:30"));
     const expense = await call("POST", "/api/expenses", {
@@ -79,27 +87,54 @@ describe("初回セットアップから支出の記録まで", () => {
     });
     expect(expense.status).toBe(201);
     expect(RecordExpenseResponse.parse(expense.body)).toEqual({
-      id: 1,
-      occurredOn: "2026-12-10",
-      amount: 1_200,
-      categoryId: 1,
-      paymentKind: "debit",
-      memo: "ランチ",
-      createdAt: "2026-12-10T03:30:00.000Z",
-      source: "web",
+      expense: {
+        id: 1,
+        occurredOn: "2026-12-10",
+        amount: 1_200,
+        pointsUsed: 0,
+        categoryId: 1,
+        memo: "ランチ",
+        createdAt: "2026-12-10T03:30:00.000Z",
+        source: "web",
+      },
+      box: {
+        kind: "period",
+        budgetBoxId: 2,
+        name: "それ以外",
+        cycleAmount: 20_000,
+        weekAllowance: 4_444,
+        weekRemaining: 3_244,
+        cycleRemaining: 18_800,
+      },
     });
 
     const after = GetDashboardResponse.parse((await call("GET", "/api/dashboard")).body);
     expect(after).toEqual({
+      cycleId: 1,
       today: "2026-12-10",
       cycleStartedOn: "2026-12-10",
       settlementTargetDate: "2026-12-28",
-      spendableRemaining: 18_800,
-      debitTheoreticalBalance: 18_800,
-      external: { label: "Suica", total: 0 },
-      categoryRemaining: [],
-      dailyCap: null,
-      pace: { kind: "on_track", daysLeft: 18, perDay: 1_044 },
+      boxes: [
+        {
+          kind: "weekday",
+          budgetBoxId: 1,
+          name: "昼ごはん",
+          dailyAmount: 600,
+          cycleAmount: 7_200,
+          today: { kind: "weekday", remaining: 600 },
+          cycleRemaining: 7_200,
+        },
+        {
+          kind: "period",
+          budgetBoxId: 2,
+          name: "それ以外",
+          cycleAmount: 20_000,
+          weekAllowance: 4_444,
+          weekRemaining: 3_244,
+          cycleRemaining: 18_800,
+        },
+      ],
+      settlementDue: false,
     });
   });
 });

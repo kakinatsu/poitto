@@ -134,7 +134,18 @@ export const SettlementWizardScreen = ({
       step5={{
         blockingItems: wizard.blockingErrors,
         previewReady:
-          draft !== null && draft.preview.kind === "ready" ? draft.preview.result : null,
+          draft !== null && draft.preview.kind === "ready"
+            ? {
+                debitSpent: 0,
+                unrecordedAmount: draft.preview.result.unrecordedAmount,
+                mainSurplus: draft.preview.result.flowSweep,
+                variableSurplus: 0,
+                totalSweep: draft.preview.result.totalSweep,
+                debitRefill: draft.preview.result.debitRefill,
+                allocation: draft.preview.result.allocation,
+                transfers: draft.preview.result.transfers,
+              }
+            : null,
         nextVariableBudget: draft?.nextVariableBudget ?? 0,
         sweepRule: draft?.sweepRule ?? { kind: "savings_only" },
         canComplete:

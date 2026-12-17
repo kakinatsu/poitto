@@ -1,16 +1,19 @@
-import { and, eq, gte, lte, sql } from "drizzle-orm";
-import type { Instant } from "../../domain/calendar/instant";
-import type { Expense, NewExpense } from "../../domain/expense/expense";
+import { eq, sql } from "drizzle-orm";
+import { PlainDate } from "../../domain/calendar/plain-date";
+import type { Expense } from "../../domain/expense/expense";
+import { spentAmount } from "../../domain/expense/spent-amount";
+import type { NonEmptyText } from "../../domain/non-empty-text";
 import type { ExpenseRepository } from "../../usecase/ports";
-import { type Database, onlyRow } from "../client";
+import { type Database, failedWith, onlyRow } from "../client";
 import {
   readBounded,
   readDate,
   readId,
+  readInputAmount,
   readInstant,
   readOptionalText,
-  readPositiveInputAmount,
   readText,
+  valid,
   writeDate,
   writeInstant,
 } from "../column-codec";
@@ -23,91 +26,115 @@ export const readExpense = (row: ExpenseRow): Expense => ({
   createdAt: readInstant(row.createdAt, "expenses.created_at"),
   cycleId: readId<"Cycle">(row.cycleId, "expenses.cycle_id"),
   occurredOn: readDate(row.occurredOn, "expenses.occurred_on"),
-  amount: readPositiveInputAmount(row.amount, "expenses.amount"),
+  spent: valid(
+    spentAmount(
+      readInputAmount(row.amount, "expenses.amount"),
+      readInputAmount(row.pointsUsed, "expenses.points_used"),
+    ),
+    "expenses.spent",
+  ),
   categoryId: readId<"Category">(row.categoryId, "expenses.category_id"),
-  paymentKind: row.paymentKind,
   memo: readOptionalText(row.memo, "expenses.memo"),
   source: row.source,
 });
 
-/** 合計（無ければ 0）。SQLite の sum は行が無いと NULL を返すので、total を使う（実数で返るので整数に戻す） */
-export const amountTotal = sql<number>`cast(total(${expenses.amount}) as integer)`;
+export const weekEnd = (weekStart: PlainDate): PlainDate => {
+  const end = PlainDate.addDays(weekStart, 6);
+  return end.isOk() ? end.value : PlainDate.max;
+};
 
-/**
- * 暦週（月〜日）の終わりの日。SQLite の date() は 9999-12-31 を超えると NULL を返すので、
- * 暦日の範囲の上限（domain-design §2）で打ち切る。打ち切らないと、最終週（9999-12-27〜）の支出が集計から漏れる。
- * 週の合計を出す 2 か所（記録時の上限の確認と、ダッシュボードの 1日キャップ）で、同じ境界を使う
- */
-export const weekEnd = (weekStart: string) =>
-  sql<string>`coalesce(date(${weekStart}, '+6 days'), '9999-12-31')`;
-
-const expenseValues = (expense: NewExpense, now: Instant) => ({
-  cycleId: expense.cycleId,
-  occurredOn: writeDate(expense.occurredOn),
-  amount: expense.amount,
-  categoryId: expense.categoryId,
-  paymentKind: expense.paymentKind,
-  memo: expense.memo,
-  source: expense.source,
-  createdAt: writeInstant(now),
-  updatedAt: writeInstant(now),
-});
-
-const readShortcutRows = (db: Database, clientRequestId: string | null) =>
-  db
-    .select({ expense: expenses, categoryName: categories.name })
-    .from(expenses)
-    .innerJoin(categories, eq(expenses.categoryId, categories.id))
-    .where(sql`${expenses.clientRequestId} = ${clientRequestId}`);
-const readShortcutRecord = (row: { expense: ExpenseRow; categoryName: string }) => ({
-  expense: readExpense(row.expense),
-  categoryName: readText(row.categoryName, "categories.name"),
-});
-
-export const expenseRepository = (db: Database): ExpenseRepository => ({
-  async findShortcutByRequestId(clientRequestId) {
-    const [row] = await readShortcutRows(db, clientRequestId);
-    return row === undefined ? null : readShortcutRecord(row);
-  },
-  async cycleTotal(cycleId) {
+export const expenseRepository = (db: Database): ExpenseRepository => {
+  const findShortcutByRequestId = async (clientRequestId: NonEmptyText) => {
     const rows = await db
-      .select({ total: amountTotal })
+      .select({ expense: expenses, categoryName: categories.name })
       .from(expenses)
-      .where(eq(expenses.cycleId, cycleId));
-    return readBounded(onlyRow(rows, "cycle total").total, "sum(expenses.amount)");
-  },
+      .innerJoin(categories, eq(categories.id, expenses.categoryId))
+      .where(eq(expenses.clientRequestId, clientRequestId))
+      .limit(1);
+    const row = rows[0];
+    return row === undefined
+      ? null
+      : {
+          expense: readExpense(row.expense),
+          categoryName: readText(row.categoryName, "categories.name"),
+        };
+  };
 
-  async weekTotal(weekStart) {
-    const start = writeDate(weekStart);
-    // 週の終わりは SQLite の date() で求める。9999 年の最後の週でも失敗しない
-    const rows = await db
-      .select({ total: amountTotal })
-      .from(expenses)
-      .where(and(gte(expenses.occurredOn, start), lte(expenses.occurredOn, weekEnd(start))));
-    return readBounded(onlyRow(rows, "week total").total, "sum(expenses.amount)");
-  },
-
-  async insert(expense, now) {
-    const rows = await db.insert(expenses).values(expenseValues(expense, now)).returning();
-    return readExpense(onlyRow(rows, "insert expenses"));
-  },
-
-  async insertShortcut(expense, clientRequestId, now) {
-    const rows = await db
-      .insert(expenses)
-      .values({ ...expenseValues(expense, now), clientRequestId })
-      .onConflictDoNothing({ target: expenses.clientRequestId })
-      .returning();
-    const [row] = rows;
-    if (row !== undefined) {
-      return { expense: readExpense(row), duplicated: false };
-    }
-    // この INSERT が何も返さないのは、対象の UNIQUE 制約に当たったときだけ。
-    // NULL は UNIQUE と衝突しない。行が戻らない場合だけ既存行を 1 件読み直す。
-    const existing = await readShortcutRows(db, clientRequestId);
-    return {
-      ...readShortcutRecord(onlyRow(existing, "shortcut expense conflict")),
-      duplicated: true,
-    };
-  },
-});
+  return {
+    async cycleTotal(cycleId) {
+      const rows = await db
+        .select({ total: sql<number>`coalesce(sum(${expenses.amount}), 0)` })
+        .from(expenses)
+        .where(eq(expenses.cycleId, cycleId));
+      return readBounded(onlyRow(rows, "cycleTotal").total, "expenses.amount");
+    },
+    async weekTotal(weekStart) {
+      const start = writeDate(weekStart);
+      const end = writeDate(weekEnd(weekStart));
+      const rows = await db
+        .select({ total: sql<number>`coalesce(sum(${expenses.amount}), 0)` })
+        .from(expenses)
+        .where(sql`${expenses.occurredOn} BETWEEN ${start} AND ${end}`);
+      return readBounded(onlyRow(rows, "weekTotal").total, "expenses.amount");
+    },
+    async insert(expense, now) {
+      const time = writeInstant(now);
+      const rows = await db
+        .insert(expenses)
+        .values({
+          cycleId: expense.cycleId,
+          occurredOn: writeDate(expense.occurredOn),
+          amount: expense.spent.amount,
+          pointsUsed: expense.spent.pointsUsed,
+          categoryId: expense.categoryId,
+          memo: expense.memo,
+          source: expense.source,
+          createdAt: time,
+          updatedAt: time,
+        })
+        .returning();
+      return readExpense(onlyRow(rows, "insert expenses"));
+    },
+    findShortcutByRequestId,
+    async insertShortcut(expense, clientRequestId, now) {
+      const time = writeInstant(now);
+      try {
+        const rows = await db
+          .insert(expenses)
+          .values({
+            cycleId: expense.cycleId,
+            occurredOn: writeDate(expense.occurredOn),
+            amount: expense.spent.amount,
+            pointsUsed: expense.spent.pointsUsed,
+            categoryId: expense.categoryId,
+            memo: expense.memo,
+            source: expense.source,
+            clientRequestId,
+            createdAt: time,
+            updatedAt: time,
+          })
+          .returning();
+        return { duplicated: false, expense: readExpense(onlyRow(rows, "insert shortcut")) };
+      } catch (error) {
+        if (
+          clientRequestId !== null &&
+          failedWith(error, "UNIQUE constraint failed: expenses.client_request_id")
+        ) {
+          const rows = await db
+            .select({ expense: expenses, categoryName: categories.name })
+            .from(expenses)
+            .innerJoin(categories, eq(categories.id, expenses.categoryId))
+            .where(eq(expenses.clientRequestId, clientRequestId))
+            .limit(1);
+          const row = onlyRow(rows, "find shortcut expense by client_request_id");
+          return {
+            duplicated: true,
+            expense: readExpense(row.expense),
+            categoryName: readText(row.categoryName, "categories.name"),
+          };
+        }
+        throw error;
+      }
+    },
+  };
+};

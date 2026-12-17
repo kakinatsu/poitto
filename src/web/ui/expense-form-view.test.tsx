@@ -11,8 +11,6 @@ const baseProps = {
     { id: 2, name: "日用品" },
   ],
   categoryId: 1,
-  paymentKind: "debit" as const,
-  externalLabel: "Suica",
   occurredOn: "2026-12-10",
   today: "2026-12-10",
   cycleStartedOn: "2026-11-25",
@@ -24,7 +22,6 @@ const baseProps = {
   submitting: false,
   onAmount: vi.fn(),
   onCategory: vi.fn(),
-  onPaymentKind: vi.fn(),
   onOccurredOn: vi.fn(),
   onMemo: vi.fn(),
   onOpenCategorySetup: vi.fn(),
@@ -35,7 +32,6 @@ describe("ExpenseFormView（ui-design §6.3 クイック記録シート）", () 
   it("金額・カテゴリ・送信と、1 行折りたたみ詳細の展開・編集でコールバックを呼ぶ", () => {
     const onAmount = vi.fn();
     const onCategory = vi.fn();
-    const onPaymentKind = vi.fn();
     const onOccurredOn = vi.fn();
     const onMemo = vi.fn();
     const onSubmit = vi.fn();
@@ -45,14 +41,13 @@ describe("ExpenseFormView（ui-design §6.3 クイック記録シート）", () 
         {...baseProps}
         onAmount={onAmount}
         onCategory={onCategory}
-        onPaymentKind={onPaymentKind}
         onOccurredOn={onOccurredOn}
         onMemo={onMemo}
         onSubmit={onSubmit}
       />,
     );
 
-    const summaryButton = screen.getByRole("button", { name: /デビット ・ 今日 ・ メモなし/ });
+    const summaryButton = screen.getByRole("button", { name: /今日 ・ メモなし/ });
     expect(summaryButton.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByLabelText("発生日")).toBeNull();
 
@@ -66,9 +61,6 @@ describe("ExpenseFormView（ui-design §6.3 クイック記録シート）", () 
 
     fireEvent.click(summaryButton);
     expect(summaryButton.getAttribute("aria-expanded")).toBe("true");
-
-    fireEvent.click(screen.getByRole("button", { name: "Suica" }));
-    expect(onPaymentKind).toHaveBeenCalledWith("external");
 
     fireEvent.change(screen.getByLabelText("発生日"), { target: { value: "2026-12-09" } });
     expect(onOccurredOn).toHaveBeenCalledWith("2026-12-09");

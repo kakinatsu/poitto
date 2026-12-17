@@ -12,5 +12,5 @@ export const exportStatement = async (
   if (setup.isErr()) return Result.err(setup.error);
   const data = await deps.statements.load(cycleId);
   if (data === null) return Result.err({ type: "CycleNotFound" } as const);
-  return Result.ok(renderStatement(data.rows, data.adjustments));
+  return Result.ok(renderStatement(data.rows, data.adjustment));
 };

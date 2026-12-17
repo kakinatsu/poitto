@@ -7,7 +7,7 @@ import {
   UpdateRecurringCostsRequest,
 } from "./recurring-cost";
 
-const common = { id: 1, name: "家賃", costGroup: "living", archived: false };
+const common = { id: 1, name: "家賃", costGroup: "living", chargeDay: 27, archived: false };
 const fixed = { ...common, kind: "fixed", amount: 60_000 };
 const annual = { ...common, kind: "annual_reserve", annualAmount: 5_000, renewalMonth: 4 };
 const variable = { ...common, kind: "variable", referenceAmount: 8_000 };
@@ -77,6 +77,10 @@ describe("UpdateRecurringCostsRequest（PUT /api/recurring-costs）", () => {
   it.each([
     ["name", ""],
     ["costGroup", "food"],
+    ["chargeDay", 0],
+    ["chargeDay", 32],
+    ["chargeDay", 1.5],
+    ["chargeDay", undefined],
     ["archived", "false"],
     ["kind", "monthly"],
   ])("%s が %j なら拒む", (key, value) => {

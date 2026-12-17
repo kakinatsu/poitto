@@ -1,6 +1,7 @@
 import type { Result } from "better-result";
 import { describe, expect, it } from "vitest";
 import { Instant } from "../calendar/instant";
+import { DayOfMonth } from "../calendar/payday";
 import { Id } from "../ids";
 import { Yen } from "../money/yen";
 import { NonEmptyText } from "../non-empty-text";
@@ -24,7 +25,12 @@ const now = Instant.of(Date.UTC(2026, 11, 8)).unwrap();
 const before = Instant.of(Date.UTC(2026, 11, 7)).unwrap();
 const amount = (n: number) => Yen.input.nonNegative(n).unwrap();
 const positive = (n: number) => Yen.input.positive(n).unwrap();
-const common = { name: NonEmptyText.of("定期支出").unwrap(), costGroup: "living" } as const;
+const chargeDay = DayOfMonth.of(27).unwrap();
+const common = {
+  name: NonEmptyText.of("定期支出").unwrap(),
+  costGroup: "living",
+  chargeDay,
+} as const;
 const fixed = (n: number): RecurringCostDetails => ({
   ...common,
   kind: "fixed",

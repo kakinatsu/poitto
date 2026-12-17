@@ -15,9 +15,10 @@ describe("CompletionError（精算を確定できない理由）", () => {
     "CycleMismatch",
     "SalaryMissing",
     "CostTotalOutOfRange",
-    "DebitBalanceMissing",
-    "DebitBalanceStale",
-    "ExternalMissing",
+    "VariableBudgetOutOfRange",
+    "BalancesMissing",
+    "BalancesStale",
+    "BalancesCardsChanged",
     "SamePayPeriodNotAcknowledged",
   ])("%s は種類だけを持つ", (type) => {
     expect(CompletionError.parse({ type })).toEqual({ type });
@@ -30,13 +31,6 @@ describe("CompletionError（精算を確定できない理由）", () => {
     });
     expect(CompletionError.safeParse({ type: "CostLineUnconfirmed" }).success).toBe(false);
   });
-  it("ExternalTotalChanged は最新の合計を持つ", () => {
-    expect(CompletionError.parse({ type: "ExternalTotalChanged", latest: 8_500 })).toEqual({
-      type: "ExternalTotalChanged",
-      latest: 8_500,
-    });
-    expect(CompletionError.safeParse({ type: "ExternalTotalChanged" }).success).toBe(false);
-  });
   it("LowVariableNotAcknowledged は 1 件以上の警告を持つ", () => {
     expect(
       CompletionError.parse({ type: "LowVariableNotAcknowledged", warnings: [warning] }),
@@ -45,7 +39,17 @@ describe("CompletionError（精算を確定できない理由）", () => {
       CompletionError.safeParse({ type: "LowVariableNotAcknowledged", warnings: [] }).success,
     ).toBe(false);
   });
-  it("知らない種類を拒む", () => {
+  it("UnrecordedNotAcknowledged は記録漏れの額を持つ", () => {
+    expect(
+      CompletionError.parse({ type: "UnrecordedNotAcknowledged", unrecordedAmount: -500 }),
+    ).toEqual({
+      type: "UnrecordedNotAcknowledged",
+      unrecordedAmount: -500,
+    });
+    expect(CompletionError.safeParse({ type: "UnrecordedNotAcknowledged" }).success).toBe(false);
+  });
+  it("知らない種類や旧種類を拒む", () => {
+    expect(CompletionError.safeParse({ type: "DebitBalanceMissing" }).success).toBe(false);
     expect(CompletionError.safeParse({ type: "Unknown" }).success).toBe(false);
   });
 });
@@ -59,20 +63,15 @@ describe("LowVariableWarning", () => {
 
 describe("列挙値", () => {
   it("合計の上限の種類（要件 §6 合計の上限）", () => {
-    expect(TotalLimitScope.options).toEqual([
-      "cycle_expenses",
-      "week_expenses",
-      "cycle_top_ups",
-      "master",
-      "step2",
-    ]);
+    expect(TotalLimitScope.options).toEqual(["cycle_expenses", "week_expenses", "master", "step2"]);
   });
   it("見つからない対象", () => {
     expect(NotFoundResource.options).toEqual([
       "expense",
-      "top_up",
+      "budget_box",
       "category",
       "recurring_cost",
+      "card",
       "settlement_draft",
       "settlement",
       "transfer",
@@ -89,7 +88,12 @@ describe("ApiError・ErrorResponse（失敗の応答、domain-design §8）", ()
     "AlreadySetUp",
     "DefaultCategoryNotSet",
     "CategoryArchived",
+    "CategoriesChanged",
     "RecurringCostsChanged",
+    "BudgetBoxesChanged",
+    "CardsChanged",
+    "CardSetChanged",
+    "NothingSpent",
     "ShortcutDefaultCategoryArchived",
     "NotLatest",
     "NextCycleNotEmpty",
@@ -103,14 +107,15 @@ describe("ApiError・ErrorResponse（失敗の応答、domain-design §8）", ()
   it.each([
     [{ type: "InvalidRequest", issues: [{ path: ["amount", 0], message: "Too small" }] }],
     [{ type: "InvalidRequest", issues: [] }],
-    [{ type: "NotFound", resource: "expense" }],
+    [{ type: "NotFound", resource: "budget_box" }],
+    [{ type: "NotFound", resource: "card" }],
     [{ type: "OccurredOnOutOfRange", earliest: "2026-11-27", latest: "2026-12-06" }],
     [{ type: "AboveTotalLimit", scope: "week_expenses" }],
     [{ type: "CategoryNameDuplicated", name: "食費" }],
     [{ type: "ActiveCategoryMissing", categoryId: 1 }],
     [{ type: "ActiveRecurringCostMissing", recurringCostId: 1 }],
-    [{ type: "CategoriesChanged" }],
-    [{ type: "ExternalTotalChanged", latest: 0 }],
+    [{ type: "ActiveCardMissing", cardId: 1 }],
+    [{ type: "CardNameDuplicated", name: "Aカード" }],
     [{ type: "SettlementNotReady", errors: [{ type: "SalaryMissing" }] }],
   ])("%j を受け付ける", (error) => {
     expect(ApiError.parse(error)).toEqual(error);
@@ -120,19 +125,22 @@ describe("ApiError・ErrorResponse（失敗の応答、domain-design §8）", ()
     [{ type: "InvalidRequest", issues: [{ path: [true], message: "x" }] }],
     [{ type: "InvalidRequest", issues: [{ path: [], message: 1 }] }],
     [{ type: "NotFound" }],
-    [{ type: "NotFound", resource: "user" }],
+    [{ type: "NotFound", resource: "top_up" }],
     [{ type: "OccurredOnOutOfRange", earliest: "2026-11-27" }],
     [{ type: "OccurredOnOutOfRange", latest: "2026-11-27" }],
     [{ type: "AboveTotalLimit" }],
-    [{ type: "AboveTotalLimit", scope: "external_actual" }],
+    [{ type: "AboveTotalLimit", scope: "cycle_top_ups" }],
     [{ type: "CategoryNameDuplicated" }],
     [{ type: "CategoryNameDuplicated", name: "" }],
+    [{ type: "CardNameDuplicated" }],
+    [{ type: "CardNameDuplicated", name: "" }],
     [{ type: "ActiveCategoryMissing" }],
     [{ type: "ActiveRecurringCostMissing" }],
-    [{ type: "ActiveRecurringCostMissing", recurringCostId: 0 }],
-    [{ type: "ActiveCategoryMissing", categoryId: 0 }],
+    [{ type: "ActiveCardMissing" }],
+    [{ type: "ActiveCardMissing", cardId: 0 }],
     [{ type: "CategoriesChanged", categoryId: 1 }],
-    [{ type: "ExternalTotalChanged" }],
+    [{ type: "BudgetBoxesChanged", id: 1 }],
+    [{ type: "ExternalTotalChanged", latest: 0 }],
     [{ type: "SettlementNotReady", errors: [] }],
     [{ type: "Unknown" }],
   ])("%j を拒む", (error) => {

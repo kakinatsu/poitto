@@ -25,6 +25,7 @@ const input: RecurringCostInput = {
   details: {
     name,
     costGroup: "living",
+    chargeDay: DayOfMonth.of(25).unwrap(),
     kind: "fixed",
     amount: Yen.input.nonNegative(100).unwrap(),
   },
@@ -41,8 +42,17 @@ const initialized = async () => {
   const setup = await setUp(deps, {
     payday: DayOfMonth.of(25).unwrap(),
     defaultSalary: Yen.zero,
-    variableBudget: Yen.zero,
-    debitOpeningBalance: null,
+    lunchDailyAmount: Yen.zero,
+    otherCycleAmount: Yen.zero,
+    firstCycleOtherAmount: Yen.zero,
+    balances: {
+      main: Yen.zero,
+      debit: Yen.zero,
+      suica: Yen.zero,
+      paypay: Yen.zero,
+      cash: Yen.zero,
+      cards: [],
+    },
   });
   return { deps, settings: setup.unwrap().settings };
 };
@@ -61,7 +71,7 @@ describe("定期支出と設定の D1 制約", () => {
     ["invalid", null, null],
   ])("%s の不正な amount=%s, renewal_month=%s は DB が拒む", async (kind, amount, month) => {
     const query = env.DB.prepare(
-      "INSERT INTO recurring_costs (name, cost_group, kind, amount, renewal_month, sort_order) VALUES ('費用', 'living', ?, ?, ?, 0)",
+      "INSERT INTO recurring_costs (name, cost_group, kind, amount, renewal_month, charge_day, sort_order) VALUES ('費用', 'living', ?, ?, ?, 25, 0)",
     );
     await expect(query.bind(kind, amount, month).run()).rejects.toThrow(/CHECK constraint failed/);
   });
@@ -72,6 +82,7 @@ describe("定期支出と設定の D1 制約", () => {
       name: "費用",
       costGroup: "other",
       renewalMonth: null,
+      chargeDay: 25,
       amount: null,
       sortOrder: 0,
       archivedAt: null,
@@ -132,10 +143,8 @@ describe("定期支出と設定の D1 制約", () => {
     const category: CategoryInput = {
       id: null,
       name,
-      cycleLimit: null,
-      countsTowardDailyCap: false,
+      budgetBoxId: Id.of<"BudgetBox">(1).unwrap(),
       archived: false,
-      defaultPaymentKind: "debit",
     };
     const [created] = (await updateCategories(deps, [category])).unwrap();
     expect(created).toBeDefined();
@@ -164,7 +173,7 @@ describe("定期支出と設定の D1 制約", () => {
   it("既定カテゴリ以外の DB 制約違反は、既定カテゴリのエラーに読み替えない", async () => {
     const { deps, settings } = await initialized();
     await expect(
-      deps.settings.save({ ...settings, variableBudget: Yen.bounded(100_000_001).unwrap() }, at),
+      deps.settings.save({ ...settings, defaultSalary: Yen.bounded(100_000_001).unwrap() }, at),
     ).rejects.toThrow();
     expect((await deps.setup.load())?.settings).toEqual(settings);
   });

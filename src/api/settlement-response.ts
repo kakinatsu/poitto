@@ -1,17 +1,31 @@
-import type { CostLineSource, CostLine as LineResponse } from "../contract/cost-line";
+import type { Balances as BalancesResponse } from "../contract/balances";
+import type {
+  ConfirmedCostLine as ConfirmedCostLineResponse,
+  CostLineSource,
+  CostLine as LineResponse,
+} from "../contract/cost-line";
+import type {
+  CompletedSettlement,
+  CompletedSettlement as SettlementResultResponse,
+} from "../contract/settlement";
 import type { SettlementDraftResponse, SettlementPreview } from "../contract/settlement-draft";
-import type { CostLine } from "../domain/recurring-cost/cost-line";
+import type { ConfirmedCostLine, CostLine } from "../domain/recurring-cost/cost-line";
+import type { Balances } from "../domain/settlement/balances";
+import type { SettlementResult } from "../domain/settlement/compute-settlement";
+import type { SavedTransfer } from "../usecase/ports";
+import type { CompletedSettlementView } from "../usecase/settlement/settlement-completion";
 import type { DraftView } from "../usecase/settlement/settlement-draft";
 import { sweepRuleResponse } from "./to-response";
 
 const costSource = (source: CostLine["source"]): CostLineSource =>
-  typeof source === "string"
-    ? { kind: source }
+  source === "adhoc"
+    ? { kind: "adhoc" }
     : {
         kind: "recurring_cost",
         recurringCostId: source.id,
         ruleKind: source.kind,
         costGroup: source.costGroup,
+        chargeDay: source.chargeDay,
       };
 
 export const costLine = (line: CostLine): LineResponse => {
@@ -27,21 +41,65 @@ export const costLine = (line: CostLine): LineResponse => {
   return {
     state: "unconfirmed",
     name: line.name,
-    source:
-      line.source === "pre_start"
-        ? { kind: "pre_start" }
-        : {
-            kind: "recurring_cost",
-            recurringCostId: line.source.id,
-            ruleKind: line.source.kind,
-            costGroup: line.source.costGroup,
-          },
+    source: {
+      kind: "recurring_cost",
+      recurringCostId: line.source.id,
+      ruleKind: line.source.kind,
+      costGroup: line.source.costGroup,
+      chargeDay: line.source.chargeDay,
+    },
   };
 };
 
+export const confirmedCostLines = (
+  lines: readonly ConfirmedCostLine[],
+): ConfirmedCostLineResponse[] =>
+  lines.map((line) => ({
+    source: costSource(line.source),
+    name: line.name,
+    amount: line.amount,
+  }));
+
+export const balancesResponse = (balances: Balances): BalancesResponse => ({
+  main: balances.main,
+  debit: balances.debit,
+  suica: balances.suica,
+  paypay: balances.paypay,
+  cash: balances.cash,
+  cards: balances.cards.map((card) => ({
+    cardId: card.cardId,
+    name: card.name,
+    unpaid: card.unpaid,
+  })),
+});
+
+export const resultValuesResponse = (
+  result: Omit<SettlementResult, "transfers">,
+): SettlementResultResponse["result"] => ({
+  netBalance: result.netBalance,
+  chargedCostTotal: result.chargedCostTotal,
+  previousOutflow: result.previousOutflow,
+  expectedNetBalance: result.expectedNetBalance,
+  unrecordedAmount: result.unrecordedAmount,
+  flowSweep: result.flowSweep,
+  mainRequired: result.mainRequired,
+  totalSweep: result.totalSweep,
+  debitRefill: result.debitRefill,
+  mainRemaining: result.mainRemaining,
+  sweepReduction: result.sweepReduction,
+  allocation: result.allocation,
+});
+
 const previewResponse = (preview: DraftView["preview"]): SettlementPreview =>
   preview.isOk()
-    ? { kind: "ready", result: { ...preview.value, transfers: [...preview.value.transfers] } }
+    ? {
+        kind: "ready",
+        result: {
+          ...resultValuesResponse(preview.value.result),
+          transfers: [...preview.value.result.transfers],
+        },
+        needsUnrecordedConfirmation: preview.value.needsUnrecordedConfirmation,
+      }
     : {
         kind: "not_ready",
         errors: preview.error.map((reason) =>
@@ -52,7 +110,7 @@ const previewResponse = (preview: DraftView["preview"]): SettlementPreview =>
       };
 
 export const settlementDraftResponse = (view: DraftView): SettlementDraftResponse => {
-  const { draft, totals } = view;
+  const { draft } = view;
   return {
     cycleId: draft.cycleId,
     currentStep: draft.currentStep,
@@ -71,38 +129,38 @@ export const settlementDraftResponse = (view: DraftView): SettlementDraftRespons
       renewalReminders: [...view.renewalReminders],
     },
     step3: {
-      debitOpeningBalance: view.debitOpeningBalance,
-      topUpTotal: totals.topUpTotal,
-      debitRecordedTotal: totals.debitRecordedTotal,
-      debitTheoreticalBalance: view.debitTheoreticalBalance,
-      actualBalance:
-        draft.debitBalance === null
-          ? null
-          : { value: draft.debitBalance.balance, stale: view.debitBalanceStale },
+      balances: draft.balances === null ? null : balancesResponse(draft.balances.balances),
+      stale: view.stale,
+      cardsChanged: view.cardsChanged,
+      activeCards: [...view.activeCards],
     },
-    step4: {
-      recordedTotal: totals.externalRecordedTotal,
-      byCategory: [...view.externalByCategory],
-      confirmed:
-        draft.external === null
-          ? null
-          : {
-              recordedTotal: draft.external.recordedTotal,
-              actual: draft.external.actual,
-              stale: view.externalStale,
-            },
-    },
-    nextVariableBudget: view.next.variableBudget,
-    sweepRule: sweepRuleResponse(view.next.rule),
+    nextVariableBudget: view.nextVariableBudget,
+    sweepRule: sweepRuleResponse(view.nextSweepRule),
     preview: previewResponse(view.preview),
   };
 };
 
-export const confirmedCostLines = (lines: readonly CostLine[]) =>
-  lines
-    .map(costLine)
-    .flatMap((line) =>
-      line.state === "confirmed"
-        ? [{ source: line.source, name: line.name, amount: line.amount }]
-        : [],
-    );
+export const transferResponse = (transfer: SavedTransfer) => ({
+  ...transfer,
+  checkedAt: transfer.checkedAt === null ? null : new Date(transfer.checkedAt).toISOString(),
+});
+
+export const completedSettlementResponse = (
+  entry: CompletedSettlementView,
+): CompletedSettlement => ({
+  id: entry.id,
+  cycleId: entry.cycleId,
+  startedAt: new Date(entry.startedAt).toISOString(),
+  completedAt: new Date(entry.completedAt).toISOString(),
+  payMonth: entry.payMonth,
+  input: {
+    salary: entry.input.salary,
+    extraIncome: entry.input.extraIncome,
+    extraIncomeMemo: entry.input.extraIncomeMemo,
+    costLines: confirmedCostLines(entry.input.costLines),
+    balances: balancesResponse(entry.input.balances),
+    nextVariableBudget: entry.input.nextVariableBudget,
+  },
+  result: resultValuesResponse(entry.result),
+  transfers: entry.transfers.map(transferResponse),
+});

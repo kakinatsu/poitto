@@ -18,12 +18,11 @@ import { buildDeps, jst, useFreshDatabase } from "../deps";
 useFreshDatabase();
 
 const id = (n: number): CategoryId => Id.of<"Category">(n).unwrap();
-const input = (n: number | null, name: string, archived = false): CategoryInput => ({
+const boxId = (n: number) => Id.of<"BudgetBox">(n).unwrap();
+const input = (n: number | null, name: string, archived = false, box = 1): CategoryInput => ({
   id: n === null ? null : id(n),
   name: NonEmptyText.of(name).unwrap(),
-  defaultPaymentKind: "debit",
-  cycleLimit: null,
-  countsTowardDailyCap: false,
+  budgetBoxId: boxId(box),
   archived,
 });
 
@@ -32,8 +31,17 @@ const setUpDeps = async () => {
   await setUp(deps, {
     payday: DayOfMonth.of(25).unwrap(),
     defaultSalary: Yen.input.nonNegative(250_000).unwrap(),
-    variableBudget: Yen.input.nonNegative(50_000).unwrap(),
-    debitOpeningBalance: null,
+    lunchDailyAmount: Yen.zero,
+    otherCycleAmount: Yen.input.nonNegative(50_000).unwrap(),
+    firstCycleOtherAmount: Yen.input.nonNegative(50_000).unwrap(),
+    balances: {
+      main: Yen.zero,
+      debit: Yen.zero,
+      suica: Yen.zero,
+      paypay: Yen.zero,
+      cash: Yen.zero,
+      cards: [],
+    },
   });
   return deps;
 };
@@ -52,34 +60,32 @@ describe("listCategories・updateCategories", () => {
 
   it("登録した順に並び、項目の値を DB から読み戻せる", async () => {
     const deps = await setUpDeps();
-    const lunch: CategoryInput = {
-      ...input(null, "昼ごはん"),
-      defaultPaymentKind: "external",
-      cycleLimit: Yen.input.nonNegative(10_000).unwrap(),
-      countsTowardDailyCap: true,
-    };
+    const lunch = input(null, "昼ごはん", false, 2);
     const saved = await updateCategories(deps, [input(null, "食費"), lunch]);
     expect(saved).toEqual(
       Result.ok([
         {
           id: 1,
           name: "食費",
-          defaultPaymentKind: "debit",
-          cycleLimit: null,
-          countsTowardDailyCap: false,
+          budgetBoxId: 1,
           archivedAt: null,
         },
         {
           id: 2,
           name: "昼ごはん",
-          defaultPaymentKind: "external",
-          cycleLimit: 10_000,
-          countsTowardDailyCap: true,
+          budgetBoxId: 2,
           archivedAt: null,
         },
       ]),
     );
     expect(await listCategories(deps)).toEqual(saved);
+  });
+
+  it("存在しない budgetBoxId は BudgetBoxNotFound で拒む", async () => {
+    const deps = await setUpDeps();
+    expect(await updateCategories(deps, [input(null, "未知枠", false, 99)])).toEqual(
+      Result.err({ type: "BudgetBoxNotFound", id: 99 }),
+    );
   });
 
   it("並べ替え・名前の入れ替え・アーカイブを 1 回で書ける。アーカイブ済みは送らなくても残る", async () => {

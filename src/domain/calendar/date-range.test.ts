@@ -52,13 +52,11 @@ describe("DateRange の作り方（要件 §6 の期間）", () => {
   });
 
   it("3 つとも、端の日の含め方が定義どおり", () => {
+    const allDays = daysOf({ from: BASE, to: PlainDate.addDays(BASE, 36_600).unwrap() });
+    const days = (r: DateRange) => daysOf(r).map(iso);
+    const between = (lo: number, hi: number) => allDays.filter((d) => d >= lo && d <= hi).map(iso);
     fc.assert(
       fc.property(arbDate, arbDate, (a, b) => {
-        const days = (r: DateRange) => daysOf(r).map(iso);
-        const between = (lo: number, hi: number) =>
-          daysOf({ from: BASE, to: PlainDate.addDays(BASE, 36_600).unwrap() })
-            .filter((d) => d >= lo && d <= hi)
-            .map(iso);
         expect(days(DateRange.fromUntil(a, b))).toEqual(between(a, b - 1));
         expect(days(DateRange.afterThrough(a, b))).toEqual(between(a + 1, b));
         expect(days(DateRange.between(a, b))).toEqual(between(a + 1, b - 1));

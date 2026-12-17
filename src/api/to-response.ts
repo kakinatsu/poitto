@@ -1,15 +1,24 @@
 // ドメインの値を、contract の応答の形に詰め替える（coding-guide §4.2：ドメインの値をそのまま JSON にしない）
 
+import type {
+  BudgetBox as BudgetBoxResponse,
+  CycleBudgetBox as CycleBudgetBoxResponse,
+} from "../contract/budget-box";
+import type { Card as CardResponse } from "../contract/card";
 import type { Category as CategoryResponse } from "../contract/category";
-import type { GetDashboardResponse } from "../contract/dashboard";
-import type { Expense as ExpenseResponse } from "../contract/expense";
+import type { DashboardBox, GetDashboardResponse } from "../contract/dashboard";
+import type { Expense as ExpenseResponse, RecordExpenseResponse } from "../contract/expense";
 import type { RecurringCost as RecurringCostResponse } from "../contract/recurring-cost";
 import type { GetSettingsResponse } from "../contract/settings";
 import type { SetUpResponse } from "../contract/setup";
+import type { BudgetBox, CycleBudgetBox } from "../domain/budget/budget-box";
+import type { BoxView } from "../domain/budget/dashboard";
 import type { Instant } from "../domain/calendar/instant";
 import { PlainDate } from "../domain/calendar/plain-date";
+import type { Card } from "../domain/card/card";
 import type { Category } from "../domain/category/category";
 import type { Expense } from "../domain/expense/expense";
+import type { NonEmptyText } from "../domain/non-empty-text";
 import {
   annualReserveInstallment,
   type RecurringCostEntry,
@@ -17,7 +26,8 @@ import {
 import type { Settings } from "../domain/settings/settings";
 import type { SweepRule } from "../domain/settlement/sweep-rule";
 import type { Dashboard } from "../usecase/dashboard/get-dashboard";
-import type { SetupState } from "../usecase/ports";
+import type { RecordedExpenseWithBox } from "../usecase/expense/record-expense";
+import type { SetUpResult } from "../usecase/ports";
 
 const instant = (i: Instant): string => new Date(i).toISOString();
 const date = (d: PlainDate): string => PlainDate.toIsoString(d);
@@ -37,30 +47,70 @@ export const settingsResponse = (s: Settings): GetSettingsResponse => ({
   payday: s.payday,
   reminderOffsetDays: s.reminderOffsetDays,
   defaultSalary: s.defaultSalary,
-  variableBudget: s.variableBudget,
-  dailyCapAmount: s.dailyCapAmount,
   pushEnabled: s.pushEnabled,
-  externalPaymentLabel: s.externalPaymentLabel,
   shortcutDefaultCategoryId: s.shortcutDefaultCategoryId,
   sweepRule: sweepRuleResponse(s.sweepRule),
 });
 
-export const setUpResponse = (state: SetupState): SetUpResponse => ({
-  settings: settingsResponse(state.settings),
+export const budgetBoxResponse = (box: BudgetBox): BudgetBoxResponse => {
+  switch (box.kind) {
+    case "weekday":
+      return {
+        id: box.id,
+        kind: "weekday",
+        name: box.name,
+        dailyAmount: box.dailyAmount,
+      };
+    case "period":
+      return {
+        id: box.id,
+        kind: "period",
+        name: box.name,
+        cycleAmount: box.cycleAmount,
+      };
+  }
+};
+
+export const cycleBudgetBoxResponse = (box: CycleBudgetBox): CycleBudgetBoxResponse => {
+  switch (box.kind) {
+    case "weekday":
+      return {
+        kind: "weekday",
+        budgetBoxId: box.budgetBoxId,
+        dailyAmount: box.dailyAmount,
+        cycleAmount: box.cycleAmount,
+      };
+    case "period":
+      return {
+        kind: "period",
+        budgetBoxId: box.budgetBoxId,
+        cycleAmount: box.cycleAmount,
+      };
+  }
+};
+
+export const cardResponse = (card: Card): CardResponse => ({
+  id: card.id,
+  name: card.name,
+  archived: card.archivedAt !== null,
+});
+
+export const setUpResponse = (result: SetUpResult): SetUpResponse => ({
+  settings: settingsResponse(result.settings),
+  budgetBoxes: result.budgetBoxes.map(budgetBoxResponse),
+  cards: result.cards.map(cardResponse),
   cycle: {
-    id: state.cycle.id,
-    startedAt: instant(state.cycle.startedAt),
-    debitOpeningBalance: state.cycle.debitOpeningBalance,
-    variableBudget: state.cycle.variableBudget,
+    id: result.cycle.id,
+    startedAt: instant(result.cycle.startedAt),
+    openingNetBalance: result.cycle.openingNetBalance,
+    boxes: result.cycle.boxes.map(cycleBudgetBoxResponse),
   },
 });
 
 export const categoryResponse = (c: Category): CategoryResponse => ({
   id: c.id,
   name: c.name,
-  defaultPaymentKind: c.defaultPaymentKind,
-  cycleLimit: c.cycleLimit,
-  countsTowardDailyCap: c.countsTowardDailyCap,
+  budgetBoxId: c.budgetBoxId,
   archived: c.archivedAt !== null,
 });
 
@@ -68,39 +118,67 @@ export const expenseResponse = (e: Expense): ExpenseResponse => ({
   id: e.id,
   createdAt: instant(e.createdAt),
   occurredOn: date(e.occurredOn),
-  amount: e.amount,
+  amount: e.spent.amount,
+  pointsUsed: e.spent.pointsUsed,
   categoryId: e.categoryId,
-  paymentKind: e.paymentKind,
   memo: e.memo,
   source: e.source,
 });
 
+export const dashboardBoxResponse = (box: BoxView, name: NonEmptyText): DashboardBox => {
+  switch (box.kind) {
+    case "weekday":
+      return {
+        kind: "weekday",
+        budgetBoxId: box.budgetBoxId,
+        name,
+        dailyAmount: box.dailyAmount,
+        cycleAmount: box.cycleAmount,
+        today: box.today,
+        cycleRemaining: box.cycleRemaining,
+      };
+    case "period":
+      return {
+        kind: "period",
+        budgetBoxId: box.budgetBoxId,
+        name,
+        cycleAmount: box.cycleAmount,
+        weekAllowance: box.weekAllowance,
+        weekRemaining: box.weekRemaining,
+        cycleRemaining: box.cycleRemaining,
+      };
+  }
+};
+
 export const dashboardResponse = (d: Dashboard): GetDashboardResponse => {
-  const limits = new Map(d.categoryLimits.map((c) => [c.id, c.cycleLimit]));
+  const names = new Map(d.budgetBoxes.map((box) => [box.id, box.name]));
   return {
+    cycleId: d.cycleId,
     today: date(d.today),
     cycleStartedOn: date(d.cycleStartedOn),
     settlementTargetDate: date(d.settlementTargetDate),
-    spendableRemaining: d.view.spendableRemaining,
-    debitTheoreticalBalance: d.view.debitTheoreticalBalance,
-    external: { label: d.externalPaymentLabel, total: d.view.externalTotal },
-    categoryRemaining: d.view.categoryRemaining.map((c) => {
-      const cycleLimit = limits.get(c.categoryId);
-      if (cycleLimit === undefined) {
-        // 残りは枠のあるカテゴリから計算しているので、枠が見つからないのはこのコードの誤り
-        throw new Error(`個別枠が見つかりません（カテゴリ ${c.categoryId}）`);
+    boxes: d.view.boxes.map((box) => {
+      const name = names.get(box.budgetBoxId);
+      if (name === undefined) {
+        throw new Error(`予算の枠が見つかりません（${box.budgetBoxId}）`);
       }
-      return { categoryId: c.categoryId, cycleLimit, remaining: c.remaining, over: c.over };
+      return dashboardBoxResponse(box, name);
     }),
-    dailyCap:
-      d.view.dailyCap === null || d.dailyCapAmount === null
-        ? null
-        : {
-            amount: d.dailyCapAmount,
-            todayRemaining: d.view.dailyCap.todayRemaining,
-            weekRemaining: d.view.dailyCap.weekRemaining,
-          },
-    pace: d.view.pace,
+    settlementDue: d.view.settlementDue,
+  };
+};
+
+export const recordedExpenseResponse = (
+  recorded: RecordedExpenseWithBox,
+): RecordExpenseResponse => {
+  const box = recorded.boxes.find((b) => b.budgetBoxId === recorded.budgetBoxId);
+  const master = recorded.budgetBoxes.find((b) => b.id === recorded.budgetBoxId);
+  if (box === undefined || master === undefined) {
+    throw new Error(`予算の枠が見つかりません（${recorded.budgetBoxId}）`);
+  }
+  return {
+    expense: expenseResponse(recorded.expense),
+    box: dashboardBoxResponse(box, master.name),
   };
 };
 
@@ -109,6 +187,7 @@ export const recurringCostResponse = (cost: RecurringCostEntry): RecurringCostRe
     id: cost.id,
     name: cost.name,
     costGroup: cost.costGroup,
+    chargeDay: cost.chargeDay,
     archived: cost.archivedAt !== null,
   };
   switch (cost.kind) {

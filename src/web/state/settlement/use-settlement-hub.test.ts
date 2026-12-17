@@ -19,23 +19,36 @@ const requestUrl = (input: RequestInfo | URL): string =>
 const sampleSettlement = (overrides?: Partial<CompletedSettlement>): CompletedSettlement => ({
   id: 10,
   cycleId: 2,
+  startedAt: "2026-11-25T00:00:00.000Z",
   completedAt: "2026-12-25T15:30:00.000Z",
+  payMonth: { year: 2026, month: 12 },
   input: {
     salary: 250_000,
     extraIncome: 0,
     extraIncomeMemo: null,
     costLines: [],
-    debitActualBalance: 18_000,
-    external: { recordedTotal: 8000, actual: 8000 },
+    balances: {
+      main: 100_000,
+      debit: 18_000,
+      suica: 0,
+      paypay: 0,
+      cash: 0,
+      cards: [],
+    },
     nextVariableBudget: 50_000,
   },
   result: {
-    debitSpent: 32_000,
+    netBalance: 118_000,
+    chargedCostTotal: 70_000,
+    previousOutflow: 0,
+    expectedNetBalance: 120_000,
     unrecordedAmount: 2000,
-    mainSurplus: 50_000,
-    variableSurplus: 10_000,
+    flowSweep: 50_000,
+    mainRequired: 70_000,
     totalSweep: 60_000,
     debitRefill: 32_000,
+    mainRemaining: 30_000,
+    sweepReduction: 0,
     allocation: { kind: "surplus", extraRepayment: 18_000, savings: 42_000 },
   },
   transfers: [
@@ -59,16 +72,14 @@ const makeDraftSummaryResponse = (currentStep: number) => ({
   step1: { salary: 250_000, defaultSalary: 250_000, extraIncome: 0, extraIncomeMemo: null },
   step2: { lines: [], previousActuals: [], occasionalHints: [], renewalReminders: [] },
   step3: {
-    debitOpeningBalance: 50_000,
-    topUpTotal: 0,
-    debitRecordedTotal: 0,
-    debitTheoreticalBalance: 50_000,
-    actualBalance: null,
+    balances: null,
+    stale: false,
+    cardsChanged: false,
+    activeCards: [],
   },
-  step4: { recordedTotal: 0, byCategory: [], confirmed: null },
   nextVariableBudget: 50_000,
   sweepRule: { kind: "savings_only" as const },
-  preview: { kind: "not_ready" as const, errors: [{ type: "DebitBalanceMissing" as const }] },
+  preview: { kind: "not_ready" as const, errors: [{ type: "BalancesMissing" as const }] },
 });
 
 describe("useSettlementHub（精算ハブ・振替チェック・直近取り消しの状態管理）", () => {
@@ -314,7 +325,9 @@ describe("useSettlementHub（精算ハブ・振替チェック・直近取り消
       await result.current.confirmUndo();
     });
     expect(result.current.undoConfirmOpen).toBe(false);
-    expect(result.current.bannerError).toContain("次のサイクルにすでに支出または途中補充");
+    expect(result.current.bannerError).toContain(
+      "次のサイクルにすでに支出があるため取り消せません",
+    );
     expect(result.current.bannerReload).toBe(false);
 
     undoMode = "undo_conflict";

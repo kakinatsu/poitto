@@ -8,35 +8,35 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 const dashboard = {
+  cycleId: 1,
   today: "2026-12-10",
   cycleStartedOn: "2026-11-25",
   settlementTargetDate: "2026-12-25",
-  spendableRemaining: 10000,
-  debitTheoreticalBalance: 12000,
-  external: { label: "Suica", total: 1000 },
-  categoryRemaining: [],
-  dailyCap: null,
-  pace: { kind: "on_track" as const, daysLeft: 15, perDay: 666 },
+  boxes: [
+    {
+      kind: "period" as const,
+      budgetBoxId: 2,
+      name: "それ以外",
+      cycleAmount: 50_000,
+      weekAllowance: 12_000,
+      weekRemaining: 12_000,
+      cycleRemaining: 10_000,
+    },
+  ],
+  settlementDue: false,
 };
 const categories = [
-  { id: 1, name: "旧カテゴリ", archived: true },
-  { id: 2, name: "食費", archived: false },
-].map((c) => ({ ...c, defaultPaymentKind: "debit", countsTowardDailyCap: true, cycleLimit: null }));
+  { id: 1, name: "旧カテゴリ", archived: true, budgetBoxId: 2 },
+  { id: 2, name: "食費", archived: false, budgetBoxId: 2 },
+];
 const expense = {
   id: 30,
   amount: 890,
+  pointsUsed: 0,
   memo: "保存済み",
   categoryId: 1,
-  paymentKind: "external",
   createdAt: "2026-12-10T09:00:00.000Z",
-  source: "shortcut",
-  occurredOn: dashboard.today,
-};
-const topUp = {
-  createdAt: "2026-12-10T21:00:00.000Z",
-  id: 3,
-  amount: 1200,
-  memo: null,
+  source: "shortcut" as const,
   occurredOn: dashboard.today,
 };
 const setup = (mutation: (url: string, init: RequestInit) => Response = () => Response.error()) => {
@@ -48,8 +48,7 @@ const setup = (mutation: (url: string, init: RequestInit) => Response = () => Re
       if (response.status === 204) removed = true;
       return response;
     }
-    if (url.endsWith("/expenses")) return Response.json({ expenses: [expense] });
-    if (url.endsWith("/top-ups")) return Response.json({ topUps: removed ? [] : [topUp] });
+    if (url.endsWith("/expenses")) return Response.json({ expenses: removed ? [] : [expense] });
     return Response.json({ categories });
   });
   vi.stubGlobal("fetch", fetcher);
@@ -71,17 +70,15 @@ const click = (name: string | RegExp) => fireEvent.click(screen.getByRole("butto
 const change = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 describe("明細と記録の入口", () => {
-  it("同日の登録時刻降順、保存済みのアーカイブ名・SC・支払方法、カテゴリだけの変更を確認する", async () => {
+  it("同日の登録時刻降順、保存済みのアーカイブ名・SC、カテゴリだけの変更を確認する", async () => {
     const mutation = vi.fn(() => Response.json({ ...expense, categoryId: 2 }));
     const { refresh } = setup(mutation);
-    await screen.findByText("支出 1 件・途中補充 1 件");
+    await screen.findByText("支出 1 件");
     const rows = within(screen.getByRole("main")).getAllByRole("button");
-    expect(rows[0]?.textContent).toContain("+1,200円");
-    expect(rows[1]?.textContent).toContain("旧カテゴリSuicaSC");
+    expect(rows[0]?.textContent).toContain("旧カテゴリSC");
     click(/旧カテゴリ/);
     expect(screen.getByRole("button", { name: "保存" }).hasAttribute("disabled")).toBe(true);
     click("食費");
-    expect(screen.getByRole("button", { name: "Suica" }).getAttribute("aria-pressed")).toBe("true");
     click("保存");
     await waitFor(() => expect(refresh).toHaveBeenCalledOnce());
     expect(mutation).toHaveBeenCalledWith(
@@ -99,12 +96,10 @@ describe("明細と記録の入口", () => {
           : Response.json({
               expenses: [
                 { ...expense, createdAt: "2026-12-11T00:00:00.000Z", occurredOn: "2026-12-01" },
-                { ...expense, id: 1, createdAt: topUp.createdAt },
+                { ...expense, id: 1, createdAt: "2026-12-10T21:00:00.000Z" },
               ],
             });
-      return url.endsWith("/categories")
-        ? Response.json({ categories })
-        : Response.json({ topUps: [topUp] });
+      return Response.json({ categories });
     });
     vi.stubGlobal("fetch", fetcher);
     render(
@@ -121,10 +116,9 @@ describe("明細と記録の入口", () => {
     expect(screen.queryByText("このサイクルの記録はまだありません")).toBeNull();
     failed.mockReturnValue(false);
     click("もう一度読み込む");
-    await screen.findByText("支出 2 件・途中補充 1 件");
+    await screen.findByText("支出 2 件");
     const rows = within(screen.getByRole("main")).getAllByRole("button");
     expect(rows[0]?.textContent).toContain("旧カテゴリ");
-    expect(rows[1]?.textContent).toContain("+1,200円");
     expect(screen.getAllByRole("heading", { level: 2 }).map((node) => node.textContent)).toEqual([
       "12月10日(木)",
       "12月1日(火)",
@@ -137,67 +131,29 @@ describe("明細と記録の入口", () => {
     const { refresh, navigate } = setup(() =>
       Response.json({ error: { type: "NotSetUp" } }, { status: 409 }),
     );
-    fireEvent.click(await screen.findByRole("button", { name: /メイン → デビット/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /旧カテゴリ/ }));
     change("金額", "1201");
     click("保存");
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("/setup"));
     expect(refresh).toHaveBeenCalledOnce();
   });
-  it("削除をやめれば通信せず、確定した補充だけを削除して一覧を更新する", async () => {
+  it("削除をやめれば通信せず、確定した支出だけを削除して一覧を更新する", async () => {
     const mutation = vi.fn(() => new Response(null, { status: 204 }));
     const { refresh } = setup(mutation);
-    fireEvent.click(await screen.findByRole("button", { name: /メイン → デビット/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /旧カテゴリ/ }));
     click("削除");
     click("やめる");
     expect(mutation).not.toHaveBeenCalled();
     click("削除");
     click("削除する");
-    expect(await screen.findByText("支出 1 件・途中補充 0 件")).toBeDefined();
+    expect(await screen.findByText("支出 0 件")).toBeDefined();
     expect(refresh).toHaveBeenCalledOnce();
     expect(mutation).toHaveBeenCalledWith(
-      expect.stringMatching(/top-ups\/3$/),
+      expect.stringMatching(/expenses\/30$/),
       expect.objectContaining({ method: "DELETE" }),
     );
   });
-  it("途中補充の入力を切替・失敗後にも保持し、再送成功で閉じる", async () => {
-    const mutation = vi
-      .fn()
-      .mockImplementationOnce(() =>
-        Response.json(
-          { error: { type: "AboveTotalLimit", scope: "cycle_top_ups" } },
-          { status: 422 },
-        ),
-      )
-      .mockImplementation(() => Response.json(topUp, { status: 201 }));
-    const { refresh } = setup(mutation);
-    await screen.findByText("支出 1 件・途中補充 1 件");
-    click("記録");
-    click("途中補充");
-    expect(screen.getByLabelText("発生日").getAttribute("value")).toBe(dashboard.today);
-    change("金額", "0");
-    click("補充を記録する");
-    expect(await screen.findByRole("alert")).toBeDefined();
-    expect(mutation).not.toHaveBeenCalled();
-    change("金額", "１，２００円");
-    change("メモ（任意）", "補充メモ");
-    click("支出");
-    click("途中補充");
-    click("補充を記録する");
-    expect(await screen.findByText(/途中補充の合計が上限/)).toBeDefined();
-    expect(screen.getByLabelText("メモ（任意）").getAttribute("value")).toBe("補充メモ");
-    click("補充を記録する");
-    expect(await screen.findByText("途中補充を記録しました")).toBeDefined();
-    expect(screen.queryByRole("dialog")).toBeNull();
-    expect(refresh).toHaveBeenCalledOnce();
-    expect(mutation).toHaveBeenLastCalledWith(
-      expect.stringMatching(/top-ups$/),
-      expect.objectContaining({
-        method: "POST",
-        body: JSON.stringify({ amount: 1200, occurredOn: dashboard.today, memo: "補充メモ" }),
-      }),
-    );
-  });
-  it("補充の編集で日付の許容範囲を表示し、通信不能時は再読込後に入力へ戻れる", async () => {
+  it("編集で日付の許容範囲を表示し、通信不能時は再読込後に入力へ戻れる", async () => {
     const mutation = vi
       .fn()
       .mockImplementationOnce(() =>
@@ -213,9 +169,9 @@ describe("明細と記録の入口", () => {
         ),
       )
       .mockImplementationOnce(() => Response.error())
-      .mockImplementation(() => Response.json({ ...topUp, memo: "再入力" }));
+      .mockImplementation(() => Response.json({ ...expense, memo: "再入力" }));
     setup(mutation);
-    fireEvent.click(await screen.findByRole("button", { name: /メイン → デビット/ }));
+    fireEvent.click(await screen.findByRole("button", { name: /旧カテゴリ/ }));
     change("メモ（任意）", "再入力");
     click("保存");
     expect(await screen.findByText(/12月1日.*12月10日/)).toBeDefined();
@@ -226,7 +182,7 @@ describe("明細と記録の入口", () => {
     click("保存");
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(mutation).toHaveBeenLastCalledWith(
-      expect.stringMatching(/top-ups\/3$/),
+      expect.stringMatching(/expenses\/30$/),
       expect.objectContaining({ body: '{"memo":"再入力"}' }),
     );
   });

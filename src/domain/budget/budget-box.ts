@@ -74,3 +74,61 @@ export const variableBudget = (
   Yen.sumBounded(boxes.map((box) => box.cycleAmount)).mapError(
     (): CycleBudgetBoxError => ({ type: "AboveTotalLimit" }),
   );
+
+/** すべての枠のサイクル額と、その合計をまとめて求める */
+export const buildCycleBudgetBoxes = (
+  boxes: readonly BudgetBox[],
+  start: PlainDate,
+  target: PlainDate,
+): Result<
+  { readonly boxes: readonly CycleBudgetBox[]; readonly total: BoundedYen },
+  CycleBudgetBoxError
+> =>
+  Result.all(boxes.map((box) => cycleBudgetBox(box, start, target))).andThen((built) =>
+    variableBudget(built).map((total) => ({ boxes: built, total })),
+  );
+
+/** 予算の枠の一覧の更新で送られた 1 件（domain-design §7.1）。追加・削除や型の変更はしない */
+export type BudgetBoxInput = {
+  readonly id: BudgetBoxId;
+  readonly name: NonEmptyText;
+  readonly amount: BoundedYen;
+};
+
+export type BudgetBoxWrite = BudgetBoxInput;
+
+export type BudgetBoxUpdateError =
+  | { readonly type: "UnknownBudgetBoxId"; readonly id: BudgetBoxId }
+  | { readonly type: "BudgetBoxIdDuplicated"; readonly id: BudgetBoxId }
+  | { readonly type: "BudgetBoxMissing"; readonly id: BudgetBoxId }
+  | { readonly type: "BudgetBoxNameDuplicated"; readonly name: NonEmptyText };
+
+/**
+ * 予算の枠の更新（PUT /api/budget-boxes、domain-design §7.1）を検証する。
+ * 既存のすべての枠を過不足なく送らせ、名前と額だけを更新する（並び順や型は変えない）。
+ */
+export const planBudgetBoxUpdate = (
+  current: readonly BudgetBox[],
+  inputs: readonly BudgetBoxInput[],
+): Result<readonly BudgetBoxWrite[], BudgetBoxUpdateError> => {
+  const existingIds = new Set(current.map((b) => b.id));
+  const sentIds = inputs.map((input) => input.id);
+  const unknown = sentIds.find((id) => !existingIds.has(id));
+  if (unknown !== undefined) {
+    return Result.err({ type: "UnknownBudgetBoxId", id: unknown });
+  }
+  const duplicatedId = sentIds.find((id, i) => sentIds.indexOf(id) !== i);
+  if (duplicatedId !== undefined) {
+    return Result.err({ type: "BudgetBoxIdDuplicated", id: duplicatedId });
+  }
+  const missing = current.find((b) => !sentIds.includes(b.id));
+  if (missing !== undefined) {
+    return Result.err({ type: "BudgetBoxMissing", id: missing.id });
+  }
+  const names = inputs.map((input) => input.name);
+  const duplicatedName = names.find((n, i) => names.indexOf(n) !== i);
+  if (duplicatedName !== undefined) {
+    return Result.err({ type: "BudgetBoxNameDuplicated", name: duplicatedName });
+  }
+  return Result.ok(inputs);
+};

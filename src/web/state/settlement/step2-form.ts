@@ -8,13 +8,6 @@ import { parseYen } from "../../format/yen";
 
 export type CostGroupKey = CostGroup;
 
-export type Step2PreStartRow = {
-  readonly key: string;
-  readonly kind: "pre_start";
-  readonly name: string;
-  readonly amountText: string;
-};
-
 export type Step2VariableRow = {
   readonly key: string;
   readonly kind: "variable";
@@ -57,7 +50,6 @@ export type Step2AdhocRow = {
 };
 
 export type Step2Row =
-  | Step2PreStartRow
   | Step2VariableRow
   | Step2OccasionalRow
   | Step2FixedOrAnnualRow
@@ -95,13 +87,6 @@ const rowFromLine = (
   renewalReminders: ReadonlySet<number>,
 ): Step2Row => {
   switch (line.source.kind) {
-    case "pre_start":
-      return {
-        key: "pre_start",
-        kind: "pre_start",
-        name: line.name,
-        amountText: line.state === "confirmed" ? String(line.amount) : "",
-      };
     case "adhoc":
       return {
         key: `adhoc-${index}`,
@@ -183,9 +168,7 @@ export const countUnconfirmedStep2 = (rows: readonly Step2Row[]): number =>
 
 export const unconfirmedStep2Names = (rows: readonly Step2Row[]): readonly string[] =>
   rows.flatMap((row) =>
-    (row.kind === "pre_start" || row.kind === "variable") && row.amountText.trim() === ""
-      ? [row.name]
-      : [],
+    row.kind === "variable" && row.amountText.trim() === "" ? [row.name] : [],
   );
 
 export const renewalReminderNames = (rows: readonly Step2Row[]): readonly string[] =>
@@ -243,13 +226,7 @@ export const toggleStep2Occasional = (
   rowErrors: omitError(state.rowErrors, key),
 });
 
-export const setStep2PreStartZero = (state: Step2FormState): Step2FormState => {
-  const preStart = state.rows.find((row) => row.kind === "pre_start");
-  if (preStart === undefined) {
-    return state;
-  }
-  return updateStep2RowAmount(state, preStart.key, "0");
-};
+export const setStep2PreStartZero = (state: Step2FormState): Step2FormState => state;
 
 export const setStep2AdhocName = (state: Step2FormState, name: string): Step2FormState => ({
   ...state,
@@ -342,15 +319,6 @@ const buildLine = (
   | { readonly ok: true; readonly line: CostLineInput }
   | { readonly ok: false; readonly message: string } => {
   switch (row.kind) {
-    case "pre_start": {
-      if (row.amountText.trim() === "") {
-        return { ok: true, line: { kind: "pre_start", amount: null } };
-      }
-      const parsed = parseInputAmount(row.amountText);
-      return parsed === null
-        ? { ok: false, message: AMOUNT_ERROR }
-        : { ok: true, line: { kind: "pre_start", amount: parsed } };
-    }
     case "variable": {
       if (row.amountText.trim() === "") {
         return {

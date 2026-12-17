@@ -2,7 +2,7 @@ import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { z } from "zod";
 import type { CostLineInput as LineRequest } from "../../contract/cost-line";
-import { CompleteSettlementResponse, UndoLastSettlementRequest } from "../../contract/settlement";
+import { UndoLastSettlementRequest } from "../../contract/settlement";
 import {
   CompleteSettlementRequest,
   SettlementStepParams,
@@ -10,7 +10,6 @@ import {
   UpdateSettlementStep1Request,
   UpdateSettlementStep2Request,
   UpdateSettlementStep3Request,
-  UpdateSettlementStep4Request,
 } from "../../contract/settlement-draft";
 import {
   completeSettlement,
@@ -20,26 +19,31 @@ import {
   getSettlementDraft,
   type SettlementDeps,
   startSettlement,
-  updateSettlementStep,
 } from "../../usecase/settlement/settlement-draft";
-import type { CostLineInput, DraftStepInput } from "../../usecase/settlement/settlement-step";
+import {
+  type Step2LineInput,
+  updateStep1,
+  updateStep2,
+  updateStep3,
+} from "../../usecase/settlement/settlement-step";
 import { invalidRequest, toFailure } from "../error-response";
 import { fail } from "../respond";
-import { confirmedCostLines, settlementDraftResponse } from "../settlement-response";
-import { toAmount, toBoundedAmount, toId, toText } from "../to-domain";
+import { completedSettlementResponse, settlementDraftResponse } from "../settlement-response";
+import { toAmount, toId, toText } from "../to-domain";
 
-const lineInput = (input: LineRequest): CostLineInput => {
+const lineInput = (input: LineRequest): Step2LineInput => {
   switch (input.kind) {
     case "recurring_cost":
       return {
         kind: input.kind,
-        id: toId<"RecurringCost">(input.recurringCostId),
-        amount: input.amount.entry === "manual" ? toAmount(input.amount.value) : null,
+        recurringCostId: toId<"RecurringCost">(input.recurringCostId),
+        amount:
+          input.amount.entry === "manual"
+            ? { entry: "manual", value: toAmount(input.amount.value) }
+            : { entry: "master" },
       };
     case "adhoc":
       return { kind: input.kind, name: toText(input.name), amount: toAmount(input.amount) };
-    case "pre_start":
-      return { kind: input.kind, amount: input.amount === null ? null : toAmount(input.amount) };
   }
 };
 
@@ -48,62 +52,7 @@ const stepRequest = z.union([
   UpdateSettlementStep1Request,
   UpdateSettlementStep2Request,
   UpdateSettlementStep3Request,
-  UpdateSettlementStep4Request,
 ]);
-
-const stepInput = (step: SettlementStepParams["step"], raw: unknown) => {
-  switch (step) {
-    case "1": {
-      const parsed = UpdateSettlementStep1Request.safeParse(raw);
-      return parsed.success
-        ? ({
-            success: true,
-            data: {
-              step: 1,
-              salary: toAmount(parsed.data.salary),
-              extraIncome: toAmount(parsed.data.extraIncome),
-              extraIncomeMemo:
-                parsed.data.extraIncomeMemo === null ? null : toText(parsed.data.extraIncomeMemo),
-            } satisfies DraftStepInput,
-          } as const)
-        : parsed;
-    }
-    case "2": {
-      const parsed = UpdateSettlementStep2Request.safeParse(raw);
-      return parsed.success
-        ? ({
-            success: true,
-            data: { step: 2, inputs: parsed.data.lines.map(lineInput) } satisfies DraftStepInput,
-          } as const)
-        : parsed;
-    }
-    case "3": {
-      const parsed = UpdateSettlementStep3Request.safeParse(raw);
-      return parsed.success
-        ? ({
-            success: true,
-            data: {
-              step: 3,
-              balance: toAmount(parsed.data.debitActualBalance),
-            } satisfies DraftStepInput,
-          } as const)
-        : parsed;
-    }
-    case "4": {
-      const parsed = UpdateSettlementStep4Request.safeParse(raw);
-      return parsed.success
-        ? ({
-            success: true,
-            data: {
-              step: 4,
-              recordedTotal: toBoundedAmount(parsed.data.recordedTotal),
-              actual: toBoundedAmount(parsed.data.externalActual),
-            } satisfies DraftStepInput,
-          } as const)
-        : parsed;
-    }
-  }
-};
 
 export const settlementDraftRoutes = (deps: SettlementDeps) =>
   new Hono()
@@ -114,32 +63,9 @@ export const settlementDraftRoutes = (deps: SettlementDeps) =>
       ),
       async (c) => {
         const completed = await completeSettlement(deps, c.req.valid("json").acknowledged);
-        if (completed.isErr()) return fail(c, toFailure(completed.error));
-        const { draft, ready, result, transferIds, now, recordedTotal } = completed.value;
-        const { transfers, ...summary } = result;
-        return c.json(
-          CompleteSettlementResponse.parse({
-            id: draft.id,
-            cycleId: draft.cycleId,
-            completedAt: new Date(now).toISOString(),
-            input: {
-              salary: ready.salary,
-              extraIncome: ready.extraIncome,
-              extraIncomeMemo: draft.extraIncomeMemo,
-              costLines: confirmedCostLines(draft.costLines),
-              debitActualBalance: ready.debitActualBalance,
-              external: { recordedTotal, actual: ready.externalActual },
-              nextVariableBudget: ready.nextVariableBudget,
-            },
-            result: summary,
-            transfers: transfers.map((transfer, i) => ({
-              ...transfer,
-              id: transferIds[i],
-              checkedAt: null,
-            })),
-          }),
-          200,
-        );
+        return completed.isOk()
+          ? c.json(completedSettlementResponse(completed.value), 200)
+          : fail(c, toFailure(completed.error));
       },
     )
     .post(
@@ -181,13 +107,48 @@ export const settlementDraftRoutes = (deps: SettlementDeps) =>
         r.success ? undefined : fail(c, invalidRequest(r.error)),
       ),
       async (c) => {
-        const parsed = stepInput(c.req.valid("param").step, c.req.valid("json"));
-        if (!parsed.success) {
-          return fail(c, invalidRequest(parsed.error));
+        const step = c.req.valid("param").step;
+        const raw = c.req.valid("json");
+        switch (step) {
+          case "1": {
+            const parsed = UpdateSettlementStep1Request.safeParse(raw);
+            if (!parsed.success) return fail(c, invalidRequest(parsed.error));
+            const r = await updateStep1(deps, {
+              salary: toAmount(parsed.data.salary),
+              extraIncome: toAmount(parsed.data.extraIncome),
+              extraIncomeMemo:
+                parsed.data.extraIncomeMemo === null ? null : toText(parsed.data.extraIncomeMemo),
+            });
+            return r.isOk()
+              ? c.json(settlementDraftResponse(r.value), 200)
+              : fail(c, toFailure(r.error));
+          }
+          case "2": {
+            const parsed = UpdateSettlementStep2Request.safeParse(raw);
+            if (!parsed.success) return fail(c, invalidRequest(parsed.error));
+            const r = await updateStep2(deps, parsed.data.lines.map(lineInput));
+            return r.isOk()
+              ? c.json(settlementDraftResponse(r.value), 200)
+              : fail(c, toFailure(r.error));
+          }
+          case "3": {
+            const parsed = UpdateSettlementStep3Request.safeParse(raw);
+            if (!parsed.success) return fail(c, invalidRequest(parsed.error));
+            const r = await updateStep3(deps, {
+              main: toAmount(parsed.data.main),
+              debit: toAmount(parsed.data.debit),
+              suica: toAmount(parsed.data.suica),
+              paypay: toAmount(parsed.data.paypay),
+              cash: toAmount(parsed.data.cash),
+              cards: parsed.data.cards.map((card) => ({
+                cardId: toId<"Card">(card.cardId),
+                unpaid: toAmount(card.unpaid),
+              })),
+            });
+            return r.isOk()
+              ? c.json(settlementDraftResponse(r.value), 200)
+              : fail(c, toFailure(r.error));
+          }
         }
-        const result = await updateSettlementStep(deps, parsed.data);
-        return result.isOk()
-          ? c.json(settlementDraftResponse(result.value), 200)
-          : fail(c, toFailure(result.error));
       },
     );

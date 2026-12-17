@@ -47,8 +47,8 @@ describe("useCategorySetup（初期カテゴリ登録の状態管理）", () => 
     const [, init] = fetchMock.mock.calls[0] ?? [];
     const sent = UpdateCategoriesRequest.parse(JSON.parse(String(init?.body)));
     expect(sent.categories).toHaveLength(7);
-    expect(sent.categories[0]).toMatchObject({ name: "食費", defaultPaymentKind: "external" });
-    expect(sent.categories[6]).toMatchObject({ name: "趣味", defaultPaymentKind: "debit" });
+    expect(sent.categories[0]).toMatchObject({ name: "食費", budgetBoxId: 2 });
+    expect(sent.categories[6]).toMatchObject({ name: "趣味", budgetBoxId: 2 });
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 

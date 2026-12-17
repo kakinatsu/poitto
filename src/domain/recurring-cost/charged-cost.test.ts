@@ -10,11 +10,11 @@ import { Yen } from "../money/yen";
 import { NonEmptyText } from "../non-empty-text";
 import {
   annualReserveBalance,
-  type ConfirmedCostLine,
   chargedCostTotal,
   pendingCostTotal,
   type ReserveHistory,
 } from "./charged-cost";
+import type { ConfirmedCostLine } from "./cost-line";
 
 const date = (y: number, m: number, d: number): PlainDate => PlainDate.of(y, m, d).unwrap();
 const bounded = (n: number) => Yen.bounded(n).unwrap();

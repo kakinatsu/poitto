@@ -10,17 +10,21 @@ import { type BudgetBoxId, type CardId, type CycleId, Id, type RecurringCostId }
 import { RatioBp } from "../money/ratio-bp";
 import { type BoundedYen, type SignedBoundedYen, Yen } from "../money/yen";
 import { NonEmptyText } from "../non-empty-text";
-import type { ConfirmedCostLine, CostLine, ReserveHistory } from "../recurring-cost/charged-cost";
-import type { PreviousActuals } from "../recurring-cost/cost-line";
+import type { ReserveHistory } from "../recurring-cost/charged-cost";
+import type { ConfirmedCostLine, CostLine, PreviousActuals } from "../recurring-cost/cost-line";
 import { Balances } from "./balances";
-import { computeSettlement, type SettlementResult } from "./net-compute-settlement";
+import {
+  computeSettlement,
+  restoreDerivedTotals,
+  type SettlementResult,
+} from "./compute-settlement";
 import {
   type Acknowledged,
   type CompletionContext,
   type CompletionError,
   ReadySettlement,
-} from "./net-ready-settlement";
-import type { SettlementDraft } from "./net-settlement-draft";
+} from "./ready-settlement";
+import type { SettlementDraft } from "./settlement-draft";
 import type { SweepRule } from "./sweep-rule";
 
 // 数値はすべて要件 §6 の計算トレースのダミー値（architecture §4.2）
@@ -750,5 +754,62 @@ describe("ReadySettlement.validateForCompletion（要件 §5.3、domain-design �
       r.nextVariableBudget,
     ]).toEqual([true, date(2026, 12, 28), ratio30, 50_000, 50_000]);
     expect(r.costLines).toEqual(example1.lines);
+  });
+});
+
+describe("restoreDerivedTotals（保存しない表示項目の復元）", () => {
+  it("確定結果の保存列から残る額と減らした額を復元できる", () => {
+    fc.assert(
+      fc.property(arbScenario, (scenario) => {
+        const input = ready(scenario);
+        const { flowSweep, debitRefill, totalSweep, mainRemaining, sweepReduction } =
+          computeSettlement(input);
+        expect(
+          restoreDerivedTotals({ main: input.balances.main, flowSweep, debitRefill, totalSweep }),
+        ).toEqual(Result.ok({ mainRemaining, sweepReduction }));
+      }),
+    );
+  });
+
+  it("メイン口座残高・出入り・デビット補充・総スイープから残る額と減らした額を求め直す", () => {
+    expect(
+      restoreDerivedTotals({
+        main: Yen.nonNegative(200_000).unwrap(),
+        flowSweep: Yen.of(52_000).unwrap(),
+        debitRefill: Yen.of(48_000).unwrap(),
+        totalSweep: Yen.of(22_000).unwrap(),
+      }),
+    ).toEqual(Result.ok({ mainRemaining: 130_000, sweepReduction: 30_000 }));
+  });
+
+  it("計算結果が安全な整数の範囲を超える場合は OutOfSafeRange を返す", () => {
+    const max = Yen.nonNegative(Number.MAX_SAFE_INTEGER).unwrap();
+    const min = Yen.of(Number.MIN_SAFE_INTEGER).unwrap();
+    const one = Yen.of(1).unwrap();
+    const zero = Yen.zero;
+    expect(
+      restoreDerivedTotals({
+        main: max,
+        flowSweep: zero,
+        debitRefill: min,
+        totalSweep: zero,
+      }).isErr(),
+    ).toBe(true);
+    expect(
+      restoreDerivedTotals({
+        main: zero,
+        flowSweep: zero,
+        debitRefill: max,
+        totalSweep: one,
+      }).isErr(),
+    ).toBe(true);
+    expect(
+      restoreDerivedTotals({
+        main: zero,
+        flowSweep: min,
+        debitRefill: zero,
+        totalSweep: one,
+      }).isErr(),
+    ).toBe(true);
   });
 });

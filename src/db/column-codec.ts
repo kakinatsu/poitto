@@ -5,7 +5,13 @@ import type { Result } from "better-result";
 import { Instant } from "../domain/calendar/instant";
 import { PlainDate } from "../domain/calendar/plain-date";
 import { type Id, Id as IdOps } from "../domain/ids";
-import { type BoundedYen, type PositiveBoundedYen, Yen } from "../domain/money/yen";
+import {
+  type BoundedYen,
+  type PositiveBoundedYen,
+  type PositiveYen,
+  type SignedBoundedYen,
+  Yen,
+} from "../domain/money/yen";
 import { NonEmptyText } from "../domain/non-empty-text";
 
 /** 確かめに失敗したら、列の名前と値を添えて例外にする */
@@ -19,7 +25,24 @@ export const valid = <T, E>(result: Result<T, E>, column: string): T => {
 export const readId = <K extends string>(n: number, column: string): Id<K> =>
   valid(IdOps.of<K>(n), column);
 
+export const readYen = (n: number, column: string): Yen => valid(Yen.of(n), column);
+
 export const readBounded = (n: number, column: string): BoundedYen => valid(Yen.bounded(n), column);
+
+export const readSignedBounded = (n: number, column: string): SignedBoundedYen =>
+  valid(Yen.signedBounded(n), column);
+
+/** SQL の CHECK で保証された非 NULL 列を取り出す（未達の分岐を増やさない） */
+export const nonNull = <T>(value: T | null, column: string): T => {
+  if (value === null) {
+    throw new Error(`DB の値が不正です（${column}）: null`);
+  }
+  return value;
+};
+
+/** 計算結果や振替の正の額（1円以上、1億円の上限なし） */
+export const readPositiveAmount = (n: number, column: string): PositiveYen =>
+  valid(Yen.positive(n), column);
 
 /** 1 件の入力（1億円以下）として読む */
 export const readInputAmount = (n: number, column: string): BoundedYen =>

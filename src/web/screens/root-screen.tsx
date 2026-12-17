@@ -97,7 +97,7 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
         />
       );
     case "ready": {
-      const settlementNotice = state.dashboard.pace.kind === "settlement_due";
+      const settlementNotice = state.dashboard.settlementDue;
 
       if (path === "/setup" && pendingPathAfterSetup !== null) {
         return <LoadingView />;
@@ -106,7 +106,7 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
       if (path === "/setup/categories") {
         return (
           <CategorySetupScreen
-            externalLabel={state.dashboard.external.label}
+            externalLabel="その他"
             existingCategoryCount={state.categories.length}
             onDone={async () => {
               await app.refresh();
@@ -181,7 +181,7 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
         return (
           <SettlementDetailScreen
             settlementId={settlementDetailId}
-            externalLabel={state.dashboard.external.label}
+            externalLabel="その他"
             onNavigate={onNavigate}
             onNotSetUp={handleNotSetUp}
           />
@@ -215,7 +215,7 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
       if (path === "/settings/categories") {
         return (
           <CategorySettingsScreen
-            externalLabel={state.dashboard.external.label}
+            externalLabel="その他"
             onAppStateChanged={app.refresh}
             onNavigate={onNavigate}
             onNotSetUp={handleNotSetUp}
@@ -252,7 +252,7 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
       if (path === "/settlement/wizard") {
         return (
           <SettlementWizardScreen
-            externalLabel={state.dashboard.external.label}
+            externalLabel="その他"
             categories={state.categories}
             onAppStateChanged={app.refresh}
             onNavigate={onNavigate}

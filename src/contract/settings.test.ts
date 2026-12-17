@@ -1,7 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { GetSettingsResponse, SweepRule, UpdateSettingsRequest } from "./settings";
 
-// 1 つのキーを除いたオブジェクト（必須の項目を確かめるため）
 const omit = (obj: Readonly<Record<string, unknown>>, key: string): Record<string, unknown> =>
   Object.fromEntries(Object.entries(obj).filter(([k]) => k !== key));
 
@@ -9,10 +8,7 @@ const valid = {
   payday: 25,
   reminderOffsetDays: 3,
   defaultSalary: 250_000,
-  variableBudget: 50_000,
-  dailyCapAmount: 1_000,
   pushEnabled: false,
-  externalPaymentLabel: "Suica",
   shortcutDefaultCategoryId: 1,
   sweepRule: { kind: "savings_only" },
 };
@@ -73,21 +69,23 @@ describe("UpdateSettingsRequest・GetSettingsResponse（PUT・GET /api/settings�
   it.each([UpdateSettingsRequest, GetSettingsResponse])("正しい設定を受け付ける", (schema) => {
     expect(schema.parse(valid)).toEqual(valid);
   });
-  it("1日キャップと既定カテゴリは null にできる", () => {
-    const parsed = UpdateSettingsRequest.parse({
-      ...valid,
-      dailyCapAmount: null,
-      shortcutDefaultCategoryId: null,
-    });
-    expect(parsed.dailyCapAmount).toBeNull();
+  it("ショートカット既定カテゴリは null にできる", () => {
+    const parsed = UpdateSettingsRequest.parse({ ...valid, shortcutDefaultCategoryId: null });
     expect(parsed.shortcutDefaultCategoryId).toBeNull();
   });
   it.each(Object.keys(valid))("%s が無いと拒む（部分更新はしない）", (key) => {
     const rest = omit(valid, key);
     expect(UpdateSettingsRequest.safeParse(rest).success).toBe(false);
   });
-  it("知らないキーを拒む", () => {
+  it("知らないキーや消した旧項目を拒む", () => {
     expect(UpdateSettingsRequest.safeParse({ ...valid, paydy: 25 }).success).toBe(false);
+    expect(UpdateSettingsRequest.safeParse({ ...valid, variableBudget: 50_000 }).success).toBe(
+      false,
+    );
+    expect(UpdateSettingsRequest.safeParse({ ...valid, dailyCapAmount: null }).success).toBe(false);
+    expect(
+      UpdateSettingsRequest.safeParse({ ...valid, externalPaymentLabel: "Suica" }).success,
+    ).toBe(false);
   });
   it.each([
     ["payday", 0],
@@ -95,11 +93,9 @@ describe("UpdateSettingsRequest・GetSettingsResponse（PUT・GET /api/settings�
     ["reminderOffsetDays", 28],
     ["defaultSalary", -1],
     ["defaultSalary", 100_000_001],
-    ["variableBudget", 0.5],
-    ["dailyCapAmount", 100_000_001],
     ["pushEnabled", 0],
-    ["externalPaymentLabel", " "],
     ["shortcutDefaultCategoryId", 0],
+    ["sweepRule", {}],
   ])("%s が %j なら拒む", (key, value) => {
     expect(UpdateSettingsRequest.safeParse({ ...valid, [key]: value }).success).toBe(false);
   });

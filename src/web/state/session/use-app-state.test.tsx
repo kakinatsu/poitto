@@ -16,16 +16,23 @@ const wrapper = ({ children }: { readonly children: ReactNode }) => (
 const requestUrl = (input: RequestInfo | URL): string =>
   typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
 
-const makeDashboard = (spendableRemaining: number) => ({
+const makeDashboard = (cycleRemaining: number) => ({
+  cycleId: 1,
   today: "2026-12-10",
   cycleStartedOn: "2026-11-25",
   settlementTargetDate: "2026-12-25",
-  spendableRemaining,
-  debitTheoreticalBalance: spendableRemaining,
-  external: { label: "Suica", total: 1200 },
-  categoryRemaining: [],
-  dailyCap: null,
-  pace: { kind: "on_track" as const, daysLeft: 15, perDay: 1333 },
+  boxes: [
+    {
+      kind: "period" as const,
+      budgetBoxId: 2,
+      name: "それ以外",
+      cycleAmount: 50_000,
+      weekAllowance: 12_000,
+      weekRemaining: 12_000,
+      cycleRemaining,
+    },
+  ],
+  settlementDue: false,
 });
 
 describe("useAppState（SWR によるセッション・ダッシュボード取得）", () => {
@@ -42,17 +49,13 @@ describe("useAppState（SWR によるセッション・ダッシュボード取�
             {
               id: 1,
               name: "食費",
-              defaultPaymentKind: "debit",
-              cycleLimit: null,
-              countsTowardDailyCap: true,
+              budgetBoxId: 2,
               archived: false,
             },
             {
               id: 2,
               name: "旧カテゴリ",
-              defaultPaymentKind: "debit",
-              cycleLimit: null,
-              countsTowardDailyCap: false,
+              budgetBoxId: 2,
               archived: true,
             },
           ],
@@ -66,7 +69,7 @@ describe("useAppState（SWR によるセッション・ダッシュボード取�
 
     await waitFor(() => expect(result.current.state.kind).toBe("ready"));
     if (result.current.state.kind === "ready") {
-      expect(result.current.state.dashboard.spendableRemaining).toBe(42_000);
+      expect(result.current.state.dashboard.boxes[0]?.cycleRemaining).toBe(42_000);
       expect(result.current.state.categories.map((c) => c.name)).toEqual(["食費"]);
     }
 
@@ -76,7 +79,7 @@ describe("useAppState（SWR によるセッション・ダッシュボード取�
     });
     expect(result.current.state.kind).toBe("ready");
     if (result.current.state.kind === "ready") {
-      expect(result.current.state.dashboard.spendableRemaining).toBe(40_800);
+      expect(result.current.state.dashboard.boxes[0]?.cycleRemaining).toBe(40_800);
     }
   });
 

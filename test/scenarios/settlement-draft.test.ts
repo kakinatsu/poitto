@@ -1,10 +1,9 @@
 import { env } from "cloudflare:workers";
 import { beforeAll, describe, expect, it } from "vitest";
 import { ErrorResponse } from "../../src/contract/error";
-import { Expense } from "../../src/contract/expense";
+import { RecordExpenseResponse } from "../../src/contract/expense";
 import { ListRecurringCostsResponse } from "../../src/contract/recurring-cost";
 import { SettlementDraftResponse } from "../../src/contract/settlement-draft";
-import { DebitTopUp } from "../../src/contract/top-up";
 import { jst, useFreshDatabase } from "../integration/deps";
 import { accessToken, createKey, type TestKey } from "./access-token";
 import { buildApp, type Call, caller } from "./app";
@@ -18,12 +17,12 @@ beforeAll(async () => {
 });
 
 const root = "/api/settlement/draft";
-const record = async (call: Call, paymentKind: "debit" | "external", amount: number) => {
+const record = async (call: Call, amount: number, pointsUsed = 0) => {
   const expense = await call("POST", "/api/expenses", {
     occurredOn: "2026-12-10",
     amount,
+    pointsUsed,
     categoryId: 1,
-    paymentKind,
     memo: null,
   });
   expect(expense.status).toBe(201);
@@ -37,8 +36,17 @@ const setup = async () => {
       await call("POST", "/api/setup", {
         defaultSalary: 250_000,
         payday: 25,
-        variableBudget: 50_000,
-        debitOpeningBalance: 20_000,
+        lunchDailyAmount: 0,
+        otherCycleAmount: 50_000,
+        firstCycleOtherAmount: 20_000,
+        balances: {
+          main: 100_000,
+          debit: 20_000,
+          suica: 0,
+          paypay: 0,
+          cash: 0,
+          cards: [{ name: "Aカード", unpaid: 0 }],
+        },
       })
     ).status,
   ).toBe(201);
@@ -49,10 +57,8 @@ const setup = async () => {
           {
             id: null,
             name: "食費",
+            budgetBoxId: 2,
             archived: false,
-            defaultPaymentKind: "debit",
-            countsTowardDailyCap: false,
-            cycleLimit: null,
           },
         ],
       })
@@ -66,6 +72,21 @@ const view = ({ status, body }: Awaited<ReturnType<Call>>) => {
   return SettlementDraftResponse.parse(body);
 };
 
+const balances = (
+  debit = 19_000,
+  cards: readonly { readonly cardId: number; readonly unpaid: number }[] = [
+    { cardId: 1, unpaid: 0 },
+  ],
+  main = 100_000,
+) => ({
+  main,
+  debit,
+  suica: 0,
+  paypay: 0,
+  cash: 0,
+  cards,
+});
+
 const fixed = (id: number | null, name: string, amount: number, archived = false) => ({
   id,
   name,
@@ -73,8 +94,22 @@ const fixed = (id: number | null, name: string, amount: number, archived = false
   archived,
   costGroup: "living",
   kind: "fixed",
+  chargeDay: 25,
 });
-const preStart = (amount: number | null) => ({ kind: "pre_start", amount });
+const variable = (
+  id: number | null,
+  name: string,
+  referenceAmount: number | null = null,
+  archived = false,
+) => ({
+  id,
+  name,
+  referenceAmount,
+  archived,
+  costGroup: "living",
+  kind: "variable",
+  chargeDay: 25,
+});
 const fromMaster = (recurringCostId: number) => ({
   kind: "recurring_cost",
   recurringCostId,
@@ -100,19 +135,34 @@ describe("精算下書きの API（ローカル D1）", () => {
       type: "NotFound",
       resource: "settlement_draft",
     });
-    expect((await call("PUT", `${root}/steps/3`, { debitActualBalance: 0 })).status).toBe(404);
+    expect((await call("PUT", `${root}/steps/3`, balances(0))).status).toBe(404);
     expect((await call("POST", root, { extra: 1 })).status).toBe(400);
     expect((await call("GET", root)).status).toBe(404);
   });
 
   it("初回下書きは並行作成しても一つ。明示回答があるまで見込みは未準備で、0 円を保存できる", async () => {
     const { call, clock } = await setup();
+    const created = viewMaster(
+      await call("PUT", "/api/recurring-costs", { recurringCosts: [variable(null, "電気")] }),
+    );
+    const electricity = created.recurringCosts[0];
+    if (!electricity) throw new Error("マスタがありません");
     const pair = (await Promise.all([call("POST", root, {}), call("POST", root, {})])).map(view);
     expect(pair[0]).toEqual(pair[1]);
     expect(pair[0]?.currentStep).toBe(1);
     expect(pair[0]?.samePayPeriod).toBe(true);
     expect(pair[0]?.step2.lines).toEqual([
-      { state: "unconfirmed", name: "使い始める前の利用分", source: { kind: "pre_start" } },
+      {
+        state: "unconfirmed",
+        name: "電気",
+        source: {
+          kind: "recurring_cost",
+          recurringCostId: electricity.id,
+          ruleKind: "variable",
+          chargeDay: 25,
+          costGroup: "living",
+        },
+      },
     ]);
     expect(pair[0]?.step1).toEqual({
       salary: null,
@@ -128,32 +178,32 @@ describe("精算下書きの API（ローカル D1）", () => {
       }),
     );
     expect(a.currentStep).toBe(2);
-    const b = view(await call("PUT", `${root}/steps/3`, { debitActualBalance: 19_000 }));
+    const b = view(await call("PUT", `${root}/steps/3`, balances(19_000)));
     expect(b.currentStep).toBe(4);
-    const c = view(
-      await call("PUT", `${root}/steps/4`, { recordedTotal: 0, externalActual: 9_000 }),
-    );
-    expect(c.currentStep).toBe(5);
-    expect(c.preview).toEqual({
+    expect(b.preview).toEqual({
       kind: "not_ready",
-      errors: [{ type: "CostLineUnconfirmed", name: "使い始める前の利用分" }],
+      errors: [{ type: "CostLineUnconfirmed", name: "電気" }],
     });
     expect((await call("PUT", `${root}/steps/2`, { lines: [] })).status).toBe(400);
     expect(
-      (await call("PUT", `${root}/steps/2`, { lines: [preStart(null), preStart(0)] })).status,
+      (
+        await call("PUT", `${root}/steps/2`, {
+          lines: [fromMaster(electricity.id), manual(electricity.id, 0)],
+        })
+      ).status,
     ).toBe(400);
-    const d = view(await call("PUT", `${root}/steps/2`, { lines: [preStart(0)] }));
-    expect(d.currentStep).toBe(5);
+    const d = view(await call("PUT", `${root}/steps/2`, { lines: [manual(electricity.id, 0)] }));
+    expect(d.currentStep).toBe(4);
     expect(d.step2.lines[0]).toMatchObject({ state: "confirmed", amount: 0, edited: true });
     expect(d.preview).toMatchObject({
       kind: "ready",
-      result: { unrecordedAmount: 1_000, debitRefill: 31_000 },
+      result: { unrecordedAmount: 256_000, debitRefill: 31_000 },
     });
     expect(view(await call("GET", root))).toEqual(d);
     expect(view(await call("POST", root, {}))).toEqual(d);
     clock.set(jst("2026-12-25T08:00"));
     expect(view(await call("GET", root)).samePayPeriod).toBe(false);
-    expect((await call("PUT", `${root}/steps/5`, {})).status).toBe(400);
+    expect((await call("PUT", `${root}/steps/4`, {})).status).toBe(400);
   });
 
   it("再開で未編集の既定値と新規項目を反映し、アーカイブ済みの手入力・臨時行は維持する", async () => {
@@ -179,7 +229,6 @@ describe("精算下書きの API（ローカル D1）", () => {
           manual(electricity.id, 5_000),
           fromMaster(internet.id),
           { kind: "adhoc", name: "臨時", amount: 700 },
-          preStart(0),
         ],
       }),
     );
@@ -201,7 +250,6 @@ describe("精算下書きの API（ローカル D1）", () => {
       "新家賃",
       "電気",
       "臨時",
-      "使い始める前の利用分",
       "水道",
     ]);
     expect(reopened.step2.lines[0]).toMatchObject({ amount: 80_000, edited: false });
@@ -209,46 +257,51 @@ describe("精算下書きの API（ローカル D1）", () => {
     expect(view(await call("POST", root, {}))).toEqual(reopened);
   });
 
-  it("古い外部払い合計は 409。保存後の外部払い・デビット支出は、それぞれの入力だけを無効にする", async () => {
+  it("カードの組が違う保存は 409。保存後の支出やカード変更で残高照合が陳腐化する", async () => {
     const { call } = await setup();
     view(await call("POST", root, {}));
-    await record(call, "external", 1_000);
-    const conflict = await call("PUT", `${root}/steps/4`, {
-      recordedTotal: 0,
-      externalActual: 9_000,
-    });
+    const conflict = await call("PUT", `${root}/steps/3`, balances(19_000, []));
     expect(conflict.status).toBe(409);
-    expect(ErrorResponse.parse(conflict.body).error).toEqual({
-      type: "ExternalTotalChanged",
-      latest: 1_000,
-    });
-    expect(view(await call("GET", root)).step4.confirmed).toBeNull();
-    const pair = await Promise.all([
-      call("PUT", `${root}/steps/4`, { recordedTotal: 1_000, externalActual: 150_000_000 }),
-      call("PUT", `${root}/steps/3`, { debitActualBalance: 19_000 }),
-    ]);
-    for (const response of pair) view(response);
+    expect(ErrorResponse.parse(conflict.body).error).toEqual({ type: "CardSetChanged" });
+    expect(view(await call("GET", root)).step3.balances).toBeNull();
+    view(
+      await call("PUT", `${root}/steps/1`, {
+        salary: 250_000,
+        extraIncome: 0,
+        extraIncomeMemo: null,
+      }),
+    );
+    view(await call("PUT", `${root}/steps/3`, balances(19_000)));
     const check = view(await call("GET", root));
-    expect(check.step4).toEqual({
-      recordedTotal: 1_000,
-      byCategory: [{ categoryId: 1, total: 1_000 }],
-      confirmed: { actual: 150_000_000, recordedTotal: 1_000, stale: false },
+    expect(check.step3).toMatchObject({
+      balances: balances(19_000, [{ cardId: 1, unpaid: 0 }]),
+      stale: false,
+      cardsChanged: false,
     });
-    expect(check.step3.actualBalance).toEqual({ value: 19_000, stale: false });
-    await record(call, "external", 500);
-    const afterExternal = view(await call("GET", root));
-    expect(afterExternal.step3.actualBalance?.stale).toBe(false);
-    expect(afterExternal.step4.confirmed?.stale).toBe(true);
-    await record(call, "debit", 700);
-    const afterDebit = view(await call("GET", root));
-    expect(afterDebit.step3.debitTheoreticalBalance).toBe(19_300);
-    expect(afterDebit.step3.actualBalance?.stale).toBe(true);
-    expect(afterDebit.preview).toMatchObject({
+    await record(call, 700);
+    const afterExpense = view(await call("GET", root));
+    expect(afterExpense.step3.stale).toBe(true);
+    expect(afterExpense.step3.cardsChanged).toBe(false);
+    expect(afterExpense.preview).toEqual({
       kind: "not_ready",
-      errors: expect.arrayContaining([
-        { type: "DebitBalanceStale" },
-        { type: "ExternalTotalChanged", latest: 1_500 },
-      ]),
+      errors: [{ type: "BalancesStale" }],
+    });
+    expect(
+      (
+        await call("PUT", "/api/cards", {
+          cards: [
+            { id: 1, name: "Aカード", archived: true },
+            { id: null, name: "Bカード", archived: false },
+          ],
+        })
+      ).status,
+    ).toBe(200);
+    const afterCard = view(await call("GET", root));
+    expect(afterCard.step3.cardsChanged).toBe(true);
+    expect(afterCard.step3.activeCards).toEqual([{ id: 2, name: "Bカード" }]);
+    expect(afterCard.preview).toMatchObject({
+      kind: "not_ready",
+      errors: expect.arrayContaining([{ type: "BalancesStale" }, { type: "BalancesCardsChanged" }]),
     });
   });
 });
@@ -261,11 +314,11 @@ it("ステップ2の重複・送り忘れ・不明IDを拒んで保存せず、2
   const rent = masters.recurringCosts[0];
   if (!rent) throw new Error("マスタがありません");
   const pending = view(await call("POST", root, {}));
-  for (const lines of [[preStart(0)], [preStart(0), fromMaster(rent.id), fromMaster(rent.id)]]) {
+  for (const lines of [[], [fromMaster(rent.id), fromMaster(rent.id)]]) {
     expect((await call("PUT", `${root}/steps/2`, { lines })).status).toBe(400);
   }
   const missing = await call("PUT", `${root}/steps/2`, {
-    lines: [preStart(0), fromMaster(rent.id), manual(999, 0)],
+    lines: [fromMaster(rent.id), manual(999, 0)],
   });
   expect(missing.status).toBe(404);
   expect(ErrorResponse.parse(missing.body).error).toEqual({
@@ -273,12 +326,12 @@ it("ステップ2の重複・送り忘れ・不明IDを拒んで保存せず、2
     resource: "recurring_cost",
   });
   expect(view(await call("GET", root))).toEqual(pending);
-  const extras = Array.from({ length: 198 }, (_, index) => ({
+  const extras = Array.from({ length: 199 }, (_, index) => ({
     kind: "adhoc",
     name: `臨時${index}`,
     amount: index,
   }));
-  const inputs = [...extras, preStart(0), manual(rent.id, 80_000)];
+  const inputs = [...extras, manual(rent.id, 80_000)];
   expect(
     (await call("PUT", `${root}/steps/2`, { lines: [...inputs, ...extras.slice(0, 1)] })).status,
   ).toBe(400);
@@ -288,7 +341,7 @@ it("ステップ2の重複・送り忘れ・不明IDを拒んで保存せず、2
   expect(saved.step2.lines[199]).toMatchObject({ edited: true, amount: 80_000 });
   const resaved = view(
     await call("PUT", `${root}/steps/2`, {
-      lines: [...extras, preStart(0), manual(rent.id, 85_000)],
+      lines: [...extras, manual(rent.id, 85_000)],
     }),
   );
   expect(resaved.step2.lines[199]).toMatchObject({ edited: true, amount: 85_000 });
@@ -303,122 +356,76 @@ describe("明細操作からダッシュボードと精算下書きまで", () =
   it("既存行の登録時刻を UTC で返し、編集後も保持する", async () => {
     const { call } = await setup();
     await env.DB.exec(
-      "INSERT INTO expenses (id,cycle_id,occurred_on,amount,category_id,payment_kind,source,created_at,updated_at) VALUES (30,1,'2026-12-10',100,1,'debit','web','2026-12-10T09:00:00Z','2026-12-10T09:00:00Z')",
+      "INSERT INTO expenses (id,cycle_id,occurred_on,amount,points_used,category_id,source,created_at,updated_at) VALUES (30,1,'2026-12-10',100,0,1,'web','2026-12-10T09:00:00Z','2026-12-10T09:00:00Z')",
     );
-    await env.DB.exec(
-      "INSERT INTO debit_top_ups (id,cycle_id,occurred_on,amount,created_at,updated_at) VALUES (3,1,'2026-12-10',500,'2026-12-10T21:00:00.000Z','2026-12-10T21:00:00.000Z')",
-    );
-    for (const [route, key, id, createdAt] of [
-      ["expenses", "expenses", 30, "2026-12-10T09:00:00.000Z"],
-      ["top-ups", "topUps", 3, "2026-12-10T21:00:00.000Z"],
-    ] as const) {
-      const path = `/api/${route}`;
-      const row = { id, occurredOn: "2026-12-10", createdAt };
-      expect((await call("GET", path)).body).toMatchObject({ [key]: [row] });
-      expect((await call("PATCH", `${path}/${id}`, { memo: "編集" })).body).toMatchObject({
-        ...row,
-        memo: "編集",
-      });
-      expect((await call("GET", path)).body).toMatchObject({ [key]: [{ ...row, memo: "編集" }] });
-    }
+    const path = "/api/expenses";
+    const row = { id: 30, occurredOn: "2026-12-10", createdAt: "2026-12-10T09:00:00.000Z" };
+    expect((await call("GET", path)).body).toMatchObject({ expenses: [row] });
+    expect((await call("PATCH", `${path}/30`, { memo: "編集" })).body).toMatchObject({
+      ...row,
+      memo: "編集",
+    });
+    expect((await call("GET", path)).body).toMatchObject({ expenses: [{ ...row, memo: "編集" }] });
   });
-  it.each(["debit", "external"] as const)(
-    "%s 支出の修正と削除で対応する照合だけが陳腐化する",
-    async (paymentKind) => {
-      const { call } = await setup();
-      const res = await call("POST", "/api/expenses", {
-        categoryId: 1,
-        paymentKind,
-        amount: 100,
-        memo: "記録",
-      });
-      expect(res.status).toBe(201);
-      const { id } = Expense.parse(res.body);
-      const path = `/api/expenses/${id}`;
-      view(await call("POST", root, {}));
-      const save = async (amount: number) => {
-        view(await call("PUT", `${root}/steps/3`, { debitActualBalance: 19000 }));
-        view(
-          await call("PUT", `${root}/steps/4`, {
-            recordedTotal: paymentKind === "external" ? amount : 0,
-            externalActual: 0,
-          }),
-        );
-      };
-      const verify = async (amount: number) => {
-        const draft = view(await call("GET", root));
-        expect(draft.step3.actualBalance?.stale).toBe(paymentKind === "debit");
-        expect(draft.step4.confirmed?.stale).toBe(paymentKind === "external");
-        expect((await call("GET", "/api/dashboard")).body).toMatchObject({
-          spendableRemaining: 20_000 - amount,
-          debitTheoreticalBalance: 20000 - (paymentKind === "debit" ? amount : 0),
-          external: { total: paymentKind === "external" ? amount : 0 },
-        });
-      };
-      await save(100);
-      const edited = await call("PATCH", path, { amount: 150 });
-      expect(edited.status).toBe(200);
-      expect(edited.body).toMatchObject({ id, amount: 150, memo: "記録", paymentKind });
-      expect((await call("GET", "/api/expenses")).body).toEqual({ expenses: [edited.body] });
-      await verify(150);
-      await save(150);
-      expect((await call("DELETE", path)).status).toBe(204);
-      await verify(0);
-      expect((await call("GET", "/api/expenses")).body).toEqual({ expenses: [] });
-      for (const result of [await call("PATCH", path, { amount: 1 }), await call("DELETE", path)])
-        expect(result).toEqual({
-          status: 404,
-          body: { error: { type: "NotFound", resource: "expense" } },
-        });
-    },
-  );
-  it("途中補充を一覧・修正・削除して理論残高に反映する", async () => {
+
+  it("支出の修正と削除でステップ3の残高だけが陳腐化し、ダッシュボードに反映される", async () => {
     const { call } = await setup();
-    const created = await call("POST", "/api/top-ups", { amount: 100, memo: "入金" });
-    expect(created.status).toBe(201);
-    const item = DebitTopUp.parse(created.body);
-    const path = `/api/top-ups/${item.id}`;
-    expect(item.occurredOn).toBe("2026-12-10");
-    expect((await call("GET", "/api/top-ups")).body).toEqual({ topUps: [item] });
-    expect((await call("PATCH", path, { amount: 150, memo: "" })).body).toEqual({
-      ...item,
-      amount: 150,
-      memo: null,
+    const res = await call("POST", "/api/expenses", {
+      categoryId: 1,
+      amount: 100,
+      memo: "記録",
     });
-    expect((await call("GET", "/api/dashboard")).body).toMatchObject({
-      debitTheoreticalBalance: 20150,
-      spendableRemaining: 20_000,
-    });
+    expect(res.status).toBe(201);
+    const { id } = RecordExpenseResponse.parse(res.body).expense;
+    const path = `/api/expenses/${id}`;
+    view(await call("POST", root, {}));
+    const save = async () => {
+      view(await call("PUT", `${root}/steps/3`, balances(19_000)));
+    };
+    const verify = async (amount: number, stale: boolean) => {
+      const draft = view(await call("GET", root));
+      expect(draft.step3.stale).toBe(stale);
+      expect((await call("GET", "/api/dashboard")).body).toMatchObject({
+        boxes: [
+          { kind: "weekday", budgetBoxId: 1 },
+          { kind: "period", budgetBoxId: 2, cycleRemaining: 20_000 - amount },
+        ],
+      });
+    };
+    await save();
+    const edited = await call("PATCH", path, { amount: 150 });
+    expect(edited.status).toBe(200);
+    expect(edited.body).toMatchObject({ id, amount: 150, pointsUsed: 0, memo: "記録" });
+    expect((await call("GET", "/api/expenses")).body).toEqual({ expenses: [edited.body] });
+    await verify(150, true);
+    await save();
     expect((await call("DELETE", path)).status).toBe(204);
-    expect((await call("GET", "/api/dashboard")).body).toMatchObject({
-      debitTheoreticalBalance: 20000,
-    });
+    await verify(0, true);
+    expect((await call("GET", "/api/expenses")).body).toEqual({ expenses: [] });
     for (const result of [await call("PATCH", path, { amount: 1 }), await call("DELETE", path)])
       expect(result).toEqual({
         status: 404,
-        body: { error: { type: "NotFound", resource: "top_up" } },
+        body: { error: { type: "NotFound", resource: "expense" } },
       });
   });
+
   it("閉じたサイクルの明細を一覧と編集対象から除く", async () => {
     const { call } = await setup();
-    const expense = Expense.parse(
+    const { expense } = RecordExpenseResponse.parse(
       (await call("POST", "/api/expenses", { categoryId: 1, amount: 100 })).body,
     );
-    const topUp = DebitTopUp.parse((await call("POST", "/api/top-ups", { amount: 100 })).body);
     await env.DB.batch([
       env.DB.prepare("UPDATE cycles SET closed_at='2026-12-10T00:00:00.000Z' WHERE id=1"),
       env.DB.prepare(
-        "INSERT INTO cycles (started_at,debit_opening_balance,variable_budget) VALUES ('2026-12-10T00:00:00.000Z',0,0)",
+        "INSERT INTO cycles (started_at,opening_net_balance) VALUES ('2026-12-10T00:00:00.000Z',0)",
       ),
     ]);
-    for (const [base, id, field, resource] of [
-      ["expenses", expense.id, "expenses", "expense"],
-      ["top-ups", topUp.id, "topUps", "top_up"],
-    ] as const) {
-      expect((await call("GET", `/api/${base}`)).body).toEqual({ [field]: [] });
-      const path = `/api/${base}/${id}`;
-      for (const result of [await call("PATCH", path, { amount: 1 }), await call("DELETE", path)])
-        expect(result).toEqual({ status: 404, body: { error: { type: "NotFound", resource } } });
-    }
+    expect((await call("GET", "/api/expenses")).body).toEqual({ expenses: [] });
+    const path = `/api/expenses/${expense.id}`;
+    for (const result of [await call("PATCH", path, { amount: 1 }), await call("DELETE", path)])
+      expect(result).toEqual({
+        status: 404,
+        body: { error: { type: "NotFound", resource: "expense" } },
+      });
   });
 });

@@ -9,6 +9,7 @@ import { Id } from "../ids";
 import { type BoundedYen, Yen } from "../money/yen";
 import { NonEmptyText } from "../non-empty-text";
 import { type ExpenseEntry, type ExpenseTotals, newExpense } from "./expense";
+import { spentAmount } from "./spent-amount";
 
 const yen = (n: number): BoundedYen => Yen.bounded(n).unwrap();
 const day = PlainDate.of(2026, 12, 7).unwrap();
@@ -17,24 +18,21 @@ const cycle: OpenCycle = {
   status: "open",
   id: Id.of<"Cycle">(3).unwrap(),
   startedAt: Instant.of(0).unwrap(),
-  debitOpeningBalance: yen(50_000),
-  variableBudget: yen(50_000),
-  debitChangeCount: 0,
+  openingNetBalance: Yen.signedBounded(0).unwrap(),
+  boxes: [],
+  expenseChangeCount: 0,
 };
 
 const food: Category = {
   id: Id.of<"Category">(5).unwrap(),
   name: NonEmptyText.of("食費").unwrap(),
-  defaultPaymentKind: "debit",
-  cycleLimit: null,
-  countsTowardDailyCap: true,
+  budgetBoxId: Id.of<"BudgetBox">(2).unwrap(),
   archivedAt: null,
 };
 
 const entry = (overrides: Partial<ExpenseEntry> = {}): ExpenseEntry => ({
-  amount: Yen.input.positive(1_200).unwrap(),
+  spent: spentAmount(Yen.input.nonNegative(1_200).unwrap(), Yen.zero).unwrap(),
   category: food,
-  paymentKind: null,
   occurredOn: day,
   memo: null,
   source: "web",
@@ -44,36 +42,35 @@ const entry = (overrides: Partial<ExpenseEntry> = {}): ExpenseEntry => ({
 const noTotals: ExpenseTotals = { cycle: yen(0), week: yen(0) };
 
 describe("newExpense（要件 §5.2）", () => {
-  it("支払方法を省略したら、カテゴリの既定にする", () => {
-    expect(newExpense(cycle, entry(), noTotals)).toEqual(
+  it("支出額と使ったポイント・メモ・経路をそのまま持つ", () => {
+    const memo = NonEmptyText.of("ランチ").unwrap();
+    const spent = spentAmount(
+      Yen.input.nonNegative(1_000).unwrap(),
+      Yen.input.nonNegative(200).unwrap(),
+    ).unwrap();
+    expect(newExpense(cycle, entry({ spent, memo, source: "shortcut" }), noTotals)).toEqual(
       Result.ok({
         cycleId: 3,
         occurredOn: day,
-        amount: 1_200,
+        spent: { amount: 1_000, pointsUsed: 200 },
         categoryId: 5,
-        paymentKind: "debit",
-        memo: null,
-        source: "web",
+        memo: "ランチ",
+        source: "shortcut",
       }),
     );
   });
 
-  it("支払方法を指定したら、カテゴリの既定より優先する。メモと経路はそのまま持つ", () => {
-    const memo = NonEmptyText.of("ランチ").unwrap();
-    const r = newExpense(
-      cycle,
-      entry({ paymentKind: "external", memo, source: "shortcut" }),
-      noTotals,
-    );
-    expect(r).toEqual(
+  it("全額ポイント払い（支出額 0）は、サイクルと週の合計が上限ちょうどでも記録できる", () => {
+    const spent = spentAmount(Yen.zero, Yen.input.nonNegative(500).unwrap()).unwrap();
+    const atLimit = { cycle: yen(Yen.totalLimit), week: yen(Yen.totalLimit) };
+    expect(newExpense(cycle, entry({ spent }), atLimit)).toEqual(
       Result.ok({
         cycleId: 3,
         occurredOn: day,
-        amount: 1_200,
+        spent: { amount: 0, pointsUsed: 500 },
         categoryId: 5,
-        paymentKind: "external",
-        memo: "ランチ",
-        source: "shortcut",
+        memo: null,
+        source: "web",
       }),
     );
   });
@@ -112,12 +109,18 @@ describe("newExpense の合計の上限（要件 §6 合計の上限）", () => 
     );
   });
 
-  it("性質：受け付けるのは、どちらの合計も上限以下になるときだけ", () => {
+  it("性質：受け付けるのは、支出額を足してもどちらの合計も上限以下になるときだけ（ポイントは合計に入れない）", () => {
     const total = fc.integer({ min: 0, max: limit });
-    const amount = fc.integer({ min: 1, max: Yen.inputLimit });
+    const amount = fc.integer({ min: 0, max: Yen.inputLimit });
+    const points = fc.integer({ min: 0, max: Yen.inputLimit });
     fc.assert(
-      fc.property(total, total, amount, (c, w, a) => {
-        const r = newExpense(cycle, entry({ amount: Yen.input.positive(a).unwrap() }), {
+      fc.property(total, total, amount, points, (c, w, a, p) => {
+        fc.pre(a > 0 || p > 0);
+        const spent = spentAmount(
+          Yen.input.nonNegative(a).unwrap(),
+          Yen.input.nonNegative(p).unwrap(),
+        ).unwrap();
+        const r = newExpense(cycle, entry({ spent }), {
           cycle: yen(c),
           week: yen(w),
         });

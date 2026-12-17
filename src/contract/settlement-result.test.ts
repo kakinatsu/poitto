@@ -1,7 +1,13 @@
 import { describe, expect, it } from "vitest";
-import { Allocation, PlannedTransfer, PreviousActual, SettlementResult } from "./settlement-result";
+import {
+  Allocation,
+  PlannedTransfer,
+  PreviousActual,
+  SettlementResult,
+  SettlementResultValues,
+  TransferKind,
+} from "./settlement-result";
 
-// 1 つのキーを除いたオブジェクト（必須の項目を確かめるため）
 const omit = (obj: Readonly<Record<string, unknown>>, key: string): Record<string, unknown> =>
   Object.fromEntries(Object.entries(obj).filter(([k]) => k !== key));
 
@@ -27,7 +33,16 @@ describe("Allocation（配分）", () => {
   });
 });
 
-describe("PlannedTransfer（振替）", () => {
+describe("TransferKind・PlannedTransfer（振替）", () => {
+  it("振替の種類は 5 つ", () => {
+    expect(TransferKind.options).toEqual([
+      "debit_refill",
+      "debit_return",
+      "extra_repayment",
+      "savings",
+      "savings_withdrawal",
+    ]);
+  });
   it.each(["debit_refill", "debit_return", "savings", "savings_withdrawal"])(
     "%s は金額だけを持ち、0 円は無い",
     (kind) => {
@@ -49,23 +64,37 @@ describe("PlannedTransfer（振替）", () => {
   });
 });
 
-describe("SettlementResult", () => {
-  const result = {
-    debitSpent: 52_000,
-    unrecordedAmount: -1_000,
-    mainSurplus: 40_000,
-    variableSurplus: -3_000,
+describe("SettlementResult・SettlementResultValues", () => {
+  const values = {
+    netBalance: 118_000,
+    chargedCostTotal: 60_000,
+    previousOutflow: 20_000,
+    expectedNetBalance: 119_000,
+    unrecordedAmount: 1_000,
+    flowSweep: 37_000,
+    mainRequired: 30_000,
     totalSweep: 37_000,
-    debitRefill: 48_000,
+    debitRefill: 15_000,
+    mainRemaining: 48_000,
+    sweepReduction: 0,
     allocation: { kind: "surplus", extraRepayment: 11_100, savings: 25_900 },
-    transfers: [{ kind: "debit_refill", amount: 48_000 }],
   };
-  it("計算結果の 6 つの金額と配分・振替", () => {
+  const result = {
+    ...values,
+    transfers: [{ kind: "debit_refill", amount: 15_000 }],
+  };
+  it("計算結果の数値と配分・振替", () => {
+    expect(SettlementResultValues.parse(values)).toEqual(values);
     expect(SettlementResult.parse(result)).toEqual(result);
   });
   it.each(Object.keys(result))("%s は必須", (key) => {
-    const rest = omit(result, key);
-    expect(SettlementResult.safeParse(rest).success).toBe(false);
+    expect(SettlementResult.safeParse(omit(result, key)).success).toBe(false);
+  });
+  it("chargedCostTotal と mainRequired は 0 以上", () => {
+    expect(SettlementResultValues.safeParse({ ...values, chargedCostTotal: -1 }).success).toBe(
+      false,
+    );
+    expect(SettlementResultValues.safeParse({ ...values, mainRequired: -1 }).success).toBe(false);
   });
 });
 

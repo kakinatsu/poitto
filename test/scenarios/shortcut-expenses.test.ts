@@ -5,6 +5,7 @@ import { GetDashboardResponse } from "../../src/contract/dashboard";
 import { GetSettingsResponse } from "../../src/contract/settings";
 import { ShortcutExpenseResponse } from "../../src/contract/shortcut";
 import { PlainDate } from "../../src/domain/calendar/plain-date";
+import { spentAmount } from "../../src/domain/expense/spent-amount";
 import { Id } from "../../src/domain/ids";
 import { Yen } from "../../src/domain/money/yen";
 import { NonEmptyText } from "../../src/domain/non-empty-text";
@@ -18,19 +19,26 @@ const token = "test-shortcut-token";
 const endpoint = "/api/shortcut/expenses";
 const dashboard = "/api/dashboard";
 const unauthorized = { status: 401, body: { error: { type: "Unauthorized" } } };
-const category = (name: string, defaultPaymentKind: "debit" | "external", archived = false) => ({
+const category = (name: string, budgetBoxId = 2, archived = false) => ({
   id: null,
   name,
-  defaultPaymentKind,
-  cycleLimit: null,
-  countsTowardDailyCap: false,
+  budgetBoxId,
   archived,
 });
 const setUpBody = {
   payday: 25,
   defaultSalary: 200_000,
-  variableBudget: 30_000,
-  debitOpeningBalance: 20_000,
+  lunchDailyAmount: 500,
+  otherCycleAmount: 30_000,
+  firstCycleOtherAmount: 30_000,
+  balances: {
+    main: 0,
+    debit: 20_000,
+    suica: 0,
+    paypay: 0,
+    cash: 0,
+    cards: [],
+  },
 };
 
 const start = async (shortcutToken: string | null = token) => {
@@ -60,11 +68,7 @@ const start = async (shortcutToken: string | null = token) => {
     expect(
       (
         await web("PUT", "/api/categories", {
-          categories: [
-            category("文具", "debit"),
-            category("交通費", "external"),
-            category("旧", "debit", true),
-          ],
+          categories: [category("文具", 2), category("交通費", 2), category("旧", 2, true)],
         })
       ).status,
     ).toBe(200);
@@ -89,7 +93,7 @@ describe("iPhone ショートカットの API（ローカル D1）", () => {
     ).toEqual(unauthorized);
     expect(await request(endpoint, "GET", undefined, `Bearer ${token}`)).toEqual(unauthorized);
     const before = GetDashboardResponse.parse((await web("GET", dashboard)).body);
-    expect(before.external.total).toBe(0);
+    expect(before.boxes[1]?.cycleRemaining).toBe(30_000);
     clock.set(jst("2026-12-11T00:05")); // UTC ではまだ 12 月 10 日
     const r = await shortcut(body);
     expect(r.status).toBe(201);
@@ -98,8 +102,8 @@ describe("iPhone ショートカットの API（ローカル D1）", () => {
         id: 1,
         occurredOn: "2026-12-11",
         amount: 320,
+        pointsUsed: 0,
         categoryId: 2,
-        paymentKind: "external",
         memo: "切符",
         createdAt: "2026-12-10T15:05:00.000Z",
         source: "shortcut",
@@ -107,10 +111,12 @@ describe("iPhone ショートカットの API（ローカル D1）", () => {
       categoryName: "交通費",
       duplicated: false,
     });
-    expect(GetDashboardResponse.parse((await web("GET", dashboard)).body).external.total).toBe(320);
+    expect(
+      GetDashboardResponse.parse((await web("GET", dashboard)).body).boxes[1]?.cycleRemaining,
+    ).toBe(29_680);
   });
 
-  it("シナリオ 6：既定未設定の省略は 422、名前の指定なら登録できる", async () => {
+  it("シナリオ 6：既定未設定の省略は 422、名前の指定なら 1 円以上を登録でき、ポイント欄は拒む", async () => {
     const { setup, shortcut } = await start();
     expect(await shortcut({ amount: 1 })).toEqual({
       status: 409,
@@ -125,9 +131,9 @@ describe("iPhone ショートカットの API（ローカル D1）", () => {
       status: 422,
       body: { error: { type: "DefaultCategoryNotSet" } },
     });
-    const r = await shortcut({ amount: 90, category: "文具", paymentKind: "external" });
+    const r = await shortcut({ amount: 90, category: "文具" });
     expect(r.status).toBe(201);
-    expect(ShortcutExpenseResponse.parse(r.body).expense.paymentKind).toBe("external");
+    expect(ShortcutExpenseResponse.parse(r.body).expense.pointsUsed).toBe(0);
   });
 
   it("設定後は空文字のカテゴリも既定にし、空のメモ・送信 ID では重複扱いしない", async () => {
@@ -149,7 +155,7 @@ describe("iPhone ショートカットの API（ローカル D1）", () => {
     expect(ShortcutExpenseResponse.parse(b.body).expense.id).toBe(2);
   });
 
-  it("アーカイブ済み・不明・発生日の指定は拒み、DB に書かない", async () => {
+  it("アーカイブ済み・不明・発生日の指定・0円・ポイント指定は拒み、DB に書かない", async () => {
     const { setup, shortcut } = await start();
     await setup();
     expect(await shortcut({ amount: 1, category: "旧" })).toEqual({
@@ -160,6 +166,11 @@ describe("iPhone ショートカットの API（ローカル D1）", () => {
       status: 404,
       body: { error: { type: "NotFound", resource: "category" } },
     });
+    expect((await shortcut({ amount: 0, category: "文具" })).status).toBe(400);
+    expect((await shortcut({ amount: 1, paymentKind: "debit", category: "文具" })).status).toBe(
+      400,
+    );
+    expect((await shortcut({ amount: 1, pointsUsed: 1, category: "文具" })).status).toBe(400);
     expect((await shortcut({ amount: 1, category: "文具", occurredOn: "2026-12-10" })).status).toBe(
       400,
     );
@@ -201,31 +212,37 @@ describe("iPhone ショートカットの API（ローカル D1）", () => {
       cycleId: Id.of<"Cycle">(1).unwrap(),
       categoryId: Id.of<"Category">(1).unwrap(),
       occurredOn: PlainDate.fromInstant(now),
-      amount: Yen.input.positive(300).unwrap(),
+      spent: spentAmount(Yen.input.nonNegative(300).unwrap(), Yen.zero).unwrap(),
       memo: null,
       source: "shortcut",
-      paymentKind: "debit",
     } as const;
     const key = NonEmptyText.of("same-request").unwrap();
     const inserted = await deps.expenses.insertShortcut(base, key, now);
     expect(inserted.duplicated).toBe(false);
     const second = await deps.expenses.insertShortcut(
-      { ...base, amount: Yen.input.positive(700).unwrap() },
+      { ...base, spent: spentAmount(Yen.input.nonNegative(700).unwrap(), Yen.zero).unwrap() },
       key,
       now,
     );
     expect(second).toEqual({ ...inserted, duplicated: true, categoryName: "文具" });
     expect(
-      await env.DB.prepare("SELECT debit_change_count FROM cycles").first("debit_change_count"),
+      await env.DB.prepare("SELECT expense_change_count FROM cycles").first("expense_change_count"),
     ).toBe(1);
+    await expect(
+      deps.expenses.insertShortcut(
+        { ...base, categoryId: Id.of<"Category">(999).unwrap() },
+        NonEmptyText.of("fk-error").unwrap(),
+        now,
+      ),
+    ).rejects.toThrow();
   });
 });
 
 const fill = async (cycleId: number, day: string, count: number) => {
   await env.DB.prepare(
     `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < ?)
-     INSERT INTO expenses (cycle_id, occurred_on, amount, category_id, payment_kind, source, created_at, updated_at)
-     SELECT ?, ?, 100000000, 1, 'external', 'web', 'x', 'x' FROM n`,
+     INSERT INTO expenses (cycle_id, occurred_on, amount, points_used, category_id, source, created_at, updated_at)
+     SELECT ?, ?, 100000000, 0, 1, 'web', 'x', 'x' FROM n`,
   )
     .bind(count, cycleId, day)
     .run();
@@ -261,7 +278,7 @@ describe("ショートカットからも日次入力合計を Web と同じ上�
       "UPDATE cycles SET closed_at = '2026-12-10T00:00:00.000Z' WHERE id = 1",
     ).run();
     await env.DB.prepare(
-      "INSERT INTO cycles (id, started_at, debit_opening_balance, variable_budget) VALUES (99, '2026-12-07T00:00:00.000Z', 0, 0)",
+      "INSERT INTO cycles (id, started_at, opening_net_balance) VALUES (99, '2026-12-07T00:00:00.000Z', 0)",
     ).run();
     await fill(99, "2026-12-09", 10_000);
     await env.DB.prepare(
@@ -298,9 +315,8 @@ describe("ショートカットからも日次入力合計を Web と同じ上�
               cycleId,
               categoryId: Id.of<"Category">(2).unwrap(),
               occurredOn: PlainDate.fromInstant(now),
-              amount: Yen.input.positive(100_000_000).unwrap(),
+              spent: spentAmount(Yen.input.nonNegative(100_000_000).unwrap(), Yen.zero).unwrap(),
               source: "shortcut",
-              paymentKind: "external",
               memo: null,
             },
             id,

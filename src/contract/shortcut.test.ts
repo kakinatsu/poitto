@@ -10,14 +10,12 @@ describe("ShortcutExpenseRequest（POST /api/shortcut/expenses、要件 §5.2）
       ShortcutExpenseRequest.parse({
         amount: 160,
         category: " 交通費 ",
-        paymentKind: "external",
         memo: "電車",
         clientRequestId: "abc",
       }),
     ).toEqual({
       amount: 160,
       category: "交通費",
-      paymentKind: "external",
       memo: "電車",
       clientRequestId: "abc",
     });
@@ -30,25 +28,26 @@ describe("ShortcutExpenseRequest（POST /api/shortcut/expenses、要件 §5.2）
   it.each([0, -1, 1.5, "160", 100_000_001])("金額 %j を拒む", (amount) => {
     expect(ShortcutExpenseRequest.safeParse({ amount }).success).toBe(false);
   });
-  it("発生日は受け付けない（常に登録日。要件 §5.2）", () => {
+  it("発生日・paymentKind・pointsUsed は受け付けない（未知のキーとして拒む）", () => {
     expect(ShortcutExpenseRequest.safeParse({ amount: 1, occurredOn: "2026-12-06" }).success).toBe(
       false,
     );
+    expect(ShortcutExpenseRequest.safeParse({ amount: 1, paymentKind: "debit" }).success).toBe(
+      false,
+    );
+    expect(ShortcutExpenseRequest.safeParse({ amount: 1, pointsUsed: 0 }).success).toBe(false);
   });
   it("カテゴリを ID で指定する要求は拒む", () => {
     expect(ShortcutExpenseRequest.safeParse({ amount: 1, categoryId: 1 }).success).toBe(false);
     expect(ShortcutExpenseRequest.safeParse({ amount: 1, category: 1 }).success).toBe(false);
   });
-  it("長すぎるカテゴリ名・送信 ID と、知らない支払方法を拒む", () => {
+  it("長すぎるカテゴリ名・送信 ID を拒む", () => {
     expect(ShortcutExpenseRequest.safeParse({ amount: 1, category: "あ".repeat(51) }).success).toBe(
       false,
     );
     expect(
       ShortcutExpenseRequest.safeParse({ amount: 1, clientRequestId: "a".repeat(201) }).success,
     ).toBe(false);
-    expect(ShortcutExpenseRequest.safeParse({ amount: 1, paymentKind: "suica" }).success).toBe(
-      false,
-    );
   });
 });
 
@@ -59,8 +58,8 @@ describe("ShortcutExpenseResponse", () => {
         id: 1,
         occurredOn: "2026-12-06",
         amount: 160,
+        pointsUsed: 0,
         categoryId: 2,
-        paymentKind: "external",
         memo: null,
         createdAt: "2026-12-10T09:00:00.000Z",
         source: "shortcut",

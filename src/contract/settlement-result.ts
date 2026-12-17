@@ -14,7 +14,17 @@ export const Allocation = z.discriminatedUnion("kind", [
 ]);
 export type Allocation = z.infer<typeof Allocation>;
 
-/** 振替の種類と金額（要件 §5.3-5、schema §5.3）。0 円の振替は無い */
+/** 振替の種類（要件 §5.3-4、schema §5.4） */
+export const TransferKind = z.enum([
+  "debit_refill",
+  "debit_return",
+  "extra_repayment",
+  "savings",
+  "savings_withdrawal",
+]);
+export type TransferKind = z.infer<typeof TransferKind>;
+
+/** 振替の種類と金額（要件 §5.3-4、schema §5.4）。0 円の振替は無い */
 export const PlannedTransfer = z.discriminatedUnion("kind", [
   /** メイン → デビット */
   z.strictObject({ kind: z.literal("debit_refill"), amount: positiveAmount }),
@@ -29,15 +39,26 @@ export const PlannedTransfer = z.discriminatedUnion("kind", [
 ]);
 export type PlannedTransfer = z.infer<typeof PlannedTransfer>;
 
-/** 精算の計算結果（要件 §6 月次精算、domain-design §3.5 の SettlementResult） */
-export const SettlementResult = z.strictObject({
-  debitSpent: signedAmount,
+/** 精算の計算結果の数値部分（完了済み精算でも共有。domain-design §3.5） */
+export const SettlementResultValues = z.strictObject({
+  netBalance: signedAmount,
+  chargedCostTotal: nonNegativeAmount,
+  previousOutflow: signedAmount,
+  expectedNetBalance: signedAmount,
   unrecordedAmount: signedAmount,
-  mainSurplus: signedAmount,
-  variableSurplus: signedAmount,
+  flowSweep: signedAmount,
+  mainRequired: nonNegativeAmount,
   totalSweep: signedAmount,
   debitRefill: signedAmount,
+  mainRemaining: signedAmount,
+  sweepReduction: signedAmount,
   allocation: Allocation,
+});
+export type SettlementResultValues = z.infer<typeof SettlementResultValues>;
+
+/** 精算の計算結果（要件 §6 月次精算、domain-design §3.5 の SettlementResult） */
+export const SettlementResult = z.strictObject({
+  ...SettlementResultValues.shape,
   transfers: z.array(PlannedTransfer),
 });
 export type SettlementResult = z.infer<typeof SettlementResult>;

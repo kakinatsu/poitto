@@ -2,6 +2,8 @@
 import { type Context, Hono, type MiddlewareHandler } from "hono";
 import { HTTPException } from "hono/http-exception";
 import type {
+  BudgetBoxRepository,
+  CardRepository,
   CategoryRepository,
   Clock,
   DashboardRepository,
@@ -16,6 +18,8 @@ import type {
 } from "../usecase/ports";
 import { type AccessAuthConfig, accessAuth } from "./access-auth";
 import { internalError, malformedBody } from "./error-response";
+import { budgetBoxRoutes } from "./routes/budget-boxes";
+import { cardRoutes } from "./routes/cards";
 import { categoryRoutes } from "./routes/categories";
 import { dashboardRoutes } from "./routes/dashboard";
 import { expenseRoutes } from "./routes/expenses";
@@ -34,9 +38,11 @@ export type ApiDeps = {
   readonly reminders: ReminderRepository;
   readonly statements: StatementRepository;
   readonly setup: SetupRepository;
+  readonly budgetBoxes: BudgetBoxRepository;
   readonly categories: CategoryRepository;
-  readonly records: RecordRepository;
+  readonly cards: CardRepository;
   readonly expenses: ExpenseRepository;
+  readonly records: RecordRepository;
   readonly recurringCosts: RecurringCostRepository;
   readonly settings: SettingsRepository;
   readonly settlements: SettlementRepository;
@@ -67,7 +73,9 @@ export const createApp = (deps: ApiDeps) =>
     .route("/", statementRoutes(deps))
     .route("/", pushSubscriptionRoutes(deps))
     .route("/", setupRoutes(deps))
+    .route("/", budgetBoxRoutes(deps))
     .route("/", categoryRoutes(deps))
+    .route("/", cardRoutes(deps))
     .route("/", expenseRoutes(deps))
     .route("/", recordRoutes(deps))
     .route("/", dashboardRoutes(deps))

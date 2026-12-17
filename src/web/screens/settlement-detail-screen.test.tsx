@@ -14,7 +14,9 @@ const requestUrl = (input: RequestInfo | URL): string =>
 const makeDetailSettlement = (checkedAt: string | null = null) => ({
   id: 7,
   cycleId: 3,
+  startedAt: "2026-11-25T00:00:00.000Z",
   completedAt: "2026-12-25T15:30:00.000Z",
+  payMonth: { year: 2026, month: 12 },
   input: {
     salary: 250_000,
     extraIncome: 5000,
@@ -25,23 +27,35 @@ const makeDetailSettlement = (checkedAt: string | null = null) => ({
           kind: "recurring_cost" as const,
           recurringCostId: 1,
           ruleKind: "fixed" as const,
+          chargeDay: 25,
           costGroup: "living" as const,
         },
         name: "家賃",
         amount: 70_000,
       },
     ],
-    debitActualBalance: 18_000,
-    external: { recordedTotal: 8000, actual: 9500 },
+    balances: {
+      main: 100_000,
+      debit: 18_000,
+      suica: 0,
+      paypay: 0,
+      cash: 0,
+      cards: [],
+    },
     nextVariableBudget: 50_000,
   },
   result: {
-    debitSpent: 32_000,
+    netBalance: 118_000,
+    chargedCostTotal: 70_000,
+    previousOutflow: 0,
+    expectedNetBalance: 120_000,
     unrecordedAmount: 2000,
-    mainSurplus: 50_000,
-    variableSurplus: 8500,
+    flowSweep: 50_000,
+    mainRequired: 70_000,
     totalSweep: 58_500,
     debitRefill: 32_000,
+    mainRemaining: 30_000,
+    sweepReduction: 0,
     allocation: { kind: "surplus" as const, extraRepayment: 0, savings: 58_500 },
   },
   transfers: [{ id: 701, kind: "debit_refill" as const, amount: 32_000, checkedAt }],
@@ -91,7 +105,7 @@ describe("SettlementDetailScreen（精算詳細画面の結合確認）", () => 
     expect(screen.queryByRole("button", { name: /取り消/ })).toBeNull();
     expect(screen.getByText("0 / 1 件完了")).toBeDefined();
     expect(screen.getByText("親戚からの臨時収入")).toBeDefined();
-    expect(screen.getByText("修正あり")).toBeDefined();
+    expect(screen.getByText("家賃")).toBeDefined();
 
     fireEvent.click(screen.getByRole("checkbox", { name: /メイン口座 → デビット口座/ }));
     expect(await screen.findByText("1 / 1 件完了")).toBeDefined();

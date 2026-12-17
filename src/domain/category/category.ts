@@ -1,18 +1,13 @@
 import { Result } from "better-result";
 import type { Instant } from "../calendar/instant";
-import type { PaymentKind } from "../expense/payment-kind";
-import type { CategoryId } from "../ids";
-import type { BoundedYen } from "../money/yen";
+import type { BudgetBoxId, CategoryId } from "../ids";
 import type { NonEmptyText } from "../non-empty-text";
 
-/** 支出カテゴリ（要件 §5.4、schema §3.2） */
+/** 支出カテゴリ（要件 §5.4、schema §3.3） */
 export type Category = {
   readonly id: CategoryId;
   readonly name: NonEmptyText;
-  readonly defaultPaymentKind: PaymentKind;
-  /** 個別枠（1 サイクルあたり）。null は枠なし */
-  readonly cycleLimit: BoundedYen | null;
-  readonly countsTowardDailyCap: boolean;
+  readonly budgetBoxId: BudgetBoxId;
   /** null は使っている。物理削除はしない（schema §1.6） */
   readonly archivedAt: Instant | null;
 };
@@ -21,9 +16,7 @@ export type Category = {
 export type CategoryInput = {
   readonly id: CategoryId | null;
   readonly name: NonEmptyText;
-  readonly defaultPaymentKind: PaymentKind;
-  readonly cycleLimit: BoundedYen | null;
-  readonly countsTowardDailyCap: boolean;
+  readonly budgetBoxId: BudgetBoxId;
   readonly archived: boolean;
 };
 
@@ -46,7 +39,9 @@ export type CategoryUpdateError =
   | { readonly type: "CategoryIdDuplicated"; readonly id: CategoryId }
   /** 使っているカテゴリを送っていない。並び順が決まらない（domain-design §7.1） */
   | { readonly type: "ActiveCategoryMissing"; readonly id: CategoryId }
-  /** 名前が、ほかのカテゴリ（送らなかったアーカイブ済みを含む）と同じ（schema §3.2 の UNIQUE） */
+  /** 送られた budgetBoxId の予算の枠が無い */
+  | { readonly type: "BudgetBoxNotFound"; readonly id: BudgetBoxId }
+  /** 名前が、ほかのカテゴリ（送らなかったアーカイブ済みを含む）と同じ（schema §3.3 の UNIQUE） */
   | { readonly type: "CategoryNameDuplicated"; readonly name: NonEmptyText }
   /** ショートカットの既定カテゴリはアーカイブできない（schema §8 Q5） */
   | { readonly type: "ShortcutDefaultCategoryArchived" };
@@ -59,6 +54,7 @@ export type CategoryUpdateError =
 export const planCategoryUpdate = (
   current: readonly Category[],
   inputs: readonly CategoryInput[],
+  budgetBoxIds: readonly BudgetBoxId[],
   shortcutDefault: CategoryId | null,
   now: Instant,
 ): Result<readonly CategoryWrite[], CategoryUpdateError> => {
@@ -78,6 +74,12 @@ export const planCategoryUpdate = (
     return Result.err({ type: "ActiveCategoryMissing", id: missing.id });
   }
 
+  const validBoxIds = new Set(budgetBoxIds);
+  const unknownBox = inputs.find((input) => !validBoxIds.has(input.budgetBoxId));
+  if (unknownBox !== undefined) {
+    return Result.err({ type: "BudgetBoxNotFound", id: unknownBox.budgetBoxId });
+  }
+
   // 名前の重複は、送らなかったアーカイブ済みのカテゴリとも比べる（DB の UNIQUE は全件にかかる）
   const names = [
     ...inputs.map((input) => input.name),
@@ -93,9 +95,7 @@ export const planCategoryUpdate = (
 
   const fieldsOf = (input: CategoryInput, archivedBefore: Instant | null): CategoryFields => ({
     name: input.name,
-    defaultPaymentKind: input.defaultPaymentKind,
-    cycleLimit: input.cycleLimit,
-    countsTowardDailyCap: input.countsTowardDailyCap,
+    budgetBoxId: input.budgetBoxId,
     // アーカイブした時刻は、アーカイブし続けている間は変えない
     archivedAt: input.archived ? (archivedBefore ?? now) : null,
   });

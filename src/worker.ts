@@ -1,6 +1,8 @@
 // Workers の入口（coding-guide §2.1）。db と runtime の実装を組み立て、api に渡す。
 import { createApp } from "./api/app";
 import { database } from "./db/client";
+import { budgetBoxRepository } from "./db/repositories/budget-box-repository";
+import { cardRepository } from "./db/repositories/card-repository";
 import { categoryRepository } from "./db/repositories/category-repository";
 import { dashboardRepository } from "./db/repositories/dashboard-repository";
 import { expenseRepository } from "./db/repositories/expense-repository";
@@ -66,7 +68,9 @@ export default {
     const app = createApp({
       reminders: reminderRepository(db),
       setup: setupRepository(db),
+      budgetBoxes: budgetBoxRepository(db),
       categories: categoryRepository(db),
+      cards: cardRepository(db),
       expenses: expenseRepository(db),
       records: recordRepository(db),
       recurringCosts: recurringCostRepository(db),

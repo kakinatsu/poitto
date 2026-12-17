@@ -4,13 +4,17 @@ import { env } from "cloudflare:workers";
 import { getTableConfig } from "drizzle-orm/sqlite-core";
 import { describe, expect, it } from "vitest";
 import {
+  budgetBoxes,
+  cards,
   categories,
+  cycleBudgetBoxes,
   cycles,
-  debitTopUps,
   expenses,
+  pushSubscriptions,
   recurringCosts,
   reflectionDeliveries,
   settings,
+  settlementBalances,
   settlementCostLines,
   settlements,
   settlementTransfers,
@@ -20,16 +24,20 @@ const migrationSql = env.TEST_MIGRATIONS.flatMap((m) => m.queries).join("\n");
 
 describe("schema.ts と migrations/ の対応", () => {
   for (const table of [
+    budgetBoxes,
     categories,
     settings,
-    cycles,
-    expenses,
-    debitTopUps,
     recurringCosts,
-    reflectionDeliveries,
+    cards,
+    cycles,
+    cycleBudgetBoxes,
+    expenses,
     settlements,
     settlementCostLines,
+    settlementBalances,
     settlementTransfers,
+    pushSubscriptions,
+    reflectionDeliveries,
   ]) {
     const config = getTableConfig(table);
     it(`${config.name}：テーブル・列・CHECK・インデックスが、マイグレーションにある`, () => {

@@ -1,65 +1,86 @@
 import { Result } from "better-result";
-import type { RecurringCostId } from "../../domain/ids";
+import { PlainDate } from "../../domain/calendar/plain-date";
+import type { CardId, RecurringCostId } from "../../domain/ids";
 import { type BoundedYen, Yen } from "../../domain/money/yen";
 import type { NonEmptyText } from "../../domain/non-empty-text";
-import {
-  type CostLine,
-  initialCostLine,
-  preStartLine,
-} from "../../domain/recurring-cost/cost-line";
+import { type CostLine, costRef, initialCostLine } from "../../domain/recurring-cost/cost-line";
+import { Balances, type CardBalance } from "../../domain/settlement/balances";
+import type { CalendarOutOfRange } from "../dashboard/get-dashboard";
 import type { DraftContext, DraftStepWrite, StoredDraft } from "../ports";
+import type { NotSetUp } from "../setup/require-setup";
+import {
+  activeRecurringCosts,
+  buildDraft,
+  type DraftNotFound,
+  type DraftView,
+  type OutflowOutOfRange,
+  type SettlementDeps,
+} from "./settlement-draft";
 
-type Step1 = Extract<DraftStepWrite, { step: 1 }>;
-type Step3 = Extract<DraftStepWrite, { step: 3 }>;
-type Step4 = Extract<DraftStepWrite, { step: 4 }>;
+export type Step1Input = {
+  readonly salary: BoundedYen;
+  readonly extraIncome: BoundedYen;
+  readonly extraIncomeMemo: NonEmptyText | null;
+};
 
-export type CostLineInput =
+export type Step2LineInput =
   | {
       readonly kind: "recurring_cost";
-      readonly id: RecurringCostId;
-      readonly amount: BoundedYen | null;
+      readonly recurringCostId: RecurringCostId;
+      readonly amount:
+        | { readonly entry: "master" }
+        | { readonly entry: "manual"; readonly value: BoundedYen };
     }
-  | { readonly kind: "adhoc"; readonly name: NonEmptyText; readonly amount: BoundedYen }
-  | { readonly kind: "pre_start"; readonly amount: BoundedYen | null };
+  | { readonly kind: "adhoc"; readonly name: NonEmptyText; readonly amount: BoundedYen };
 
-export type DraftStepInput =
-  | Step1
-  | Step3
-  | Step4
-  | { readonly step: 2; readonly inputs: readonly CostLineInput[] };
+export type Step3Input = {
+  readonly main: BoundedYen;
+  readonly debit: BoundedYen;
+  readonly suica: BoundedYen;
+  readonly paypay: BoundedYen;
+  readonly cash: BoundedYen;
+  readonly cards: readonly { readonly cardId: CardId; readonly unpaid: BoundedYen }[];
+};
 
-export type DraftStepError =
-  | { readonly type: "ExternalTotalChanged"; readonly latest: BoundedYen }
-  | { readonly type: "DraftLineInvalid"; readonly message: string }
-  | { readonly type: "RecurringCostNotFound" }
-  | { readonly type: "AboveTotalLimit"; readonly scope: "step2" };
+export type StepError =
+  | NotSetUp
+  | DraftNotFound
+  | CalendarOutOfRange
+  | OutflowOutOfRange
+  | { readonly type: "CostLineRecurringCostDuplicated"; readonly recurringCostId: RecurringCostId }
+  | { readonly type: "ActiveRecurringCostLineMissing"; readonly recurringCostId: RecurringCostId }
+  | { readonly type: "RecurringCostNotFound"; readonly recurringCostId: RecurringCostId }
+  | { readonly type: "AboveTotalLimit"; readonly scope: "step2" }
+  | { readonly type: "CardSetChanged" }
+  | { readonly type: "BalanceTotalOutOfRange" };
 
-const invalidLine = (message: string) => Result.err({ type: "DraftLineInvalid", message } as const);
-
-const prepareLines = (
+const resolveStep2Lines = (
+  inputs: readonly Step2LineInput[],
   context: DraftContext,
   draft: StoredDraft,
-  inputs: readonly CostLineInput[],
-): Result<readonly CostLine[], DraftStepError> => {
-  const costs = new Map(context.activeCosts.map((cost) => [cost.id, cost]));
-  const recurring = inputs.flatMap((input) => (input.kind === "recurring_cost" ? [input.id] : []));
-  const submitted = new Set(recurring);
-  if (submitted.size !== recurring.length) {
-    return invalidLine("同じ定期支出を 2 回指定できません");
+): Result<readonly CostLine[], StepError> => {
+  const active = activeRecurringCosts(context.recurringCosts);
+  const activeById = new Map(active.map((cost) => [cost.id, cost]));
+  const archivedManualById = new Map(
+    draft.costLines.flatMap((line) =>
+      line.source !== "adhoc" && line.state === "confirmed" && line.edited
+        ? [[line.source.id, line] as const]
+        : [],
+    ),
+  );
+  const sentRecurringIds = inputs.flatMap((i) =>
+    i.kind === "recurring_cost" ? [i.recurringCostId] : [],
+  );
+  const duplicated = sentRecurringIds.find((id, i) => sentRecurringIds.indexOf(id) !== i);
+  if (duplicated !== undefined) {
+    return Result.err({
+      type: "CostLineRecurringCostDuplicated",
+      recurringCostId: duplicated,
+    });
   }
-  if (
-    inputs.filter((input) => input.kind === "pre_start").length !==
-    (context.previous === null ? 1 : 0)
-  ) {
-    return invalidLine("使い始める前の利用分は初回精算だけ 1 行必要です");
-  }
-  if (context.activeCosts.some((cost) => !submitted.has(cost.id))) {
-    return invalidLine("使用中の定期支出が不足しています。下書きを読み直してください");
-  }
-
-  const lineFromInput = (input: CostLineInput): Result<CostLine, DraftStepError> => {
-    switch (input.kind) {
-      case "adhoc":
+  const resolvedResult = Result.all(
+    inputs.map((input): Result<CostLine, StepError> => {
+      if (input.kind === "adhoc") {
         return Result.ok({
           state: "confirmed",
           source: "adhoc",
@@ -67,66 +88,105 @@ const prepareLines = (
           amount: input.amount,
           edited: true,
         });
-      case "pre_start":
-        return Result.ok(preStartLine(input.amount));
-      case "recurring_cost": {
-        const saved = draft.costLines.find(
-          (line) =>
-            line.state === "confirmed" &&
-            line.edited &&
-            typeof line.source !== "string" &&
-            line.source.id === input.id,
-        );
-        const cost = costs.get(input.id);
-        if (input.amount !== null && saved !== undefined) {
-          return Result.ok({
-            state: "confirmed",
-            source: saved.source,
-            name: saved.name,
-            amount: input.amount,
-            edited: true,
-          });
-        }
-        if (cost === undefined) {
-          return Result.err({ type: "RecurringCostNotFound" });
-        }
-        if (input.amount === null) {
-          return Result.ok(initialCostLine(cost));
-        }
-        return Result.ok({
-          state: "confirmed",
-          source: { id: cost.id, kind: cost.kind, costGroup: cost.costGroup },
-          name: cost.name,
-          amount: input.amount,
-          edited: true,
-        });
       }
-    }
-  };
-  return Result.all(inputs.map(lineFromInput)).andThen((lines) =>
-    Yen.sumBounded(lines.flatMap((line) => (line.state === "confirmed" ? [line.amount] : [])))
-      .map(() => lines)
-      .mapError(() => ({ type: "AboveTotalLimit", scope: "step2" }) as const),
+      const id = input.recurringCostId;
+      const master = activeById.get(id);
+      if (master !== undefined) {
+        return Result.ok(
+          input.amount.entry === "master"
+            ? initialCostLine(master)
+            : {
+                state: "confirmed",
+                source: costRef(master),
+                name: master.name,
+                amount: input.amount.value,
+                edited: true,
+              },
+        );
+      }
+      const archivedManual = archivedManualById.get(id);
+      if (archivedManual !== undefined && input.amount.entry === "manual") {
+        return Result.ok({ ...archivedManual, amount: input.amount.value });
+      }
+      return Result.err({ type: "RecurringCostNotFound", recurringCostId: id });
+    }),
   );
+  if (resolvedResult.isErr()) {
+    return resolvedResult;
+  }
+  const sentSet = new Set(sentRecurringIds);
+  const missing = active.find((cost) => !sentSet.has(cost.id));
+  if (missing !== undefined) {
+    return Result.err({ type: "ActiveRecurringCostLineMissing", recurringCostId: missing.id });
+  }
+  const confirmedAmounts = resolvedResult.value.flatMap((l) =>
+    l.state === "confirmed" ? [l.amount] : [],
+  );
+  if (Yen.sumBounded(confirmedAmounts).isErr()) {
+    return Result.err({ type: "AboveTotalLimit", scope: "step2" });
+  }
+  return Result.ok(resolvedResult.value);
 };
 
-export const prepareStep = (
+const resolveStep3Balances = (
+  input: Step3Input,
   context: DraftContext,
-  draft: StoredDraft,
-  input: DraftStepInput,
-): Result<DraftStepWrite, DraftStepError> => {
-  switch (input.step) {
-    case 1:
-    case 3:
-      return Result.ok(input);
-    case 2:
-      return prepareLines(context, draft, input.inputs).map((lines) => ({ step: 2, lines }));
-    case 4:
-      return input.recordedTotal === context.totals.externalRecordedTotal
-        ? Result.ok(input)
-        : Result.err({
-            type: "ExternalTotalChanged",
-            latest: context.totals.externalRecordedTotal,
-          });
+): Result<Balances, StepError> => {
+  const activeCards = context.cards.filter((c) => c.archivedAt === null);
+  const nameById = new Map(activeCards.map((c) => [c.id, c.name]));
+  const cardsResult = Result.all(
+    input.cards.map((c): Result<CardBalance, StepError> => {
+      const name = nameById.get(c.cardId);
+      return name === undefined
+        ? Result.err({ type: "CardSetChanged" })
+        : Result.ok({ cardId: c.cardId, name, unpaid: c.unpaid });
+    }),
+  );
+  if (cardsResult.isErr() || cardsResult.value.length !== activeCards.length) {
+    return cardsResult.isErr() ? cardsResult : Result.err({ type: "CardSetChanged" });
   }
+  return Balances.of({
+    main: input.main,
+    debit: input.debit,
+    suica: input.suica,
+    paypay: input.paypay,
+    cash: input.cash,
+    cards: cardsResult.value,
+  }).mapError((): StepError => ({ type: "BalanceTotalOutOfRange" }));
 };
+
+const saveStep = async (
+  deps: SettlementDeps,
+  prepare: (context: DraftContext, draft: StoredDraft) => Result<DraftStepWrite, StepError>,
+): Promise<Result<DraftView, StepError>> => {
+  const now = deps.clock.now();
+  const context = await deps.settlements.loadDraftContext();
+  if (context === null) {
+    return Result.err({ type: "NotSetUp" } satisfies NotSetUp);
+  }
+  if (context.draft === null) {
+    return Result.err({ type: "DraftNotFound" });
+  }
+  const write = prepare(context, context.draft);
+  if (write.isErr()) {
+    return Result.err(write.error);
+  }
+  const saved = await deps.settlements.saveDraft(context.draft.id, context.cycle.id, write.value);
+  if (!saved) {
+    return Result.err({ type: "DraftNotFound" });
+  }
+  return buildDraft(await deps.settlements.loadDraftContext(), PlainDate.fromInstant(now));
+};
+
+export const updateStep1 = (deps: SettlementDeps, input: Step1Input) =>
+  saveStep(deps, () => Result.ok({ step: 1, ...input }));
+
+export const updateStep2 = (deps: SettlementDeps, lines: readonly Step2LineInput[]) =>
+  saveStep(deps, (context, draft) =>
+    resolveStep2Lines(lines, context, draft).map((resolved) => ({ step: 2, lines: resolved })),
+  );
+
+export const updateStep3 = (deps: SettlementDeps, input: Step3Input) =>
+  saveStep(deps, (context) =>
+    resolveStep3Balances(input, context).map((balances) => ({ step: 3, balances })),
+  );

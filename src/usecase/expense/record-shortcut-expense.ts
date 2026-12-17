@@ -8,13 +8,13 @@ import {
 import type { NonEmptyText } from "../../domain/non-empty-text";
 import type { ShortcutExpenseRecord } from "../ports";
 import { type NotSetUp, requireSetup } from "../setup/require-setup";
-import type { RecordExpenseDeps } from "./record-expense";
+import type { BaseExpenseDeps } from "./record-expense";
 
 type ShortcutInput = ShortcutExpenseInput & { readonly clientRequestId: NonEmptyText | null };
 type ShortcutRecord = ShortcutExpenseRecord & { readonly duplicated: boolean };
 
 export const recordShortcutExpense = (
-  deps: RecordExpenseDeps,
+  deps: BaseExpenseDeps,
   input: ShortcutInput,
 ): Promise<Result<ShortcutRecord, NotSetUp | ShortcutError>> =>
   Result.gen(async function* () {

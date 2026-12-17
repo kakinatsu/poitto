@@ -1,127 +1,223 @@
 import { Result } from "better-result";
-import { debitTheoreticalBalance } from "../../domain/budget/dashboard";
-import { payMonth, samePayPeriod } from "../../domain/calendar/payday";
+import { buildCycleBudgetBoxes, type CycleBudgetBox } from "../../domain/budget/budget-box";
+import { payMonth, samePayPeriod, settlementTargetDate } from "../../domain/calendar/payday";
 import { PlainDate } from "../../domain/calendar/plain-date";
+import type { CardId, RecurringCostId } from "../../domain/ids";
+import type { BoundedYen, NonNegativeYen, SignedBoundedYen } from "../../domain/money/yen";
+import type { NonEmptyText } from "../../domain/non-empty-text";
 import {
+  type CostLine,
   initialCostLines,
   occasionalHints,
   refreshCostLines,
   renewalReminders,
 } from "../../domain/recurring-cost/cost-line";
+import type { RecurringCost, RecurringCostEntry } from "../../domain/recurring-cost/recurring-cost";
+import type { Balances } from "../../domain/settlement/balances";
+import type { SettlementResult } from "../../domain/settlement/compute-settlement";
 import { computeSettlement } from "../../domain/settlement/compute-settlement";
-import { ReadySettlement } from "../../domain/settlement/ready-settlement";
+import { previousOutflow } from "../../domain/settlement/previous-outflow";
+import {
+  type CompletionContext,
+  type CompletionError,
+  ReadySettlement,
+} from "../../domain/settlement/ready-settlement";
+import type { SweepRule } from "../../domain/settlement/sweep-rule";
+import { needsUnrecordedConfirmation } from "../../domain/settlement/unrecorded";
+import type { CalendarOutOfRange } from "../dashboard/get-dashboard";
 import type { Clock, DraftContext, SettlementRepository, StoredDraft } from "../ports";
 import type { NotSetUp } from "../setup/require-setup";
-import { type DraftStepError, type DraftStepInput, prepareStep } from "./settlement-step";
 
 export type SettlementDeps = { readonly settlements: SettlementRepository; readonly clock: Clock };
+
 export type DraftNotFound = { readonly type: "DraftNotFound" };
-export type DraftError = NotSetUp | DraftNotFound | DraftStepError;
 
-const draftNotFound = { type: "DraftNotFound" } as const;
+export type OutflowOutOfRange = { readonly type: "OutflowOutOfRange" };
 
-const viewOf = (context: DraftContext, stored: StoredDraft, today: PlainDate) => {
-  const { cycle, settings, totals, activeCosts } = context;
-  const draft = { ...stored, costLines: refreshCostLines(stored.costLines, activeCosts) };
-  const previous = context.previous ?? new Map();
-  const month = payMonth(today, settings.payday);
-  const next = { variableBudget: settings.variableBudget, rule: settings.sweepRule };
-  const checked = ReadySettlement.validateForCompletion(
-    draft,
-    cycle,
-    totals,
-    next,
-    previous,
-    { today, payday: settings.payday },
-    { lowVariable: true, samePayPeriod: true },
+export type DraftPreview = {
+  readonly result: SettlementResult;
+  readonly needsUnrecordedConfirmation: boolean;
+};
+
+export type DraftView = {
+  readonly draft: StoredDraft;
+  readonly isFirstSettlement: boolean;
+  readonly samePayPeriod: boolean;
+  readonly defaultSalary: BoundedYen;
+  readonly previousActuals: readonly {
+    readonly recurringCostId: RecurringCostId;
+    readonly amount: NonNegativeYen;
+  }[];
+  readonly occasionalHints: readonly RecurringCostId[];
+  readonly renewalReminders: readonly RecurringCostId[];
+  readonly stale: boolean;
+  readonly cardsChanged: boolean;
+  readonly activeCards: readonly { readonly id: CardId; readonly name: NonEmptyText }[];
+  readonly nextVariableBudget: BoundedYen | null;
+  readonly nextSweepRule: SweepRule;
+  readonly preview: Result<DraftPreview, readonly CompletionError[]>;
+};
+
+export const activeRecurringCosts = (
+  costs: readonly RecurringCostEntry[],
+): readonly RecurringCost[] => costs.filter((c) => c.archivedAt === null);
+
+export const sameCardIds = (balances: Balances, activeCardIds: readonly CardId[]): boolean => {
+  const written = balances.cards.map((c) => c.cardId).toSorted((a, b) => a - b);
+  const expected = activeCardIds.toSorted((a, b) => a - b);
+  return written.length === expected.length && written.every((id, i) => id === expected[i]);
+};
+
+export type PreparedCompletion = {
+  readonly context: DraftContext;
+  readonly draft: StoredDraft;
+  readonly activeCosts: readonly RecurringCost[];
+  readonly activeCards: readonly { readonly id: CardId; readonly name: NonEmptyText }[];
+  readonly refreshedLines: readonly CostLine[];
+  readonly refreshedDraft: StoredDraft;
+  readonly outflow: SignedBoundedYen;
+  readonly nextBudget: Result<
+    { readonly boxes: readonly CycleBudgetBox[]; readonly total: BoundedYen },
+    { readonly type: "AboveTotalLimit" }
+  >;
+  readonly completionContextOf: (boxes: readonly CycleBudgetBox[]) => CompletionContext;
+};
+
+/** 精算の下書きと次のサイクルの計算に必要な検証を 1 か所にまとめる */
+export const prepareCompletion = (
+  context: DraftContext | null,
+  today: PlainDate,
+): Result<
+  PreparedCompletion,
+  NotSetUp | DraftNotFound | CalendarOutOfRange | OutflowOutOfRange
+> => {
+  if (context === null) {
+    return Result.err({ type: "NotSetUp" } satisfies NotSetUp);
+  }
+  if (context.draft === null) {
+    return Result.err({ type: "DraftNotFound" } satisfies DraftNotFound);
+  }
+  const { settings, cycle, draft } = context;
+  const target = settlementTargetDate(today, settings.payday, settings.reminderOffsetDays);
+  if (target.isErr()) {
+    return Result.err({ type: "CalendarOutOfRange" } satisfies CalendarOutOfRange);
+  }
+  const outflow = previousOutflow(context.checkedOutflows);
+  if (outflow.isErr()) {
+    return Result.err({ type: "OutflowOutOfRange" } satisfies OutflowOutOfRange);
+  }
+  const activeCosts = activeRecurringCosts(context.recurringCosts);
+  const activeCards = context.cards.flatMap((c) =>
+    c.archivedAt === null ? [{ id: c.id, name: c.name }] : [],
   );
+  const activeCardIds = activeCards.map((c) => c.id);
+  const refreshedLines = refreshCostLines(draft.costLines, activeCosts);
+  const refreshedDraft: StoredDraft = { ...draft, costLines: refreshedLines };
+  const nextBudget = buildCycleBudgetBoxes(context.budgetBoxes, today, target.value);
+  return Result.ok({
+    context,
+    draft,
+    activeCosts,
+    activeCards,
+    refreshedLines,
+    refreshedDraft,
+    outflow: outflow.value,
+    nextBudget,
+    completionContextOf: (boxes) => ({
+      cycle,
+      current: { cycleId: cycle.id, expenseTotal: context.expenseTotal },
+      activeCards: activeCardIds,
+      previousOutflow: outflow.value,
+      previous: context.previousActuals,
+      reserveHistory: context.reserveHistory,
+      dates: {
+        lastSettledOn: PlainDate.fromInstant(cycle.startedAt),
+        today,
+        payday: settings.payday,
+      },
+      next: { boxes, rule: settings.sweepRule },
+    }),
+  });
+};
+
+export const buildDraft = (
+  context: DraftContext | null,
+  today: PlainDate,
+): Result<DraftView, NotSetUp | DraftNotFound | CalendarOutOfRange | OutflowOutOfRange> => {
+  const prepared = prepareCompletion(context, today);
+  if (prepared.isErr()) {
+    return prepared;
+  }
+  const {
+    context: ctx,
+    draft,
+    activeCosts,
+    activeCards,
+    refreshedLines,
+    refreshedDraft,
+    nextBudget,
+    completionContextOf,
+  } = prepared.value;
+  const { settings, cycle } = ctx;
+  const activeCardIds = activeCards.map((c) => c.id);
+  const pm = payMonth(today, settings.payday);
+  const balances = draft.balances;
   const variableIds = new Set(
-    draft.costLines.flatMap(({ source }) =>
-      typeof source !== "string" && source.kind === "variable" ? [source.id] : [],
+    refreshedLines.flatMap((line) =>
+      line.source !== "adhoc" && line.source.kind === "variable" ? [line.source.id] : [],
     ),
   );
-  return {
-    draft,
-    isFirstSettlement: context.previous === null,
+  const preview = nextBudget.isErr()
+    ? Result.err([{ type: "VariableBudgetOutOfRange" } satisfies CompletionError])
+    : ReadySettlement.validateForCompletion(
+        refreshedDraft,
+        completionContextOf(nextBudget.value.boxes),
+        { lowVariable: true, samePayPeriod: true, unrecorded: true },
+      ).map((ready) => {
+        const result = computeSettlement(ready);
+        return {
+          result,
+          needsUnrecordedConfirmation: needsUnrecordedConfirmation(result.unrecordedAmount),
+        };
+      });
+
+  return Result.ok({
+    draft: refreshedDraft,
+    isFirstSettlement: ctx.previousSettlementId === null,
     samePayPeriod: samePayPeriod(PlainDate.fromInstant(cycle.startedAt), today, settings.payday),
     defaultSalary: settings.defaultSalary,
-    previousActuals: [...previous].flatMap(([recurringCostId, amount]) =>
+    previousActuals: [...ctx.previousActuals.entries()].flatMap(([recurringCostId, amount]) =>
       variableIds.has(recurringCostId) ? [{ recurringCostId, amount }] : [],
     ),
-    occasionalHints: occasionalHints(activeCosts, previous),
-    renewalReminders: month.isOk() ? renewalReminders(activeCosts, month.value) : [],
-    debitOpeningBalance: cycle.debitOpeningBalance,
-    totals,
-    debitTheoreticalBalance: debitTheoreticalBalance(
-      cycle.debitOpeningBalance,
-      totals.topUpTotal,
-      totals.debitRecordedTotal,
-    ),
-    debitBalanceStale:
-      draft.debitBalance !== null && draft.debitBalance.atChangeCount !== cycle.debitChangeCount,
-    externalByCategory: context.externalByCategory,
-    externalStale:
-      draft.external !== null && draft.external.recordedTotal !== totals.externalRecordedTotal,
-    next,
-    preview: checked.map(computeSettlement),
-  };
-};
-
-export type DraftView = ReturnType<typeof viewOf>;
-
-export const load = async (deps: SettlementDeps): Promise<Result<DraftContext, NotSetUp>> => {
-  const context = await deps.settlements.loadDraftContext();
-  return context === null ? Result.err({ type: "NotSetUp" }) : Result.ok(context);
-};
-
-const currentView = (context: DraftContext, today: PlainDate): Result<DraftView, DraftNotFound> =>
-  context.draft === null
-    ? Result.err(draftNotFound)
-    : Result.ok(viewOf(context, context.draft, today));
-
-export const getSettlementDraft = async (deps: SettlementDeps) => {
-  const context = await load(deps);
-  const today = PlainDate.fromInstant(deps.clock.now());
-  return context.andThen((loaded) => currentView(loaded, today));
-};
-
-export const startSettlement = (deps: SettlementDeps): Promise<Result<DraftView, DraftError>> =>
-  Result.gen(async function* () {
-    const context = yield* Result.await(load(deps));
-    const now = deps.clock.now();
-    const today = PlainDate.fromInstant(now);
-    if (context.draft !== null) {
-      return currentView(context, today);
-    }
-    const lines = initialCostLines(context.activeCosts, context.previous === null);
-    await deps.settlements.startDraft(context.cycle.id, lines, now);
-    const refreshed = yield* Result.await(load(deps));
-    return currentView(refreshed, today);
+    occasionalHints: occasionalHints(activeCosts, ctx.previousActuals),
+    renewalReminders: pm.isOk() ? renewalReminders(activeCosts, pm.value) : [],
+    stale: balances !== null && balances.atChangeCount !== cycle.expenseChangeCount,
+    cardsChanged: balances !== null && !sameCardIds(balances.balances, activeCardIds),
+    activeCards,
+    nextVariableBudget: nextBudget.isOk() ? nextBudget.value.total : null,
+    nextSweepRule: settings.sweepRule,
+    preview,
   });
+};
 
-export const updateSettlementStep = (
+/** 精算の下書きの取得（GET /api/settlement/draft）。無ければ DraftNotFound */
+export const getSettlementDraft = async (
   deps: SettlementDeps,
-  input: DraftStepInput,
-): Promise<Result<DraftView, DraftError>> =>
-  Result.gen(async function* () {
-    const context = yield* Result.await(load(deps));
-    if (context.draft === null) {
-      return Result.err(draftNotFound);
-    }
-    const write = yield* prepareStep(context, context.draft, input);
-    const saved = await deps.settlements.saveDraft(context.draft.id, context.cycle.id, write);
-    if (!saved && input.step !== 4) {
-      return Result.err(draftNotFound);
-    }
-    const refreshed = yield* Result.await(load(deps));
-    if (refreshed.draft?.id !== context.draft.id || refreshed.cycle.id !== context.cycle.id) {
-      return Result.err(draftNotFound);
-    }
-    if (!saved) {
-      return Result.err({
-        type: "ExternalTotalChanged",
-        latest: refreshed.totals.externalRecordedTotal,
-      } as const);
-    }
-    return currentView(refreshed, PlainDate.fromInstant(deps.clock.now()));
-  });
+): Promise<Result<DraftView, NotSetUp | DraftNotFound | CalendarOutOfRange | OutflowOutOfRange>> =>
+  buildDraft(await deps.settlements.loadDraftContext(), PlainDate.fromInstant(deps.clock.now()));
+
+/** 精算の開始・再開（POST /api/settlement/draft）。無ければ作り、あればそのまま返す */
+export const startSettlement = async (
+  deps: SettlementDeps,
+): Promise<
+  Result<DraftView, NotSetUp | DraftNotFound | CalendarOutOfRange | OutflowOutOfRange>
+> => {
+  const now = deps.clock.now();
+  const context = await deps.settlements.loadDraftContext();
+  if (context !== null && context.draft === null) {
+    const active = activeRecurringCosts(context.recurringCosts);
+    await deps.settlements.startDraft(context.cycle.id, initialCostLines(active), now);
+    return buildDraft(await deps.settlements.loadDraftContext(), PlainDate.fromInstant(now));
+  }
+  return buildDraft(context, PlainDate.fromInstant(now));
+};

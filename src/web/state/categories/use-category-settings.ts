@@ -8,18 +8,20 @@ import {
   type UpdateCategoriesRequest,
   UpdateCategoriesResponse,
 } from "../../../contract/category";
-import type { PaymentKind } from "../../../contract/payment-kind";
 import { NAME_MAX_LENGTH } from "../../../contract/text";
 import { parseYen } from "../../format/yen";
 import { api } from "../api-client";
 import { call } from "../call";
 import { classifyFailure, failureMessage } from "../error-message";
 
+type PaymentKind = "debit" | "external";
+
 export type CategoryDraftItem = {
   readonly key: string;
   readonly id: number | null;
   readonly wasArchived: boolean;
   readonly name: string;
+  readonly budgetBoxId: number;
   readonly defaultPaymentKind: PaymentKind;
   readonly cycleLimit: number | null;
   readonly countsTowardDailyCap: boolean;
@@ -41,9 +43,10 @@ const toDraftItem = (category: Category): CategoryDraftItem => ({
   id: category.id,
   wasArchived: category.archived,
   name: category.name,
-  defaultPaymentKind: category.defaultPaymentKind,
-  cycleLimit: category.cycleLimit,
-  countsTowardDailyCap: category.countsTowardDailyCap,
+  budgetBoxId: category.budgetBoxId,
+  defaultPaymentKind: "debit",
+  cycleLimit: null,
+  countsTowardDailyCap: false,
 });
 
 const toRequestItem = (
@@ -52,9 +55,7 @@ const toRequestItem = (
 ): UpdateCategoriesRequest["categories"][number] => ({
   id: item.id,
   name: item.name,
-  defaultPaymentKind: item.defaultPaymentKind,
-  cycleLimit: item.cycleLimit,
-  countsTowardDailyCap: item.countsTowardDailyCap,
+  budgetBoxId: item.budgetBoxId,
   archived,
 });
 
@@ -245,6 +246,7 @@ export const useCategorySettings = ({
           id: null,
           wasArchived: false,
           name: trimmedName,
+          budgetBoxId: 1,
           defaultPaymentKind: editor.defaultPaymentKind,
           cycleLimit,
           countsTowardDailyCap: editor.countsTowardDailyCap,

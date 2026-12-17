@@ -26,8 +26,8 @@ beforeAll(async () => {
   token = await accessToken(key);
 });
 const root = "/api/settlement/draft";
-const setup = async () => {
-  const deps = buildDeps(jst("2026-12-10T08:00"));
+const setup = async (start = "2026-12-10T08:00") => {
+  const deps = buildDeps(jst(start));
   const app = createApp({
     ...deps,
     access: { teamDomain: TEAM_DOMAIN, audience: AUDIENCE, keys: async () => [key.publicJwk] },
@@ -39,8 +39,17 @@ const setup = async () => {
       await call("POST", "/api/setup", {
         payday: 25,
         defaultSalary: 100000,
-        variableBudget: 30000,
-        debitOpeningBalance: 20000,
+        lunchDailyAmount: 0,
+        otherCycleAmount: 30000,
+        firstCycleOtherAmount: 30000,
+        balances: {
+          main: 100000,
+          debit: 20000,
+          suica: 0,
+          paypay: 0,
+          cash: 0,
+          cards: [],
+        },
       })
     ).status,
   ).toBe(201);
@@ -51,10 +60,8 @@ const setup = async () => {
           {
             id: null,
             name: "食品",
-            defaultPaymentKind: "debit",
+            budgetBoxId: 2,
             archived: false,
-            countsTowardDailyCap: false,
-            cycleLimit: null,
           },
         ],
       })
@@ -65,14 +72,23 @@ const setup = async () => {
 };
 const step = async (call: Call, n: number, body: unknown) =>
   SettlementDraftResponse.parse((await call("PUT", `${root}/steps/${n}`, body)).body);
-const prepare = async (call: Call, salary = 100000) => {
+const balances = (debit = 18000, main = 100000) => ({
+  main,
+  debit,
+  suica: 0,
+  paypay: 0,
+  cash: 0,
+  cards: [],
+});
+const prepare = async (call: Call, salary = 100000, debit = 18000, main = 100000) => {
   await step(call, 1, { salary, extraIncome: 0, extraIncomeMemo: null });
-  await step(call, 2, { lines: [{ kind: "pre_start", amount: 0 }] });
-  await step(call, 3, { debitActualBalance: 18000 });
-  await step(call, 4, { recordedTotal: 0, externalActual: 0 });
+  await step(call, 2, { lines: [] });
+  await step(call, 3, balances(debit, main));
 };
-const complete = (call: Call) =>
-  call("POST", `${root}/complete`, { acknowledged: { lowVariable: true, samePayPeriod: true } });
+const complete = (call: Call, unrecorded = true) =>
+  call("POST", `${root}/complete`, {
+    acknowledged: { lowVariable: true, samePayPeriod: true, unrecorded },
+  });
 const undo = (call: Call) => call("POST", "/api/settlements/latest/undo", {});
 const error = (response: Awaited<ReturnType<Call>>, status = 409) => {
   expect(response.status, JSON.stringify(response.body)).toBe(status);
@@ -84,9 +100,9 @@ const success = (r: Awaited<ReturnType<Call>>) => {
 };
 const expense = async (call: Call, amount: number) =>
   RecordExpenseResponse.parse(
-    (await call("POST", "/api/expenses", { amount, categoryId: 1, paymentKind: "external" })).body,
+    (await call("POST", "/api/expenses", { amount, categoryId: 1 })).body,
   );
-it("1：ショートカットのデビット支出後は再入力で確定する", async () => {
+it("1：ショートカット支出後は残高の再入力で確定する", async () => {
   const { app, call } = await setup();
   await prepare(call);
   const res = await app.request("/api/shortcut/expenses", {
@@ -95,34 +111,40 @@ it("1：ショートカットのデビット支出後は再入力で確定する
     body: JSON.stringify({ amount: 500, category: "食品" }),
   });
   expect(res.status).toBe(201);
-  expect(ShortcutExpenseResponse.parse(await res.json()).expense.paymentKind).toBe("debit");
+  expect(ShortcutExpenseResponse.parse(await res.json()).expense.amount).toBe(500);
   expect(error(await complete(call))).toEqual({
     type: "SettlementNotReady",
-    errors: [{ type: "DebitBalanceStale" }],
+    errors: [{ type: "BalancesStale" }],
   });
-  await step(call, 3, { debitActualBalance: 17500 });
-  expect(success(await complete(call)).input.debitActualBalance).toBe(17500);
+  await step(call, 3, balances(17500));
+  expect(success(await complete(call)).input.balances.debit).toBe(17500);
 });
-it("2：外部払いの最新合計を確認し直す", async () => {
+it("2：記録漏れが 0 でないときは同意が必要で、同意して確定できる", async () => {
   const { call } = await setup();
   await prepare(call);
-  await expense(call, 380);
-  expect(error(await complete(call))).toEqual({
+  expect(error(await complete(call, false))).toEqual({
     type: "SettlementNotReady",
-    errors: [{ type: "ExternalTotalChanged", latest: 380 }],
+    errors: [{ type: "UnrecordedNotAcknowledged", unrecordedAmount: 102000 }],
   });
-  await step(call, 4, { recordedTotal: 380, externalActual: 400 });
-  expect(success(await complete(call)).input.external).toEqual({ recordedTotal: 380, actual: 400 });
+  expect(success(await complete(call, true)).result.unrecordedAmount).toBe(102000);
 });
-it("3：再開時の見込みが中断中の支出を含む", async () => {
+it("3：中断中の支出やカード変更があると、再開時の見込みが未準備になる", async () => {
   const { call } = await setup();
   await prepare(call);
   await expense(call, 840);
+  expect(
+    (
+      await call("PUT", "/api/cards", {
+        cards: [{ id: null, name: "Cカード", archived: false }],
+      })
+    ).status,
+  ).toBe(200);
   const draft = SettlementDraftResponse.parse((await call("GET", root)).body);
-  expect(draft.step4.recordedTotal).toBe(840);
-  expect(draft.preview).toEqual({
+  expect(draft.step3.stale).toBe(true);
+  expect(draft.step3.cardsChanged).toBe(true);
+  expect(draft.preview).toMatchObject({
     kind: "not_ready",
-    errors: [{ type: "ExternalTotalChanged", latest: 840 }],
+    errors: expect.arrayContaining([{ type: "BalancesStale" }, { type: "BalancesCardsChanged" }]),
   });
 });
 it("4：取消、再確定の後、支出のあるサイクルは取り消せない", async () => {
@@ -138,7 +160,13 @@ it("4：取消、再確定の後、支出のあるサイクルは取り消せな
 });
 const rows = async () =>
   Promise.all(
-    ["settlements", "settlement_transfers", "cycles", "settlement_cost_lines"].map(
+    [
+      "settlements",
+      "settlement_transfers",
+      "cycles",
+      "settlement_cost_lines",
+      "settlement_balances",
+    ].map(
       async (table) => (await env.DB.prepare(`SELECT * FROM ${table} ORDER BY id`).all()).results,
     ),
   );
@@ -146,7 +174,7 @@ it("確定の途中で変更回数が変わると、照合トリガーが先行�
   const { call } = await setup();
   await prepare(call);
   await env.DB.prepare(
-    "CREATE TRIGGER test_change AFTER INSERT ON settlement_transfers BEGIN UPDATE cycles SET debit_change_count=debit_change_count+1 WHERE id=1; END",
+    "CREATE TRIGGER test_change AFTER INSERT ON settlement_transfers BEGIN UPDATE cycles SET expense_change_count=expense_change_count+1 WHERE id=1; END",
   ).run();
   const before = await rows();
   expect(error(await complete(call))).toEqual({ type: "CompleteConflict" });
@@ -159,7 +187,7 @@ it("次サイクルに支出が割り込むと、先に削除した下書きと�
   SettlementDraftResponse.parse((await call("POST", root, {})).body);
   await step(call, 2, { lines: [{ kind: "adhoc", name: "臨時", amount: 1 }] });
   await env.DB.prepare(
-    "CREATE TRIGGER test_expense BEFORE DELETE ON cycles BEGIN INSERT INTO expenses(cycle_id,occurred_on,amount,category_id,payment_kind,source,created_at,updated_at) VALUES(OLD.id,'2026-12-10',1,1,'external','web','2026-12-10T00:00:00Z','2026-12-10T00:00:00Z'); END",
+    "CREATE TRIGGER test_expense BEFORE DELETE ON cycles BEGIN INSERT INTO expenses(cycle_id,occurred_on,amount,points_used,category_id,source,created_at,updated_at) VALUES(OLD.id,'2026-12-10',1,0,1,'web','2026-12-10T00:00:00Z','2026-12-10T00:00:00Z'); END",
   ).run();
   const before = await rows();
   expect(error(await undo(call))).toEqual({ type: "UndoConflict" });
@@ -172,15 +200,14 @@ it("確定対象と入力の不足を区別し、赤字では不足額を補填�
   expect(error(await complete(call), 422).type).toBe("SettlementNotReady");
   await prepare(call, 0);
   const completed = success(await complete(call));
-  expect(completed.result.allocation).toEqual({ kind: "deficit", shortfall: 12000 });
+  expect(completed.result.allocation).toEqual({ kind: "deficit", shortfall: 2000 });
   expect(error(await complete(call), 404)).toEqual({
     type: "NotFound",
     resource: "settlement_draft",
   });
   SettlementDraftResponse.parse((await call("POST", root, {})).body);
   await step(call, 1, { salary: 30000, extraIncome: 0, extraIncomeMemo: null });
-  await step(call, 3, { debitActualBalance: 30000 });
-  await step(call, 4, { recordedTotal: 0, externalActual: 0 });
+  await step(call, 3, balances(30000, 88000));
   expect(success(await complete(call)).input.costLines).toEqual([]);
 });
 it("確定の読取後にステップ2が修正されたら、新しい入力を保つ", async () => {
@@ -193,12 +220,12 @@ it("確定の読取後にステップ2が修正されたら、新しい入力を
       settlements: {
         ...deps.settlements,
         complete: async (write) => {
-          await step(call, 2, { lines: [{ kind: "pre_start", amount: 42 }] });
+          await step(call, 2, { lines: [{ kind: "adhoc", name: "調整", amount: 42 }] });
           return original(write);
         },
       },
     },
-    { lowVariable: true, samePayPeriod: true },
+    { lowVariable: true, samePayPeriod: true, unrecorded: true },
   );
   expect(result.isErr() && result.error.type).toBe("CompleteConflict");
   expect(success(await complete(call)).input.costLines[0]?.amount).toBe(42);
@@ -238,7 +265,7 @@ it("確定時の明細と振替を新しい順に返し、チェックの再送�
       })
     ).status,
   ).toBe(200);
-  await prepare(call);
+  await prepare(call, 100000, 18000, 200000);
   const first = success(await complete(call));
   const transfer = first.transfers.find((row) => row.kind === "extra_repayment");
   if (!transfer) throw new Error("追加返済の振替がない");
@@ -251,8 +278,7 @@ it("確定時の明細と振替を新しい順に返し、チェックの再送�
   expect((await check(call, first.id, transfer.id, true)).body).toEqual(checked);
   SettlementDraftResponse.parse((await call("POST", root, {})).body);
   await step(call, 1, { salary: 0, extraIncome: 0, extraIncomeMemo: null });
-  await step(call, 3, { debitActualBalance: 0 });
-  await step(call, 4, { recordedTotal: 0, externalActual: 0 });
+  await step(call, 3, balances(0, 0));
   const second = success(await complete(call));
   expect(await history(call)).toEqual([
     second,
@@ -289,8 +315,7 @@ it("振替と費用行のない確定済み精算も返す", async () => {
   success(await complete(call));
   SettlementDraftResponse.parse((await call("POST", root, {})).body);
   await step(call, 1, { salary: 0, extraIncome: 0, extraIncomeMemo: null });
-  await step(call, 3, { debitActualBalance: 30000 });
-  await step(call, 4, { recordedTotal: 0, externalActual: 0 });
+  await step(call, 3, balances(30000, 88000));
   const second = success(await complete(call));
   expect(second.transfers).toEqual([]);
   expect((await history(call))[0]).toEqual(second);
@@ -398,4 +423,96 @@ it("目安日翌日に通知したサイクルを後日精算しても振り返�
   deps.clock.set(jst("2026-12-31T09:00"));
   await sendReminders({ ...deps, send });
   expect(send).toHaveBeenCalledTimes(1);
+});
+
+it("カード追加だけでも確定を拒み、未払残高を写し直すと履歴に残る", async () => {
+  const { call } = await setup();
+  await prepare(call);
+  expect(
+    (await call("PUT", "/api/cards", { cards: [{ id: null, name: "Cカード", archived: false }] }))
+      .status,
+  ).toBe(200);
+  expect(error(await complete(call))).toEqual({
+    type: "SettlementNotReady",
+    errors: [{ type: "BalancesCardsChanged" }],
+  });
+  expect(await history(call)).toEqual([]);
+  await step(call, 3, { ...balances(), cards: [{ cardId: 1, unpaid: 500 }] });
+  const saved = success(await complete(call));
+  expect(saved.input.balances.cards).toMatchObject([{ unpaid: 500 }]);
+  expect(await history(call)).toEqual([saved]);
+});
+
+it("給料日の変更で確定済みの給料月を動かさない", async () => {
+  const { call } = await setup("2026-12-28T08:00");
+  await prepare(call);
+  const saved = success(await complete(call));
+  expect(saved.payMonth).toEqual({ year: 2026, month: 12 });
+  const settings = GetSettingsResponse.parse((await call("GET", "/api/settings")).body);
+  expect((await call("PUT", "/api/settings", { ...settings, payday: 31 })).status).toBe(200);
+  expect(await history(call)).toEqual([saved]);
+  await undo(call);
+  expect(await history(call)).toEqual([]);
+  expect(success(await complete(call)).payMonth).toEqual({ year: 2026, month: 11 });
+});
+
+it("給料日をまたいで確定しても下書き開始日の給料月を使う", async () => {
+  const { call, deps } = await setup("2026-12-24T23:59");
+  await prepare(call);
+  deps.clock.set(jst("2026-12-25T00:00"));
+  const saved = success(await complete(call));
+  expect(saved.payMonth).toEqual({ year: 2026, month: 11 });
+  expect(await history(call)).toEqual([saved]);
+});
+
+it("JST の給料日午前0時から当月分。下書き中の設定変更は確定時に反映する", async () => {
+  const { call } = await setup("2026-12-25T00:00");
+  await prepare(call);
+  expect(success(await complete(call)).payMonth).toEqual({ year: 2026, month: 12 });
+  expect((await undo(call)).status).toBe(200);
+  const settings = GetSettingsResponse.parse((await call("GET", "/api/settings")).body);
+  expect((await call("PUT", "/api/settings", { ...settings, payday: 26 })).status).toBe(200);
+  const saved = success(await complete(call));
+  expect(saved.payMonth).toEqual({ year: 2026, month: 11 });
+  expect((await call("PUT", "/api/settings", settings)).status).toBe(200);
+  expect(await history(call)).toEqual([saved]);
+});
+
+it("定期支出の引き落とし日を下書きと確定時に返し、マスタ変更後の履歴にも残す", async () => {
+  const { call } = await setup();
+  const saveMaster = async (id: number | null, chargeDay: number) => {
+    expect(
+      (
+        await call("PUT", "/api/recurring-costs", {
+          recurringCosts: [
+            {
+              id,
+              name: "家賃",
+              costGroup: "living",
+              kind: "fixed",
+              amount: 70000,
+              chargeDay,
+              archived: false,
+            },
+          ],
+        })
+      ).status,
+    ).toBe(200);
+  };
+  await saveMaster(null, 31);
+  const draft = SettlementDraftResponse.parse((await call("GET", root)).body);
+  expect(draft.step2.lines[0]?.source).toMatchObject({ chargeDay: 31 });
+  await step(call, 1, { salary: 100000, extraIncome: 0, extraIncomeMemo: null });
+  await step(call, 2, {
+    lines: [
+      { kind: "recurring_cost", recurringCostId: 1, amount: { entry: "master" } },
+      { kind: "adhoc", name: "臨時", amount: 500 },
+    ],
+  });
+  await step(call, 3, balances());
+  const saved = success(await complete(call));
+  expect(saved.input.costLines[0]?.source).toMatchObject({ chargeDay: 31 });
+  expect(saved.input.costLines[1]?.source).toEqual({ kind: "adhoc" });
+  await saveMaster(1, 12);
+  expect(await history(call)).toEqual([saved]);
 });

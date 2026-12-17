@@ -7,7 +7,7 @@ export type UndoTarget = {
   readonly cycleId: CycleId;
 };
 
-/** 取り消しの手順。db はこの内容で、空の新サイクルを消し、精算を下書きに戻す（要件 §5.3-6） */
+/** 取り消しの手順。db はこの内容で、空の新サイクルを消し、精算を下書きに戻す（要件 §5.3-5） */
 export type UndoPlan = {
   readonly settlementId: SettlementId;
   readonly reopenCycleId: CycleId;
@@ -16,18 +16,18 @@ export type UndoPlan = {
 export type UndoError = { readonly type: "NotLatest" } | { readonly type: "NextCycleNotEmpty" };
 
 /**
- * 直近の精算を取り消せるか（要件 §5.3-6）。
- * 直近の確定済み精算で、かつ次のサイクルに支出・途中補充が 1 件も無いときだけ取り消せる。
+ * 直近の精算を取り消せるか（要件 §5.3-5）。
+ * 直近の確定済み精算で、かつ次のサイクルに支出が 1 件も無いときだけ取り消せる。
  */
 export const planUndo = (
   target: UndoTarget,
   latest: SettlementId,
-  nextCycle: { readonly expenseCount: number; readonly topUpCount: number },
+  nextCycle: { readonly expenseCount: number },
 ): Result<UndoPlan, UndoError> => {
   if (target.id !== latest) {
     return Result.err({ type: "NotLatest" });
   }
-  if (nextCycle.expenseCount > 0 || nextCycle.topUpCount > 0) {
+  if (nextCycle.expenseCount > 0) {
     return Result.err({ type: "NextCycleNotEmpty" });
   }
   return Result.ok({ settlementId: target.id, reopenCycleId: target.cycleId });

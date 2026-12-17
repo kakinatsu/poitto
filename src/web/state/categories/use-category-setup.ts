@@ -1,11 +1,12 @@
 // セットアップ直後のカテゴリの登録（要件 §5.9「カテゴリの登録へ案内する」、§5.4、ui-design §5.2・§6.1）
 import { useState } from "react";
 import { CATEGORIES_MAX, UpdateCategoriesResponse } from "../../../contract/category";
-import type { PaymentKind } from "../../../contract/payment-kind";
 import { NAME_MAX_LENGTH } from "../../../contract/text";
 import { api } from "../api-client";
 import { call } from "../call";
 import { classifyFailure, failureMessage } from "../error-message";
+
+type PaymentKind = "debit" | "external";
 
 export type CategoryDraft = {
   readonly name: string;
@@ -86,9 +87,7 @@ export const useCategorySetup = (onDone: () => Promise<void>, onNotSetUp: () => 
             categories: chosen.map((draft) => ({
               id: null,
               name: draft.name,
-              defaultPaymentKind: draft.paymentKind,
-              cycleLimit: null,
-              countsTowardDailyCap: false,
+              budgetBoxId: draft.name === "平日の昼ごはん" ? 1 : 2,
               archived: false,
             })),
           },

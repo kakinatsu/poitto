@@ -12,18 +12,23 @@ const makeSetUpOkResponse = () => ({
     payday: 25,
     reminderOffsetDays: 3,
     defaultSalary: 250_000,
-    variableBudget: 50_000,
-    dailyCapAmount: null,
     pushEnabled: false,
-    externalPaymentLabel: "Suica",
     shortcutDefaultCategoryId: null,
     sweepRule: { kind: "savings_only" as const },
   },
+  budgetBoxes: [
+    { id: 1, kind: "weekday" as const, name: "昼ごはん", dailyAmount: 0 },
+    { id: 2, kind: "period" as const, name: "それ以外", cycleAmount: 50_000 },
+  ],
+  cards: [],
   cycle: {
     id: 1,
     startedAt: "2026-12-10T00:00:00.000Z",
-    debitOpeningBalance: 50_000,
-    variableBudget: 50_000,
+    openingNetBalance: 50_000,
+    boxes: [
+      { kind: "weekday" as const, budgetBoxId: 1, dailyAmount: 0, cycleAmount: 0 },
+      { kind: "period" as const, budgetBoxId: 2, cycleAmount: 50_000 },
+    ],
   },
 });
 
@@ -68,8 +73,17 @@ describe("useSetupWizard（初回セットアップ 4 問の状態管理）", ()
     expect(JSON.parse(String(init?.body))).toEqual({
       payday: 25,
       defaultSalary: 250_000,
-      variableBudget: 50_000,
-      debitOpeningBalance: 50_000,
+      lunchDailyAmount: 0,
+      otherCycleAmount: 50_000,
+      firstCycleOtherAmount: 50_000,
+      balances: {
+        main: 0,
+        debit: 50_000,
+        suica: 0,
+        paypay: 0,
+        cash: 0,
+        cards: [],
+      },
     });
     expect(onDone).toHaveBeenCalledTimes(1);
     expect(onAlreadySetUp).not.toHaveBeenCalled();
@@ -130,8 +144,17 @@ describe("useSetupWizard（初回セットアップ 4 問の状態管理）", ()
     expect(JSON.parse(String(init?.body))).toEqual({
       payday: 25,
       defaultSalary: 200_000,
-      variableBudget: 50_000,
-      debitOpeningBalance: 20_000,
+      lunchDailyAmount: 0,
+      otherCycleAmount: 50_000,
+      firstCycleOtherAmount: 50_000,
+      balances: {
+        main: 0,
+        debit: 20_000,
+        suica: 0,
+        paypay: 0,
+        cash: 0,
+        cards: [],
+      },
     });
   });
 

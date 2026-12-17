@@ -14,23 +14,36 @@ const requestUrl = (input: RequestInfo | URL): string =>
 const makeSettlement = (id: number, checkedAt: string | null = null) => ({
   id,
   cycleId: id,
+  startedAt: "2026-11-25T00:00:00.000Z",
   completedAt: "2026-12-25T15:30:00.000Z",
+  payMonth: { year: 2026, month: 12 },
   input: {
     salary: 250_000,
     extraIncome: 0,
     extraIncomeMemo: null,
     costLines: [],
-    debitActualBalance: 18_000,
-    external: { recordedTotal: 8000, actual: 8000 },
+    balances: {
+      main: 100_000,
+      debit: 18_000,
+      suica: 0,
+      paypay: 0,
+      cash: 0,
+      cards: [],
+    },
     nextVariableBudget: 50_000,
   },
   result: {
-    debitSpent: 32_000,
+    netBalance: 118_000,
+    chargedCostTotal: 70_000,
+    previousOutflow: 0,
+    expectedNetBalance: 120_000,
     unrecordedAmount: 2000,
-    mainSurplus: 50_000,
-    variableSurplus: 10_000,
+    flowSweep: 50_000,
+    mainRequired: 70_000,
     totalSweep: 60_000,
     debitRefill: 32_000,
+    mainRemaining: 30_000,
+    sweepReduction: 0,
     allocation: { kind: "surplus" as const, extraRepayment: 18_000, savings: 42_000 },
   },
   transfers: [
@@ -47,16 +60,14 @@ const makeDraft = (currentStep: number) => ({
   step1: { salary: 250_000, defaultSalary: 250_000, extraIncome: 0, extraIncomeMemo: null },
   step2: { lines: [], previousActuals: [], occasionalHints: [], renewalReminders: [] },
   step3: {
-    debitOpeningBalance: 50_000,
-    topUpTotal: 0,
-    debitRecordedTotal: 0,
-    debitTheoreticalBalance: 50_000,
-    actualBalance: null,
+    balances: null,
+    stale: false,
+    cardsChanged: false,
+    activeCards: [],
   },
-  step4: { recordedTotal: 0, byCategory: [], confirmed: null },
   nextVariableBudget: 50_000,
   sweepRule: { kind: "savings_only" as const },
-  preview: { kind: "not_ready" as const, errors: [{ type: "DebitBalanceMissing" as const }] },
+  preview: { kind: "not_ready" as const, errors: [{ type: "BalancesMissing" as const }] },
 });
 
 describe("SettlementHubScreen（精算ハブ＆履歴画面の結合確認）", () => {
@@ -212,7 +223,9 @@ describe("SettlementHubScreen（精算ハブ＆履歴画面の結合確認）", 
     // NextCycleNotEmpty バナー
     fireEvent.click(screen.getByRole("button", { name: "直近の精算を取り消す" }));
     fireEvent.click(screen.getByRole("button", { name: "取り消して下書きへ戻す" }));
-    expect(await screen.findByText(/次のサイクルにすでに支出または途中補充/)).toBeDefined();
+    expect(
+      await screen.findByText(/次のサイクルにすでに支出があるため取り消せません/),
+    ).toBeDefined();
 
     // UndoConflict バナー＋再読み込み
     undoError = "undo_conflict";

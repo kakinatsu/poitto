@@ -27,9 +27,7 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
     let categories: readonly {
       id: number;
       name: string;
-      defaultPaymentKind: "debit" | "external";
-      cycleLimit: number | null;
-      countsTowardDailyCap: boolean;
+      budgetBoxId: number;
       archived: boolean;
     }[] = [];
 
@@ -46,18 +44,23 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
                   payday: 25,
                   reminderOffsetDays: 3,
                   defaultSalary: 250_000,
-                  variableBudget: 50_000,
-                  dailyCapAmount: null,
                   pushEnabled: false,
-                  externalPaymentLabel: "Suica",
                   shortcutDefaultCategoryId: null,
                   sweepRule: { kind: "savings_only" },
                 },
+                budgetBoxes: [
+                  { id: 1, kind: "weekday", name: "昼ごはん", dailyAmount: 0 },
+                  { id: 2, kind: "period", name: "それ以外", cycleAmount: 50_000 },
+                ],
+                cards: [],
                 cycle: {
                   id: 1,
                   startedAt: "2026-12-10T00:00:00.000Z",
-                  debitOpeningBalance: 50_000,
-                  variableBudget: 50_000,
+                  openingNetBalance: 50_000,
+                  boxes: [
+                    { kind: "weekday", budgetBoxId: 1, dailyAmount: 0, cycleAmount: 0 },
+                    { kind: "period", budgetBoxId: 2, cycleAmount: 50_000 },
+                  ],
                 },
               },
               { status: 201 },
@@ -72,9 +75,7 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
             {
               id: 1,
               name: "食費",
-              defaultPaymentKind: "debit",
-              cycleLimit: null,
-              countsTowardDailyCap: false,
+              budgetBoxId: 1,
               archived: false,
             },
           ];
@@ -88,15 +89,22 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
         }
         return Promise.resolve(
           Response.json({
+            cycleId: 1,
             today: "2026-12-10",
             cycleStartedOn: "2026-12-10",
             settlementTargetDate: "2026-12-28",
-            spendableRemaining: 50_000,
-            debitTheoreticalBalance: 50_000,
-            external: { label: "Suica", total: 0 },
-            categoryRemaining: [],
-            dailyCap: null,
-            pace: { kind: "on_track", daysLeft: 18, perDay: 2777 },
+            boxes: [
+              {
+                kind: "period",
+                budgetBoxId: 2,
+                name: "それ以外",
+                cycleAmount: 50_000,
+                weekAllowance: 50_000,
+                weekRemaining: 50_000,
+                cycleRemaining: 50_000,
+              },
+            ],
+            settlementDue: false,
           }),
         );
       }),
@@ -149,14 +157,25 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
         return Promise.resolve(
           Response.json(
             {
-              id: 1,
-              occurredOn: "2026-12-10",
-              amount: 1200,
-              categoryId: 1,
-              paymentKind: "debit",
-              memo: null,
-              createdAt: "2026-12-10T09:00:00.000Z",
-              source: "web",
+              expense: {
+                id: 1,
+                occurredOn: "2026-12-10",
+                amount: 1200,
+                pointsUsed: 0,
+                categoryId: 1,
+                memo: null,
+                createdAt: "2026-12-10T09:00:00.000Z",
+                source: "web",
+              },
+              box: {
+                kind: "period",
+                budgetBoxId: 2,
+                name: "それ以外",
+                cycleAmount: 42_000,
+                weekAllowance: 42_000,
+                weekRemaining: remaining,
+                cycleRemaining: remaining,
+              },
             },
             { status: 201 },
           ),
@@ -165,15 +184,22 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
       if (url.endsWith("/api/dashboard")) {
         return Promise.resolve(
           Response.json({
+            cycleId: 1,
             today: "2026-12-10",
             cycleStartedOn: "2026-11-25",
             settlementTargetDate: "2026-12-25",
-            spendableRemaining: remaining,
-            debitTheoreticalBalance: remaining + 3000,
-            external: { label: "Suica", total: 3000 },
-            categoryRemaining: [],
-            dailyCap: null,
-            pace: { kind: "on_track", daysLeft: 15, perDay: 2800 },
+            boxes: [
+              {
+                kind: "period",
+                budgetBoxId: 2,
+                name: "それ以外",
+                cycleAmount: 42_000,
+                weekAllowance: 42_000,
+                weekRemaining: remaining,
+                cycleRemaining: remaining,
+              },
+            ],
+            settlementDue: false,
           }),
         );
       }
@@ -183,9 +209,7 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
             {
               id: 1,
               name: "食費",
-              defaultPaymentKind: "debit",
-              cycleLimit: null,
-              countsTowardDailyCap: true,
+              budgetBoxId: 2,
               archived: false,
             },
           ],
@@ -212,8 +236,8 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
       "fetch",
       vi.fn<typeof fetch>((input, init) => {
         const url = requestUrl(input);
+        if (url.endsWith("/api/records")) return Promise.resolve(Response.json({ expenses: [] }));
         if (url.endsWith("/api/expenses")) return Promise.resolve(Response.json({ expenses: [] }));
-        if (url.endsWith("/api/top-ups")) return Promise.resolve(Response.json({ topUps: [] }));
         if (url.endsWith("/api/settlements")) {
           return Promise.resolve(
             Response.json({
@@ -221,23 +245,36 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
                 {
                   id: 1,
                   cycleId: 1,
+                  startedAt: "2026-11-25T00:00:00.000Z",
                   completedAt: "2026-12-01T00:00:00.000Z",
+                  payMonth: { year: 2026, month: 12 },
                   input: {
                     salary: 250_000,
                     extraIncome: 0,
                     extraIncomeMemo: null,
                     costLines: [],
-                    debitActualBalance: 20_000,
-                    external: { recordedTotal: 5000, actual: 5000 },
+                    balances: {
+                      main: 100_000,
+                      debit: 20_000,
+                      suica: 0,
+                      paypay: 0,
+                      cash: 0,
+                      cards: [],
+                    },
                     nextVariableBudget: 50_000,
                   },
                   result: {
-                    debitSpent: 30_000,
+                    netBalance: 120_000,
+                    chargedCostTotal: 70_000,
+                    previousOutflow: 0,
+                    expectedNetBalance: 120_000,
                     unrecordedAmount: 0,
-                    mainSurplus: 50_000,
-                    variableSurplus: 15_000,
+                    flowSweep: 50_000,
+                    mainRequired: 70_000,
                     totalSweep: 65_000,
                     debitRefill: 30_000,
+                    mainRemaining: 30_000,
+                    sweepReduction: 0,
                     allocation: { kind: "surplus", extraRepayment: 0, savings: 65_000 },
                   },
                   transfers: [{ id: 11, kind: "debit_refill", amount: 30_000, checkedAt: null }],
@@ -266,16 +303,10 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
                 renewalReminders: [],
               },
               step3: {
-                debitOpeningBalance: 50_000,
-                topUpTotal: 0,
-                debitRecordedTotal: 0,
-                debitTheoreticalBalance: 50_000,
-                actualBalance: null,
-              },
-              step4: {
-                recordedTotal: 0,
-                byCategory: [],
-                confirmed: null,
+                balances: null,
+                stale: false,
+                cardsChanged: false,
+                activeCards: [],
               },
               nextVariableBudget: 50_000,
               sweepRule: { kind: "savings_only" },
@@ -297,10 +328,7 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
               payday: 25,
               reminderOffsetDays: 3,
               defaultSalary: 250_000,
-              variableBudget: 50_000,
-              dailyCapAmount: null,
               pushEnabled: false,
-              externalPaymentLabel: "Suica",
               shortcutDefaultCategoryId: 1,
               sweepRule: { kind: "savings_only" },
             }),
@@ -312,15 +340,22 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
         if (url.endsWith("/api/dashboard")) {
           return Promise.resolve(
             Response.json({
+              cycleId: 1,
               today: "2026-12-10",
               cycleStartedOn: "2026-11-25",
               settlementTargetDate: "2026-12-25",
-              spendableRemaining: 10_000,
-              debitTheoreticalBalance: 12_000,
-              external: { label: "Suica", total: 2000 },
-              categoryRemaining: [],
-              dailyCap: null,
-              pace: { kind: "on_track", daysLeft: 15, perDay: 666 },
+              boxes: [
+                {
+                  kind: "period",
+                  budgetBoxId: 2,
+                  name: "それ以外",
+                  cycleAmount: 10_000,
+                  weekAllowance: 10_000,
+                  weekRemaining: 10_000,
+                  cycleRemaining: 10_000,
+                },
+              ],
+              settlementDue: false,
             }),
           );
         }
@@ -330,9 +365,7 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
               {
                 id: 1,
                 name: "食費",
-                defaultPaymentKind: "debit",
-                cycleLimit: null,
-                countsTowardDailyCap: true,
+                budgetBoxId: 2,
                 archived: false,
               },
             ],
@@ -362,7 +395,7 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
 
     // 設定ハブと 4 つの設定画面への遷移
     fireEvent.click(screen.getByRole("button", { name: "設定" }));
-    expect(await screen.findByText("給料日 25日 ・ 月枠 50,000円 ・ 全額貯金")).toBeDefined();
+    expect(await screen.findByText("給料日 25日 ・ 月枠 0円 ・ 全額貯金")).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: /定期支出マスタ/ }));
     expect(await screen.findByRole("heading", { name: "定期支出マスタ" })).toBeDefined();

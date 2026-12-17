@@ -19,8 +19,17 @@ it("認証済み GET で選択サイクルの明細と精算調整を取得す�
       await call("POST", "/api/setup", {
         payday: 25,
         defaultSalary: 50000,
-        variableBudget: 20000,
-        debitOpeningBalance: 20000,
+        lunchDailyAmount: 0,
+        otherCycleAmount: 20000,
+        firstCycleOtherAmount: 20000,
+        balances: {
+          main: 0,
+          debit: 20000,
+          suica: 0,
+          paypay: 0,
+          cash: 0,
+          cards: [],
+        },
       })
     ).status,
   ).toBe(201);
@@ -35,54 +44,46 @@ it("認証済み GET で選択サイクルの明細と精算調整を取得す�
           {
             id: null,
             name: "食費",
-            defaultPaymentKind: "debit",
-            cycleLimit: null,
-            countsTowardDailyCap: true,
+            budgetBoxId: 2,
             archived: false,
           },
         ],
       })
     ).status,
   ).toBe(200);
-  for (const [paymentKind, amount, memo] of [
-    ["debit", 300, "朝"],
-    ["external", 200, "昼"],
+  for (const [amount, pointsUsed, memo] of [
+    [300, 0, "朝"],
+    [200, 100, "昼"],
   ]) {
     expect(
-      (await call("POST", "/api/expenses", { categoryId: 1, paymentKind, amount, memo })).status,
+      (await call("POST", "/api/expenses", { categoryId: 1, amount, pointsUsed, memo })).status,
     ).toBe(201);
   }
-  await env.DB.exec(
-    "INSERT INTO debit_top_ups (cycle_id,occurred_on,amount,memo,created_at,updated_at) VALUES (1,'2026-12-10',1000,'移動','2026-12-10','2026-12-10')",
-  );
   const markdown = `## 支出明細
 - 2026-12-10 | 食費 | 朝 | 300円
-- 2026-12-10 | 食費 | 昼 | 200円
+- 2026-12-10 | 食費 | 昼 | 200円（元 300円、ポイント 100）
 
 ## カテゴリ別合計
 - 食費：500円
 
-総合計：500円
-
-## 途中補充
-- 2026-12-10 | 移動 | 1000円`;
+総合計：500円`;
   const current = await call("GET", path);
   expect(current.status).toBe(200);
   expect(StatementResponse.parse(current.body).markdown).toBe(markdown);
   await env.DB.batch([
     env.DB.prepare("UPDATE cycles SET closed_at='2026-12-10T01:00:00.000Z' WHERE id=1"),
     env.DB.prepare(
-      "INSERT INTO cycles (started_at,debit_opening_balance,variable_budget) VALUES ('2026-12-10T01:00:00.000Z',20000,20000)",
+      "INSERT INTO cycles (started_at,opening_net_balance) VALUES ('2026-12-10T01:00:00.000Z',20000)",
     ),
     env.DB.prepare(
-      "INSERT INTO settlements (cycle_id,status,current_step,salary,debit_actual_balance,debit_balance_change_count,external_recorded_total,external_actual,next_variable_budget,debit_spent,unrecorded_amount,main_surplus,variable_surplus,total_sweep,debit_refill,extra_repayment,savings,started_at,completed_at) VALUES (1,'completed',6,50000,20720,0,200,210,20000,280,-20,0,0,0,0,0,0,'2026-12-10','2026-12-10')",
+      "INSERT INTO settlements (cycle_id,status,current_step,salary,balances_change_count,next_variable_budget,net_balance,charged_cost_total,previous_outflow,expected_net_balance,unrecorded_amount,flow_sweep,main_required,total_sweep,debit_refill,extra_repayment,savings,started_at,completed_at) VALUES (1,'completed',5,50000,0,20000,20720,0,0,20700,-20,0,0,0,0,0,0,'2026-12-10T00:00:00.000Z','2026-12-10T00:00:00.000Z')",
     ),
     env.DB.prepare(
-      "INSERT INTO expenses (cycle_id,occurred_on,category_id,amount,payment_kind,source,created_at,updated_at) VALUES (2,'2026-12-10',1,999,'debit','web','2026-12-10','2026-12-10')",
+      "INSERT INTO expenses (cycle_id,occurred_on,category_id,amount,points_used,source,created_at,updated_at) VALUES (2,'2026-12-10',1,999,0,'web','2026-12-10','2026-12-10')",
     ),
   ]);
   expect(await call("GET", path)).toEqual({
     status: 200,
-    body: { markdown: `${markdown}\n\n## 調整分\n- 未記録分：-20円\n- 外部払い実績修正差額：10円` },
+    body: { markdown: `${markdown}\n\n## 調整分\n- 記録漏れ：-20円` },
   });
 });

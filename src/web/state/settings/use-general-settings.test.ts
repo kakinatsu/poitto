@@ -14,10 +14,7 @@ const sampleSettings = {
   payday: 25,
   reminderOffsetDays: 3,
   defaultSalary: 250_000,
-  variableBudget: 50_000,
-  dailyCapAmount: 1000,
   pushEnabled: true,
-  externalPaymentLabel: "Suica",
   shortcutDefaultCategoryId: 1,
   sweepRule: { kind: "ratio" as const, label: "返済先", ratioBp: 1250 },
 };
@@ -26,17 +23,13 @@ const sampleCategories = [
   {
     id: 1,
     name: "食費",
-    defaultPaymentKind: "debit" as const,
-    cycleLimit: null,
-    countsTowardDailyCap: true,
+    budgetBoxId: 1,
     archived: false,
   },
   {
     id: 2,
     name: "旧カテゴリ",
-    defaultPaymentKind: "debit" as const,
-    cycleLimit: null,
-    countsTowardDailyCap: false,
+    budgetBoxId: 1,
     archived: true,
   },
 ];
@@ -82,7 +75,7 @@ describe("useGeneralSettings（基本設定・配分ルールの状態管理）"
     });
     expect(result.current.sweepRatioError).toContain("0〜100");
 
-    // 正常値に直して保存（1 日キャップ空欄 = null、比率 33.33% = 3333bp）
+    // 正常値に直して保存（比率 33.33% = 3333bp）
     act(() => result.current.setReminderOffsetDaysText("5日後"));
     act(() => result.current.setDailyCapAmountText(""));
     act(() => result.current.setSweepRatioText("33.33%"));
@@ -96,10 +89,7 @@ describe("useGeneralSettings（基本設定・配分ルールの状態管理）"
       payday: 25,
       reminderOffsetDays: 5,
       defaultSalary: 250_000,
-      variableBudget: 50_000,
-      dailyCapAmount: null,
       pushEnabled: true,
-      externalPaymentLabel: "Suica",
       shortcutDefaultCategoryId: null,
       sweepRule: { kind: "ratio", label: "奨学金", ratioBp: 3333 },
     });

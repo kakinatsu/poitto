@@ -8,7 +8,7 @@ import {
 } from "../../usecase/category/categories";
 import { invalidRequest, toFailure } from "../error-response";
 import { fail } from "../respond";
-import { toAmount, toId, toText } from "../to-domain";
+import { toId, toText } from "../to-domain";
 import { categoryResponse } from "../to-response";
 
 /** GET・PUT /api/categories（要件 §5.4、domain-design §7.1） */
@@ -32,9 +32,7 @@ export const categoryRoutes = (deps: CategoryDeps) =>
           body.categories.map((input) => ({
             id: input.id === null ? null : toId<"Category">(input.id),
             name: toText(input.name),
-            defaultPaymentKind: input.defaultPaymentKind,
-            cycleLimit: input.cycleLimit === null ? null : toAmount(input.cycleLimit),
-            countsTowardDailyCap: input.countsTowardDailyCap,
+            budgetBoxId: toId<"BudgetBox">(input.budgetBoxId),
             archived: input.archived,
           })),
         );

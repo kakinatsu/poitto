@@ -41,7 +41,7 @@ export const RecordsScreen = ({ dashboard, onNavigate, onTab, refreshApp }: Prop
       title="明細"
       activeTab="records"
       onNavigate={onTab}
-      settlementNotice={dashboard.pace.kind === "settlement_due"}
+      settlementNotice={dashboard.settlementDue}
       onQuickRecord={() => setQuick(true)}
       topTrailing={
         <Button variant="secondary" disabled>
@@ -49,9 +49,7 @@ export const RecordsScreen = ({ dashboard, onNavigate, onTab, refreshApp }: Prop
         </Button>
       }
     >
-      <Note>
-        支出 {data.expenses} 件・途中補充 {data.topUps} 件
-      </Note>
+      <Note>支出 {data.expenses} 件</Note>
       {data.groups.size === 0 ? (
         <EmptyState
           title="このサイクルの記録はまだありません"
@@ -64,17 +62,9 @@ export const RecordsScreen = ({ dashboard, onNavigate, onTab, refreshApp }: Prop
           date={date}
           rows={rows.map((row) => ({
             ...row,
-            label:
-              row.kind === "expense"
-                ? (data.categories.find((c) => c.id === row.categoryId)?.name ?? "不明なカテゴリ")
-                : "メイン → デビット",
-            payment:
-              row.kind === "expense"
-                ? row.paymentKind === "debit"
-                  ? "デビット"
-                  : dashboard.external.label
-                : null,
-            shortcut: row.kind === "expense" && row.source === "shortcut",
+            label: data.categories.find((c) => c.id === row.categoryId)?.name ?? "不明なカテゴリ",
+            payment: null,
+            shortcut: row.source === "shortcut",
             onClick: () => setEditing(row),
           }))}
         />

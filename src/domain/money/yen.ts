@@ -253,9 +253,6 @@ export const Yen = {
     return { part: clamped, rest: (total - clamped) as NonNegativeYen };
   },
 
-  /** floor(a ÷ days)。負の額は −∞ の向きに切り捨てる（要件 §6 サイクル1日あたり目安額） */
-  floorDivByDays: (a: Yen, days: DayCount): Yen => Math.floor(a / days) as Yen,
-
   /**
    * ceil(a ÷ 12)。年払いの月割り積立に使う（要件 §6 端数処理ルール）。
    * 1 以上の円の 12 分の 1 は、切り上げると 1 以上で、a を超えない

@@ -32,12 +32,20 @@ describe("classifyFailure（ui-design §5.2 の 5 パターン分類）", () => 
       pattern: "inline",
       message: "日付は 11月25日(水)〜12月10日(木) の間で選んでください。",
     });
+    expect(
+      classifyFailure({
+        kind: "failed",
+        error: { type: "NothingSpent" },
+      }),
+    ).toEqual({
+      pattern: "inline",
+      message: "支出額とポイントの合計は 1 円以上にしてください。",
+    });
   });
 
   it.each([
     ["cycle_expenses", "今のサイクルの支出"],
     ["week_expenses", "今週の支出"],
-    ["cycle_top_ups", "今のサイクルの途中補充"],
     ["master", "定期支出"],
     ["step2", "精算の定期支出"],
   ] as const)("AboveTotalLimit（%s）を banner に分類し、対象範囲を示す", (scope, keyword) => {
@@ -59,6 +67,11 @@ describe("classifyFailure（ui-design §5.2 の 5 パターン分類）", () => 
       keyword: "食費",
     },
     {
+      error: { type: "CardNameDuplicated", name: "楽天カード" },
+      reload: false,
+      keyword: "楽天カード",
+    },
+    {
       error: { type: "ShortcutDefaultCategoryArchived" },
       reload: false,
       keyword: "ショートカットの既定カテゴリ",
@@ -67,6 +80,11 @@ describe("classifyFailure（ui-design §5.2 の 5 パターン分類）", () => 
       error: { type: "DefaultCategoryNotSet" },
       reload: false,
       keyword: "既定カテゴリが設定されていません",
+    },
+    {
+      error: { type: "BudgetBoxesChanged" },
+      reload: true,
+      keyword: "予算の枠",
     },
     {
       error: { type: "CategoryArchived" },
@@ -94,14 +112,24 @@ describe("classifyFailure（ui-design §5.2 の 5 パターン分類）", () => 
       keyword: "定期支出の一覧",
     },
     {
+      error: { type: "ActiveCardMissing", cardId: 1 },
+      reload: true,
+      keyword: "カードの一覧",
+    },
+    {
+      error: { type: "CardsChanged" },
+      reload: true,
+      keyword: "カードの一覧",
+    },
+    {
+      error: { type: "CardSetChanged" },
+      reload: true,
+      keyword: "カードの組",
+    },
+    {
       error: { type: "NotFound", resource: "expense" },
       reload: true,
       keyword: "対象が見つかりません",
-    },
-    {
-      error: { type: "ExternalTotalChanged", latest: 18_500 },
-      reload: false,
-      keyword: "18,500円",
     },
     {
       error: { type: "NotLatest" },
@@ -111,7 +139,7 @@ describe("classifyFailure（ui-design §5.2 の 5 パターン分類）", () => 
     {
       error: { type: "NextCycleNotEmpty" },
       reload: false,
-      keyword: "次のサイクルにすでに支出または途中補充",
+      keyword: "次のサイクルにすでに支出",
     },
     {
       error: { type: "CompleteConflict" },
@@ -141,29 +169,29 @@ describe("classifyFailure（ui-design §5.2 の 5 パターン分類）", () => 
           { type: "SalaryMissing" },
           { type: "CostLineUnconfirmed", name: "電気代" },
           { type: "CostTotalOutOfRange" },
-          { type: "DebitBalanceMissing" },
-          { type: "DebitBalanceStale" },
-          { type: "ExternalMissing" },
-          { type: "ExternalTotalChanged", latest: 9000 },
+          { type: "VariableBudgetOutOfRange" },
+          { type: "BalancesMissing" },
+          { type: "BalancesStale" },
+          { type: "BalancesCardsChanged" },
           { type: "CycleMismatch" },
           {
             type: "LowVariableNotAcknowledged",
             warnings: [{ recurringCostId: 1, name: "電気代", amount: 0, previous: 5000 }],
           },
           { type: "SamePayPeriodNotAcknowledged" },
+          { type: "UnrecordedNotAcknowledged", unrecordedAmount: 2000 },
         ],
       },
     });
 
     expect(action.pattern).toBe("blocking_list");
     if (action.pattern === "blocking_list") {
-      expect(action.items.map((item) => item.targetStep)).toEqual([1, 2, 2, 3, 3, 4, 4, null]);
+      expect(action.items.map((item) => item.targetStep)).toEqual([1, 2, 2, null, 3, 3, 3, null]);
       expect(action.items[1]?.message).toContain("電気代");
-      expect(action.items[6]?.message).toContain("9,000円");
     }
   });
 
-  it("SettlementNotReady で確認理由のみ残るとき、両方同時に confirm にまとめる", () => {
+  it("SettlementNotReady で確認理由のみ残るとき、すべて confirm にまとめる", () => {
     const action = classifyFailure({
       kind: "failed",
       error: {
@@ -174,6 +202,7 @@ describe("classifyFailure（ui-design §5.2 の 5 パターン分類）", () => 
             warnings: [{ recurringCostId: 2, name: "ガス代", amount: 100, previous: 4000 }],
           },
           { type: "SamePayPeriodNotAcknowledged" },
+          { type: "UnrecordedNotAcknowledged", unrecordedAmount: -3500 },
         ],
       },
     });
@@ -182,6 +211,7 @@ describe("classifyFailure（ui-design §5.2 の 5 パターン分類）", () => 
       pattern: "confirm",
       lowVariableWarnings: [{ recurringCostId: 2, name: "ガス代", amount: 100, previous: 4000 }],
       samePayPeriod: true,
+      unrecordedAmount: -3500,
     });
   });
 
@@ -214,13 +244,17 @@ describe("classifyFailure（ui-design §5.2 の 5 パターン分類）", () => 
 describe("mergeAcknowledged と failureMessage", () => {
   it("mergeAcknowledged はすでに同意済みのフラグを保持したまま更新する", () => {
     const afterSamePeriod = mergeAcknowledged(
-      { lowVariable: false, samePayPeriod: false },
+      { lowVariable: false, samePayPeriod: false, unrecorded: false },
       { samePayPeriod: true },
     );
-    expect(afterSamePeriod).toEqual({ lowVariable: false, samePayPeriod: true });
+    expect(afterSamePeriod).toEqual({
+      lowVariable: false,
+      samePayPeriod: true,
+      unrecorded: false,
+    });
 
-    const afterBoth = mergeAcknowledged(afterSamePeriod, { lowVariable: true });
-    expect(afterBoth).toEqual({ lowVariable: true, samePayPeriod: true });
+    const afterBoth = mergeAcknowledged(afterSamePeriod, { lowVariable: true, unrecorded: true });
+    expect(afterBoth).toEqual({ lowVariable: true, samePayPeriod: true, unrecorded: true });
   });
 
   it("failureMessage は成功時に null、失敗時に単一文字列を返す", () => {

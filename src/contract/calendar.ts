@@ -20,5 +20,12 @@ export const dayOfMonth = z.number().int().min(1).max(31);
 /** 給料日から精算目安日までの日数 N（要件 §5.4、schema §3.1） */
 export const offsetDays = z.number().int().min(0).max(27);
 
-/** 月（1〜12）。年払いの更新月に使う */
+/** 月（1〜12）。年払いの更新月や給料月に使う */
 export const month = z.number().int().min(1).max(12);
+
+/** 年（1900〜9999）。domain の Year と同じ範囲 */
+export const year = z.number().int().min(1900).max(9999);
+
+/** 年月（給料月など、JST の年月。domain の PlainMonth と同じ範囲） */
+export const plainMonth = z.strictObject({ year, month });
+export type PlainMonth = z.infer<typeof plainMonth>;

@@ -1,7 +1,11 @@
+import { Result } from "better-result";
+import { DateRange } from "../calendar/date-range";
 import type { Instant } from "../calendar/instant";
-import { type DayOfMonth, OffsetDays } from "../calendar/payday";
+import { type DayOfMonth, OffsetDays, settlementTargetDate } from "../calendar/payday";
+import { PlainDate } from "../calendar/plain-date";
+import { weekdaysBetween } from "../calendar/weekday";
 import type { CategoryId } from "../ids";
-import type { BoundedYen } from "../money/yen";
+import { type BoundedYen, type SignedBoundedYen, Yen } from "../money/yen";
 import { NonEmptyText } from "../non-empty-text";
 import type { SweepRule } from "../settlement/sweep-rule";
 
@@ -10,56 +14,99 @@ export type Settings = {
   readonly payday: DayOfMonth;
   readonly reminderOffsetDays: OffsetDays;
   readonly defaultSalary: BoundedYen;
-  readonly variableBudget: BoundedYen;
-  /** null は 1日キャップなし */
-  readonly dailyCapAmount: BoundedYen | null;
   readonly pushEnabled: boolean;
-  readonly externalPaymentLabel: NonEmptyText;
   /** null は未設定（schema §8 Q3） */
   readonly shortcutDefaultCategoryId: CategoryId | null;
   readonly sweepRule: SweepRule;
 };
 
-/** 初回セットアップの 4 問の答え（要件 §5.9） */
+export type SetUpCard = { readonly name: NonEmptyText; readonly unpaid: BoundedYen };
+
+export type SetUpBalances = {
+  readonly main: BoundedYen;
+  readonly debit: BoundedYen;
+  readonly suica: BoundedYen;
+  readonly paypay: BoundedYen;
+  readonly cash: BoundedYen;
+  readonly cards: readonly SetUpCard[];
+};
+
+/** 初回セットアップの 6 問の答え（要件 §5.9、domain-design §7.1） */
 export type SetUpAnswers = {
   readonly payday: DayOfMonth;
   readonly defaultSalary: BoundedYen;
-  readonly variableBudget: BoundedYen;
-  /** 今のデビット口座の残高。null は省略（variableBudget と同額として扱う。要件 §5.4） */
-  readonly debitOpeningBalance: BoundedYen | null;
+  readonly lunchDailyAmount: BoundedYen;
+  readonly otherCycleAmount: BoundedYen;
+  readonly firstCycleOtherAmount: BoundedYen;
+  readonly balances: SetUpBalances;
 };
 
-/** 初回サイクル。ID は DB が決める */
-export type InitialCycle = {
-  readonly startedAt: Instant;
-  readonly debitOpeningBalance: BoundedYen;
-  readonly variableBudget: BoundedYen;
-};
+export type InitialSetupError =
+  | { readonly type: "CalendarOutOfRange" }
+  | { readonly type: "AboveTotalLimit" };
 
 export type InitialSetup = {
   readonly settings: Settings;
-  readonly cycle: InitialCycle;
-};
-
-/**
- * 初回セットアップで作る設定と初回サイクル（要件 §5.9、schema §3.1・§4.1）。
- * 答えを求めない設定は既定値にする。初回サイクルの変動費枠は、今のデビット口座の残高にする。
- * 月の途中から始めても、実質あと使える額が口座の実際の残高と一致するようにするため
- */
-export const initialSetup = (answers: SetUpAnswers, now: Instant): InitialSetup => {
-  const opening = answers.debitOpeningBalance ?? answers.variableBudget;
-  return {
-    settings: {
-      payday: answers.payday,
-      reminderOffsetDays: OffsetDays.initial,
-      defaultSalary: answers.defaultSalary,
-      variableBudget: answers.variableBudget,
-      dailyCapAmount: null,
-      pushEnabled: false,
-      externalPaymentLabel: NonEmptyText.initialExternalPaymentLabel,
-      shortcutDefaultCategoryId: null,
-      sweepRule: { kind: "savings_only" },
-    },
-    cycle: { startedAt: now, debitOpeningBalance: opening, variableBudget: opening },
+  readonly budgetBoxes: {
+    readonly lunch: { readonly name: NonEmptyText; readonly dailyAmount: BoundedYen };
+    readonly other: { readonly name: NonEmptyText; readonly cycleAmount: BoundedYen };
+  };
+  readonly cards: readonly NonEmptyText[];
+  readonly cycle: {
+    readonly startedAt: Instant;
+    readonly openingNetBalance: SignedBoundedYen;
+    readonly lunchCycleAmount: BoundedYen;
+    readonly otherCycleAmount: BoundedYen;
   };
 };
+
+const aboveLimit = (): InitialSetupError => ({ type: "AboveTotalLimit" });
+
+/**
+ * 初回セットアップで作る設定・予算の枠・カード・初回サイクル（要件 §5.9、schema §3.1・§3.2・§3.5・§4.1・§4.2）。
+ * 答えを求めない設定は既定値にする。初回サイクルの「それ以外」の額は、答えの 5 問目の額にする。
+ */
+export const initialSetup = (
+  answers: SetUpAnswers,
+  now: Instant,
+): Result<InitialSetup, InitialSetupError> =>
+  Result.gen(function* () {
+    const start = PlainDate.fromInstant(now);
+    const target = yield* settlementTargetDate(start, answers.payday, OffsetDays.initial).mapError(
+      (): InitialSetupError => ({ type: "CalendarOutOfRange" }),
+    );
+    const weekdays = weekdaysBetween(DateRange.fromUntil(start, target));
+    const lunchCycleAmount = yield* Yen.timesBounded(answers.lunchDailyAmount, weekdays).mapError(
+      aboveLimit,
+    );
+    const { main, debit, suica, paypay, cash, cards } = answers.balances;
+    const assets = yield* Yen.sumBounded([main, debit, suica, paypay, cash]).mapError(aboveLimit);
+    const cardsUnpaid = yield* Yen.sumBounded(cards.map((card) => card.unpaid)).mapError(
+      aboveLimit,
+    );
+    const openingNetBalance = yield* Yen.signedBounded(
+      Yen.linear([assets], [cardsUnpaid]),
+    ).mapError(aboveLimit);
+    const setup: InitialSetup = {
+      settings: {
+        payday: answers.payday,
+        reminderOffsetDays: OffsetDays.initial,
+        defaultSalary: answers.defaultSalary,
+        pushEnabled: false,
+        shortcutDefaultCategoryId: null,
+        sweepRule: { kind: "savings_only" },
+      },
+      budgetBoxes: {
+        lunch: { name: NonEmptyText.initialLunchBoxName, dailyAmount: answers.lunchDailyAmount },
+        other: { name: NonEmptyText.initialOtherBoxName, cycleAmount: answers.otherCycleAmount },
+      },
+      cards: cards.map((card) => card.name),
+      cycle: {
+        startedAt: now,
+        openingNetBalance,
+        lunchCycleAmount,
+        otherCycleAmount: answers.firstCycleOtherAmount,
+      },
+    };
+    return Result.ok(setup);
+  });

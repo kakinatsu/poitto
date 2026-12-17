@@ -1,7 +1,7 @@
 import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
 import { ShortcutExpenseRequest } from "../../contract/shortcut";
-import type { RecordExpenseDeps } from "../../usecase/expense/record-expense";
+import type { BaseExpenseDeps } from "../../usecase/expense/record-expense";
 import { recordShortcutExpense } from "../../usecase/expense/record-shortcut-expense";
 import { invalidRequest, toFailure } from "../error-response";
 import { fail } from "../respond";
@@ -12,7 +12,7 @@ export const shortcutExpensePath = "/shortcut/expenses";
 
 const optionalText = (input: string | null | undefined) => (input == null ? null : toText(input));
 
-export const shortcutExpenseRoutes = (deps: RecordExpenseDeps) =>
+export const shortcutExpenseRoutes = (deps: BaseExpenseDeps) =>
   new Hono().post(
     shortcutExpensePath,
     zValidator("json", ShortcutExpenseRequest, (r, c) =>
@@ -23,7 +23,6 @@ export const shortcutExpenseRoutes = (deps: RecordExpenseDeps) =>
       const result = await recordShortcutExpense(deps, {
         amount: toPositiveAmount(body.amount),
         category: optionalText(body.category),
-        paymentKind: body.paymentKind ?? null,
         memo: optionalText(body.memo),
         clientRequestId: optionalText(body.clientRequestId),
       });

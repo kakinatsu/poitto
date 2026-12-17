@@ -3,187 +3,170 @@ import { describe, expect, it } from "vitest";
 import { Instant } from "../calendar/instant";
 import { PlainDate } from "../calendar/plain-date";
 import type { OpenCycle } from "../cycle/cycle";
-import { type CategoryId, Id } from "../ids";
+import { type BudgetBoxId, type CycleId, Id } from "../ids";
 import { type BoundedYen, Yen } from "../money/yen";
-import { buildDashboard, type DashboardInput } from "./dashboard";
-import { pace } from "./pace";
+import type { CycleBudgetBox } from "./budget-box";
+import { type BoxUsage, buildDashboard, type DashboardInput } from "./dashboard";
 
 const yen = (n: number): BoundedYen => Yen.bounded(n).unwrap();
 const date = (y: number, m: number, d: number): PlainDate => PlainDate.of(y, m, d).unwrap();
-const lunch: CategoryId = Id.of<"Category">(2).unwrap();
+const add = (d: PlainDate, n: number) => PlainDate.addDays(d, n).unwrap();
+const boxId = (n: number): BudgetBoxId => Id.of<"BudgetBox">(n).unwrap();
+const cycleId: CycleId = Id.of<"Cycle">(1).unwrap();
 
-const cycle = (opening: number, budget: number): OpenCycle => ({
-  status: "open",
-  id: Id.of<"Cycle">(1).unwrap(),
-  startedAt: Instant.of(0).unwrap(),
-  debitOpeningBalance: yen(opening),
-  variableBudget: yen(budget),
-  debitChangeCount: 0,
+const lunch: CycleBudgetBox = {
+  kind: "weekday",
+  budgetBoxId: boxId(1),
+  dailyAmount: yen(600),
+  cycleAmount: yen(12_600),
+};
+const others: CycleBudgetBox = { kind: "period", budgetBoxId: boxId(2), cycleAmount: yen(38_000) };
+const usage = (cycleTotal: number, todayTotal: number, sinceWeekStartTotal: number): BoxUsage => ({
+  cycleTotal: yen(cycleTotal),
+  todayTotal: yen(todayTotal),
+  sinceWeekStartTotal: yen(sinceWeekStartTotal),
 });
 
-const input = (overrides: Partial<DashboardInput> = {}): DashboardInput => ({
-  today: date(2026, 12, 7),
-  cycle: cycle(50_000, 50_000),
-  settlementTargetDate: date(2026, 12, 10),
-  debitRecordedTotal: yen(30_000),
-  externalRecordedTotal: yen(8_000),
-  topUpTotal: yen(0),
-  categories: [{ categoryId: lunch, budget: yen(10_000), spent: yen(8_000) }],
-  dailyCap: null,
-  ...overrides,
-});
+const START = date(2026, 12, 28); // 月曜日
+const TARGET = date(2027, 1, 28);
+const input = (
+  today: PlainDate,
+  entries: readonly [number, BoxUsage][],
+  cycleStart = START,
+): DashboardInput => {
+  const cycle: OpenCycle = {
+    status: "open",
+    id: cycleId,
+    startedAt: Instant.of(0).unwrap(),
+    openingNetBalance: Yen.signedBounded(0).unwrap(),
+    boxes: [lunch, others],
+    expenseChangeCount: 0,
+  };
+  return {
+    today,
+    cycle,
+    cycleStart,
+    settlementTargetDate: TARGET,
+    usage: new Map(entries.map(([n, u]) => [boxId(n), u])),
+  };
+};
 
-describe("buildDashboard（要件 §5.1・§6 平時ダッシュボード）", () => {
-  it("例1：理論残高 20,000、昼ごはん枠の残り 2,000、実質あと使える額 12,000", () => {
-    const v = buildDashboard(input());
-    expect(v.debitTheoreticalBalance).toBe(20_000);
-    expect(v.categoryRemaining).toEqual([{ categoryId: 2, remaining: 2_000, over: false }]);
-    expect(v.spendableRemaining).toBe(12_000);
-    expect(v.externalTotal).toBe(8_000);
-    expect(v.dailyCap).toBeNull();
-    // 12/7 から 12/10 まで 3 日（今日は含めない）
-    expect(v.pace).toEqual({ kind: "on_track", daysLeft: 3, perDay: 4_000 });
+describe("buildDashboard（要件 §5.1・§6、domain-design §3.6）", () => {
+  it("例：平日に昼ごはん 450 円を記録すると、今日の残りは 150 円", () => {
+    // 2027-01-05（火）。週初めは 1/4（月）、目安日 1/28 まで 24 日。週初めより前に それ以外 で 10,000 円使った
+    const view = buildDashboard(
+      input(date(2027, 1, 5), [
+        [1, usage(3_000, 450, 1_050)],
+        [2, usage(12_000, 1_000, 2_000)],
+      ]),
+    );
+    expect(view).toEqual({
+      boxes: [
+        {
+          kind: "weekday",
+          budgetBoxId: 1,
+          dailyAmount: 600,
+          cycleAmount: 12_600,
+          today: { kind: "weekday", remaining: 150 },
+          cycleRemaining: 9_600,
+        },
+        {
+          kind: "period",
+          budgetBoxId: 2,
+          cycleAmount: 38_000,
+          // floor(28,000 × 7 ÷ 24)
+          weekAllowance: 8_166,
+          weekRemaining: 6_166,
+          cycleRemaining: 26_000,
+        },
+      ],
+      settlementDue: false,
+    });
   });
 
-  it("例2：途中補充と Suica 枠超過。外部払いの超過分を二重に引かない", () => {
-    const v = buildDashboard(
-      input({
-        debitRecordedTotal: yen(48_000),
-        externalRecordedTotal: yen(12_000),
-        topUpTotal: yen(10_000),
-        categories: [{ categoryId: lunch, budget: yen(10_000), spent: yen(12_000) }],
+  it("平日でない日は、平日型の今日が not_weekday になる。支出が無い枠は 0 円として扱う", () => {
+    const view = buildDashboard(input(date(2027, 1, 1), []));
+    expect(view.boxes[0]).toEqual({
+      kind: "weekday",
+      budgetBoxId: 1,
+      dailyAmount: 600,
+      cycleAmount: 12_600,
+      today: { kind: "not_weekday" },
+      cycleRemaining: 12_600,
+    });
+    // 週初めはサイクルの開始日（12/28 の週の月曜日）。日曜日 1/3 までの 7 日 ÷ 31 日
+    expect(view.boxes[1]).toEqual({
+      kind: "period",
+      budgetBoxId: 2,
+      cycleAmount: 38_000,
+      weekAllowance: 8_580,
+      weekRemaining: 8_580,
+      cycleRemaining: 38_000,
+    });
+  });
+
+  it("サイクルの開始日が今週の途中なら、週初めは開始日", () => {
+    const start = date(2026, 12, 30); // 水曜日
+    const view = buildDashboard(input(date(2026, 12, 31), [], start));
+    // 12/30〜1/3 の 5 日 ÷ 12/30〜1/27 の 29 日
+    expect(view.boxes[1]).toMatchObject({ weekAllowance: Math.floor((38_000 * 5) / 29) });
+  });
+
+  it("目安日の当日か、過ぎたら精算時期", () => {
+    expect(buildDashboard(input(add(TARGET, -1), [])).settlementDue).toBe(false);
+    expect(buildDashboard(input(TARGET, [])).settlementDue).toBe(true);
+    expect(buildDashboard(input(add(TARGET, 3), [])).settlementDue).toBe(true);
+  });
+
+  const arbUsage = fc
+    .tuple(fc.nat(100_000), fc.nat(100_000), fc.nat(100_000))
+    .map(([a, b, c]) => usage(a + b + c, b, b + c));
+  const arbToday = fc.nat(40).map((n) => add(START, n));
+
+  it("ある枠の支出を増やしても、ほかの枠の値が変わらない", () => {
+    fc.assert(
+      fc.property(arbToday, arbUsage, arbUsage, arbUsage, (today, a, b, c) => {
+        const before = buildDashboard(
+          input(today, [
+            [1, a],
+            [2, b],
+          ]),
+        );
+        const after = buildDashboard(
+          input(today, [
+            [1, c],
+            [2, b],
+          ]),
+        );
+        expect(after.boxes[1]).toEqual(before.boxes[1]);
+        const after2 = buildDashboard(
+          input(today, [
+            [1, a],
+            [2, c],
+          ]),
+        );
+        expect(after2.boxes[0]).toEqual(before.boxes[0]);
       }),
     );
-    expect(v.debitTheoreticalBalance).toBe(12_000);
-    expect(v.categoryRemaining).toEqual([{ categoryId: 2, remaining: -2_000, over: true }]);
-    expect(v.spendableRemaining).toBe(-10_000);
   });
 
-  it("個別枠をちょうど使い切ったら、残り 0 で超過ではない", () => {
-    const v = buildDashboard(
-      input({ categories: [{ categoryId: lunch, budget: yen(10_000), spent: yen(10_000) }] }),
-    );
-    expect(v.categoryRemaining).toEqual([{ categoryId: 2, remaining: 0, over: false }]);
-  });
-
-  it("1 日キャップ：今日の残り ＝ 上限 − 今日の合計、今週の残り ＝ 上限 × 7 − 今週の合計", () => {
-    const v = buildDashboard(
-      input({ dailyCap: { cap: yen(1_000), todaySpent: yen(1_200), weekSpent: yen(4_500) } }),
-    );
-    expect(v.dailyCap).toEqual({ todayRemaining: -200, weekRemaining: 2_500 });
-  });
-
-  it("外部払いが個別枠を超えても、実質あと使える額 ＝ 変動費枠 − デビット合計 − 外部払い合計", () => {
+  it("今週に使った額では、今週の枠は変わらない（週初めより前の支出だけで決まる）", () => {
     fc.assert(
       fc.property(
-        fc.integer({ min: 0, max: 100_000_000 }),
-        fc.integer({ min: 0, max: 100_000_000 }),
-        fc.integer({ min: 0, max: 100_000_000 }),
-        fc.integer({ min: 0, max: 100_000_000 }),
-        (budget, debit, external, lunchBudget) => {
-          const v = buildDashboard(
-            input({
-              cycle: cycle(50_000, budget),
-              debitRecordedTotal: yen(debit),
-              externalRecordedTotal: yen(external),
-              categories: [{ categoryId: lunch, budget: yen(lunchBudget), spent: yen(external) }],
-            }),
-          );
-          expect(v.spendableRemaining).toBe(budget - debit - external);
-        },
-      ),
-    );
-  });
-});
-
-describe("buildDashboard：サイクルの境目をまたぐ週（schema §4.2）", () => {
-  it("今週の合計は前のサイクルの支出も含み、サイクルの合計とは独立に計算する", () => {
-    const L = Yen.totalLimit;
-    // 前のサイクルで同じ週に 1兆円 − 1 円を使い、新しいサイクルで今日 1 円を使った。
-    // 週の合計はちょうど上限（1兆円）で、暦週の上限（要件 §6）の内側にある有効な入力
-    const previousCycleInWeek = L - 1;
-    const todayInNewCycle = 1;
-    const v = buildDashboard(
-      input({
-        debitRecordedTotal: yen(1),
-        externalRecordedTotal: yen(0),
-        categories: [{ categoryId: lunch, budget: yen(10_000), spent: yen(1) }],
-        dailyCap: {
-          cap: yen(1_000),
-          todaySpent: yen(todayInNewCycle),
-          weekSpent: yen(previousCycleInWeek + todayInNewCycle),
-        },
-      }),
-    );
-    // サイクルの値は新しいサイクルの 1 円だけで決まる
-    expect(v.spendableRemaining).toBe(49_999);
-    expect(v.categoryRemaining).toEqual([{ categoryId: 2, remaining: 9_999, over: false }]);
-    // 今日・今週の残りは暦日の合計で決まる
-    expect(v.dailyCap).toEqual({ todayRemaining: 999, weekRemaining: 7_000 - L });
-  });
-});
-
-describe("buildDashboard：合計の上限（要件 §6）ちょうどの入力", () => {
-  it("上限ちょうどの入力でも、計算は正しい値を返す", () => {
-    const L = Yen.totalLimit;
-    const v = buildDashboard(
-      input({
-        cycle: cycle(L, 0),
-        debitRecordedTotal: yen(L),
-        externalRecordedTotal: yen(L),
-        topUpTotal: yen(L),
-        categories: [{ categoryId: lunch, budget: yen(0), spent: yen(L) }],
-        dailyCap: { cap: yen(L), todaySpent: yen(0), weekSpent: yen(0) },
-      }),
-    );
-    expect(v.spendableRemaining).toBe(-2 * L);
-    expect(v.debitTheoreticalBalance).toBe(L);
-    expect(v.categoryRemaining).toEqual([{ categoryId: 2, remaining: -L, over: true }]);
-    expect(v.dailyCap).toEqual({ todayRemaining: L, weekRemaining: 7 * L });
-  });
-});
-
-describe("pace（サイクル1日あたり目安額。要件 §6）", () => {
-  const today = date(2026, 12, 7);
-
-  it("floor(実質あと使える額 ÷ 残り日数)。負の額は −∞ の向きに切り捨てる", () => {
-    expect(pace(Yen.of(10_000).unwrap(), today, date(2026, 12, 10))).toEqual({
-      kind: "on_track",
-      daysLeft: 3,
-      perDay: 3_333,
-    });
-    expect(pace(Yen.of(-10_000).unwrap(), today, date(2026, 12, 10))).toEqual({
-      kind: "on_track",
-      daysLeft: 3,
-      perDay: -3_334,
-    });
-  });
-
-  it("目安日の当日と、過ぎた未精算日は、残り日数 1 として「精算時期です」", () => {
-    expect(pace(Yen.of(5_000).unwrap(), today, today)).toEqual({
-      kind: "settlement_due",
-      perDay: 5_000,
-    });
-    expect(pace(Yen.of(5_000).unwrap(), today, date(2026, 12, 1))).toEqual({
-      kind: "settlement_due",
-      perDay: 5_000,
-    });
-  });
-
-  it("目安額 × 残り日数 ≦ 実質あと使える額（実質あと使える額 ≧ 0 のとき）", () => {
-    fc.assert(
-      fc.property(
-        fc.integer({ min: 0, max: 100_000_000 }),
-        fc.integer({ min: 1, max: 60 }),
-        (spendable, days) => {
-          const p = pace(
-            Yen.of(spendable).unwrap(),
-            today,
-            PlainDate.addDays(today, days).unwrap(),
-          );
-          expect(
-            p.kind === "on_track" && p.perDay * p.daysLeft <= spendable && p.daysLeft === days,
-          ).toBe(true);
+        arbToday,
+        fc.nat(50_000),
+        fc.nat(50_000),
+        fc.nat(50_000),
+        (today, before, week1, week2) => {
+          const view = (week: number) =>
+            buildDashboard(input(today, [[2, usage(before + week, 0, week)]])).boxes[1];
+          const a = view(week1);
+          const b = view(week2);
+          if (a?.kind !== "period" || b?.kind !== "period") {
+            throw new Error("期間型の枠");
+          }
+          expect(a.weekAllowance).toBe(b.weekAllowance);
+          expect(a.weekRemaining - b.weekRemaining).toBe(week2 - week1);
         },
       ),
     );
