@@ -39,7 +39,7 @@ CREATE TABLE `recurring_costs` (
 | id | INTEGER |  | false | [settlement_cost_lines](settlement_cost_lines.md) |  |  |
 | name | TEXT |  | false |  |  | 名称（例：家賃・電気代・借入最低返済） |
 | cost_group | TEXT |  | false |  |  | 区分（生活費／サブスク／最低返済／その他）［要件 §5.4、仮定 A3］ |
-| kind | TEXT |  | false |  |  | 発生パターン（固定／年払い積立／毎月変動／臨時）［要件 §4 用語］ |
+| kind | TEXT |  | false |  |  | 発生パターン（毎月定額／年払い積立／毎月変動／不定期）［要件 §4 用語］ |
 | amount | INTEGER |  | true |  |  | 基準額。fixed は 1 サイクルあたり、annual_reserve は年額、variable・occasional は任意の目安額 |
 | renewal_month | INTEGER |  | true |  |  | annual_reserve のときの更新月 |
 | charge_day | INTEGER |  | false |  |  | 引き落とし日（月の日）。年払いは更新月のこの日［要件 §4 用語・§5.4］ |
