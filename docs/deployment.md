@@ -7,6 +7,7 @@
 改訂：2026-12-11（検査の中身に画面のビルドを追加（§1））
 改訂：2026-12-11（精算リマインダーの Cron と VAPID 鍵の登録手順を追加（§1・手順 7・§6））
 改訂：2026-12-13（本番 D1 を空にして初回導入からやり直す手順を追加（§4.5・§6））
+改訂：2026-12-17（PR #113 のバックエンド切替に合わせて、iPhone ショートカットの要求本文（§2）、本番 D1 を空にしてやり直す手順の表一覧・削除順・スキーマ切替時の進め方（§4.5・§6）を更新）
 
 本書は、main ブランチへのマージで Cloudflare Workers と D1 に自動デプロイするしくみについて、次の 3 点を定める。
 
@@ -188,13 +189,12 @@ Web Push で通知を送るには、送り手を示す VAPID の鍵ペアが要�
    - **方法**：`POST`
    - **ヘッダー**：`Authorization` に `Bearer <SHORTCUT_TOKEN の値>` を指定する。実値を書いたショートカットは共有・公開しない［architecture §4.2］。
    - **要求本文**：`JSON`
-2. JSON の本文を設定する。必須は `amount` のみである。発生日（`occurredOn`）は受け付けず、登録時の JST の日付が自動で入る［要件 §5.2］。以下はダミーの本文例である。
+2. JSON の本文を設定する。必須は `amount` のみである。発生日（`occurredOn`）・支払い方法（`paymentKind`）・ポイント（`pointsUsed`）のキーは受け付けず、送ると未知のキーとして `400`（`InvalidRequest`）になる［domain-design §7.1］。発生日には登録時の JST の日付が、使ったポイントには `0` が自動で入る［要件 §5.2］。以下はダミーの本文例である。
 
    ```json
    {
      "amount": 120,
      "category": "交通費",
-     "paymentKind": "external",
      "memo": "サンプル",
      "clientRequestId": "demo-01"
    }
@@ -202,7 +202,6 @@ Web Push で通知を送るには、送り手を示す VAPID の鍵ペアが要�
 
    - `amount`：円単位の正の整数を数値で指定する。
    - `category`：カテゴリ名で指定する（前後の空白を除いて完全一致）。省略または空文字にすると、設定済みの既定カテゴリを使う。
-   - `paymentKind`：`debit` または `external`。キーを省略すると、カテゴリの既定の支払方法を使う（空文字は `400` になるため指定しない）。
    - `memo`：任意のメモ。省略または空文字にすると未設定になる。
    - `clientRequestId`：二重送信を防ぐための任意の ID。自動化で同じ操作を再送する可能性があるときは、その操作に固有の ID を最初に 1 回だけ決め、再送時も同じ値を送る。別の支出には別の ID を使う。省略または空文字にすると、毎回別の支出として登録される。
 3. 応答は、新規登録なら HTTP `201`（`duplicated: false`）、同じ `clientRequestId` の再送なら HTTP `200`（`duplicated: true`）になる。再送時は最初に記録した支出と、そのカテゴリの現在の名前が返る。
@@ -311,8 +310,8 @@ D1 のデータベース自体は作り直さない。アプリの表と、適�
 
 | 消えるもの | 残るもの |
 | :--- | :--- |
-| 初回セットアップで入れた設定、カテゴリ、定期支出 | Worker の Secrets（`ACCESS_TEAM_DOMAIN`・`ACCESS_AUD`・`SHORTCUT_TOKEN`・VAPID の鍵） |
-| サイクル、支出、途中補充、精算とその振替 | GitHub の Environment Secrets と、リポジトリ変数 `DEPLOY_ENABLED` |
+| 初回セットアップで入れた設定、予算の枠、カテゴリ、定期支出、カード | Worker の Secrets（`ACCESS_TEAM_DOMAIN`・`ACCESS_AUD`・`SHORTCUT_TOKEN`・VAPID の鍵） |
+| サイクルとサイクルの予算の枠、支出、精算（写した残高・定期支出行・振替を含む） | GitHub の Environment Secrets と、リポジトリ変数 `DEPLOY_ENABLED` |
 | 通知の購読と、振り返り通知の配信記録 | カスタムドメイン、Cloudflare Access の設定、Cron |
 
 消したあとは、次の 3 つに気をつける。
@@ -340,34 +339,46 @@ SQL は、Cloudflare ダッシュボードの「Storage & Databases → D1」で
    ORDER BY name;
    ```
 
-   結果が次の 12 個と一致することを確かめる。`_cf_` で始まる表は D1 が内部で使うもので、消せないので除いている。
+   結果が次の 15 個と一致することを確かめる。`_cf_` で始まる表は D1 が内部で使うもので、消せないので除いている。必要に応じて `SELECT name FROM d1_migrations ORDER BY id;` で適用済みマイグレーションの履歴も確かめる。
 
-   `categories`、`cycles`、`d1_migrations`、`debit_top_ups`、`expenses`、`push_subscriptions`、`recurring_costs`、`reflection_deliveries`、`settings`、`settlement_cost_lines`、`settlement_transfers`、`settlements`
+   `budget_boxes`、`cards`、`categories`、`cycle_budget_boxes`、`cycles`、`d1_migrations`、`expenses`、`push_subscriptions`、`recurring_costs`、`reflection_deliveries`、`settings`、`settlement_balances`、`settlement_cost_lines`、`settlement_transfers`、`settlements`
 
-   この 12 個にない表が出たら、ここで止める。手順 3 の SQL が今のマイグレーションに追いついていないので、先に本節を直す。
+   この 15 個にない表が出たら、ここで止める。手順 3 の SQL が今のマイグレーションに追いついていないので、先に本節を直す。
 3. **表を消す。** 次の SQL を、まとめて貼り付けて実行する。
 
    ```sql
    DROP TABLE IF EXISTS reflection_deliveries;
    DROP TABLE IF EXISTS settlement_transfers;
    DROP TABLE IF EXISTS settlement_cost_lines;
+   DROP TABLE IF EXISTS settlement_balances;
    DROP TABLE IF EXISTS settlements;
    DROP TABLE IF EXISTS expenses;
-   DROP TABLE IF EXISTS debit_top_ups;
+   DROP TABLE IF EXISTS cycle_budget_boxes;
    DROP TABLE IF EXISTS settings;
-   DROP TABLE IF EXISTS push_subscriptions;
-   DROP TABLE IF EXISTS recurring_costs;
-   DROP TABLE IF EXISTS cycles;
    DROP TABLE IF EXISTS categories;
+   DROP TABLE IF EXISTS budget_boxes;
+   DROP TABLE IF EXISTS cards;
+   DROP TABLE IF EXISTS recurring_costs;
+   DROP TABLE IF EXISTS push_subscriptions;
+   DROP TABLE IF EXISTS cycles;
    DROP TABLE IF EXISTS d1_migrations;
    ```
 
    途中で失敗したら、同じ SQL をもう一度実行してよい。`IF EXISTS` を付けているので、消し終えた表は飛ばされる。
 4. **消えたことを確かめる。** 手順 2 の SQL をもう一度実行し、結果が 0 行であることを確かめる。
-5. **マイグレーションを当て直してデプロイする。** GitHub の「Actions → Deploy → Run workflow」で、ブランチに `main` を選んで実行する。`d1_migrations` が空なので、`migrations/` のファイルが `0000` から順にすべて適用される。
+5. **マイグレーションを当て直してデプロイする。** GitHub の「Actions → Deploy → Run workflow」で、ブランチに `main` を選んで実行する。`d1_migrations` が空なので、`migrations/` のファイル（現行スキーマでは `0000_net_balance_init.sql`・`0001_net_balance_triggers.sql`）が `0000` から順にすべて適用される。
 6. **初回セットアップから使い始める。** デプロイが成功したら、アプリを開く。初回セットアップの画面が出れば完了である。ショートカットや通知を使うなら、上の「消えるものと残るもの」に沿って設定し直す。
 
 手元の端末から Wrangler CLI で行う場合（代替）は、ローカル開発用の `wrangler.toml` を用意したうえで、手順 3 の SQL をファイルに保存して `npx wrangler d1 execute poitto --remote --file=<ファイル>` を実行し、手順 5 の代わりに `npx wrangler d1 migrations apply poitto --remote` を実行する。この場合、Worker の再デプロイは要らない。
+
+#### マイグレーションを作り直す PR と同時に行う場合（スキーマ切替時）
+
+通常のやり直しではなく、PR #113 のようにマイグレーションを `0000` から作り直す PR に合わせて本番 D1 を空にする場合は、次の 4 点に気をつける。
+
+1. **旧履歴を照合し、手順 1〜4 だけを行う。** 確認して消すのは、その時点で本番にある表と適用履歴である（たとえば PR #113 移行前の旧スキーマでは `debit_top_ups` を含み `budget_boxes`・`cards`・`cycle_budget_boxes`・`settlement_balances` を含まない 12 表と、`0000_init.sql`〜`0006_reflection_deliveries.sql` の履歴）。一致を確認してから手順 1〜4 までを行い、切替 PR のマージ前に手順 5（手動 Deploy）は実行しない。
+2. **新旧でマイグレーションのファイル名を分ける。** 切替 PR のマージ前に旧 `main` をデプロイすると、旧来のファイル名が `d1_migrations` に再び記録される。新旧でファイル名が同じだと、切替 PR のマージ後に新しい SQL が適用済みとみなされ、黙って飛ばされるおそれがある（PR #113 で `0000_net_balance_init.sql`・`0001_net_balance_triggers.sql` に別名を付けた理由である）。
+3. **マージの自動デプロイを手順 5 の代わりにする。** 表を消してから切替 PR をマージするまでの間に、ほかの PR を `main` にマージしない。切替 PR をマージしたときの自動デプロイで、新しいマイグレーションファイルが適用されたことを Actions のログで確かめる。
+4. **新しい画面が出るまで本番でセットアップ・精算をしない。** バックエンドだけを先に切り替える場合、互換用の旧画面では新しいセットアップ項目や残高を正しく送れない。初回セットアップは `AlreadySetUp` で 2 回目を拒むため、誤った値で一度作ると本番 D1 をもう一度空にしないとやり直せない。新しい画面（#103 など）が本番に出るまで、本番での操作を控える。
 
 #### SQL の順番の理由
 
@@ -403,7 +414,7 @@ SQL は、Cloudflare ダッシュボードの「Storage & Databases → D1」で
 | `wrangler deploy` のログに出る情報 | 確認済み（2026-12-08）：`workers_dev = false`・`preview_urls = false`・`routes` なしの構成では、初回・再デプロイとも `No targets deployed for poitto` が出力され、カスタムドメイン名・`workers.dev`・Worker Secrets の名前と値は公開 Actions ログに出なかった。`D1_DATABASE_ID`・`CLOUDFLARE_API_TOKEN`・`CLOUDFLARE_ACCOUNT_ID` も `***` で伏せ字になることを確かめた | ― |
 | 精算リマインダーの本番配信 | 未確認：VAPID 鍵の本番登録、デプロイ用 API トークンで Cron Triggers を登録できること、Cron が 09:00 JST に動くこと、iPhone のホーム画面に追加した PWA で通知を受け取れることは、本番で確かめていない | 通知を有効にするとき |
 | iPhone ショートカットの本番接続・Access バイパス | 未確認（PR #47 で実装済み）：`SHORTCUT_TOKEN` の本番登録、`/api/shortcut/expenses` のみの Access バイパス設定、他 API が引き続き Access で保護されること、および iPhone 実機からの登録・同一 ID 再送の確認は本番で未実施 | PR #47・#48 マージ後の本番設定時 |
-| データを空にしてやり直す手順（本書 §4.5） | 未確認：SQL の順番は、ローカルの SQLite 3.53 で外部キーの検査を有効にし、閉じたサイクルを含むダミーデータに対して手順 2〜5 を流して確かめた。本番の D1 では、まだ実行していない | 初めて本番で実行するとき |
+| データを空にしてやり直す手順（本書 §4.5） | 未確認：新 15 表の削除順は、ローカルの SQLite 3.45 で外部キーの検査を有効にし、閉じたサイクルを含むダミーデータに対して手順 2〜4 を流して確かめた（旧 12 表では手順 2〜5 まで確認済み）。本番の D1 では、まだ実行していない | 初めて本番で実行するとき |
 
 ## 7. 提案：PR ごとのプレビュー（未採用）
 
