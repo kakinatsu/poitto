@@ -1,0 +1,188 @@
+# tbls の設定（docs/generated/db/ の表定義を作る）
+#
+# DB は、migrations/ を空の SQLite に当てて作る（.github/scripts/build-schema-db.mjs）。
+# 手元で作り直す手順は docs/generated/README.md にある。
+#
+# comments に書くのは、列の意味の短い説明と、根拠の参照（［要件 §x］など）だけにする。
+# 制約やトリガーの意図のように説明が長くなるものは、docs/schema.md に書く。
+# 存在しない表や列に説明を付けると、tbls doc も tbls diff も失敗する。
+
+name: poitto
+dsn: sqlite://./schema-docs.sqlite
+docPath: docs/generated/db
+
+# 生成物は Markdown だけにする。schema.json は読む人がいない
+disableOutputSchema: true
+
+er:
+  format: mermaid
+
+lint:
+  requireTableComment:
+    enabled: true
+  # 意味が自明な列（主キーの id と作成・更新の時刻）だけは説明を省いてよい
+  requireColumnComment:
+    enabled: true
+    exclude:
+      - id
+      - created_at
+      - updated_at
+
+comments:
+  - table: settings
+    tableComment: 単一行の全体設定（schema §3.1）。行がない状態は未セットアップ
+    columnComments:
+      default_salary: 精算ステップ1の給料の初期値［要件 §5.3-1］
+      payday: 給料日（毎月の日）。その月にない日は月末日として扱う［要件 §5.4］
+      reminder_offset_days: 給料日から精算目安日までの日数 N。通知と予算の日数計算にだけ使い、締め日には使わない［要件 §4・§5.4］
+      push_enabled: プッシュ通知の有効（1）／無効（0）［要件 §5.4］
+      shortcut_default_category_id: ショートカットでカテゴリを省略したときの既定カテゴリ［要件 §5.2・§5.4、決定 Q3・Q5］
+      sweep_rule: 配分ルール。savings_only は全額貯金、fixed は固定額、ratio は比率で追加返済［要件 §5.4・§6］
+      sweep_repay_label: 追加返済先の名称［要件 §5.4］
+      sweep_repay_fixed: sweep_rule が fixed のときの追加返済額［要件 §6］
+      sweep_repay_ratio_bp: sweep_rule が ratio のときの追加返済の比率（ベーシスポイント、10000 = 100%）
+      budget_box_revision: 予算の枠の一覧の同時更新を検知する版番号（schema §4.5）
+      category_revision: カテゴリ一覧の同時更新を検知する版番号（schema §4.5）
+      recurring_cost_revision: 定期支出マスタ一覧の同時更新を検知する版番号（schema §4.5）
+      card_revision: カード一覧の同時更新を検知する版番号（schema §4.5）
+
+  - table: budget_boxes
+    tableComment: 予算の枠（例：昼ごはん・それ以外）（schema §3.2）
+    columnComments:
+      name: 枠の名前
+      kind: 型。weekday は平日型、period は期間型［要件 §4 用語］
+      amount: weekday は 1 日の目安額、period はサイクルあたりの額［要件 §5.4・§6］
+      sort_order: 表示順
+
+  - table: categories
+    tableComment: 支出カテゴリ（schema §3.3）
+    columnComments:
+      name: カテゴリ名（例：昼ごはん・食費・外食）
+      budget_box_id: 属する予算の枠［要件 §4 用語・§5.4］
+      sort_order: 入力画面での並び順
+      archived_at: アーカイブした時刻。NULL でなければ画面から隠す［要件 §5.4］
+
+  - table: recurring_costs
+    tableComment: 定期支出マスタ（家賃・光熱費・サブスク・年払い積立・最低返済額）（schema §3.4）
+    columnComments:
+      name: 名称（例：家賃・電気代・借入最低返済）
+      cost_group: 区分（生活費／サブスク／最低返済／その他）［要件 §5.4、仮定 A3］
+      kind: 発生パターン（固定／年払い積立／毎月変動／臨時）［要件 §4 用語］
+      amount: 基準額。fixed は 1 サイクルあたり、annual_reserve は年額、variable・occasional は任意の目安額
+      renewal_month: annual_reserve のときの更新月
+      charge_day: 引き落とし日（月の日）。年払いは更新月のこの日［要件 §4 用語・§5.4］
+      sort_order: 表示順
+      archived_at: 完済・解約したときにアーカイブした時刻［要件 §5.4］
+
+  - table: cards
+    tableComment: クレジットカード（schema §3.5）
+    columnComments:
+      name: カード名
+      sort_order: 精算ステップ3 での並び順
+      archived_at: 使わなくなったカードをアーカイブした時刻［要件 §5.4］
+
+  - table: cycles
+    tableComment: 精算サイクル。closed_at が NULL の行が今のサイクル（schema §4.1）
+    columnComments:
+      started_at: 前の精算を完了した時刻。初回は導入時刻
+      opening_net_balance: 前回の正味残高。初回はセットアップで写した値、2 回目以降は前の精算の net_balance［要件 §6］
+      expense_change_count: このサイクルの支出の追加・修正・削除の回数。トリガーで増やす（schema §4.4）
+      closed_at: 精算を完了した時刻
+      reflection_started: 振り返り通知の配信先を reflection_deliveries に固定したか（0／1）（schema §6.2）
+
+  - table: cycle_budget_boxes
+    tableComment: サイクルの開始時に写した、予算の枠ごとの額（schema §4.2）
+    columnComments:
+      cycle_id: 枠を写したサイクル
+      budget_box_id: 写し元の予算の枠
+      kind: 型の写し
+      daily_amount: weekday のときの 1 日の目安額の写し。period は NULL
+      cycle_amount: このサイクルの枠の額［要件 §6］
+
+  - table: expenses
+    tableComment: 支出（schema §4.3）
+    columnComments:
+      cycle_id: 所属するサイクル。登録した時点で開いているサイクル［要件 §5.3］
+      occurred_on: 支出日（JST の YYYY-MM-DD）
+      amount: 支出額。ポイントの分を差し引いた額［要件 §5.2・§6］
+      points_used: 使ったポイント［要件 §5.2］
+      category_id: カテゴリ［要件 §5.2］
+      memo: 用途メモ［要件 §5.2・§5.7］
+      source: 登録経路（web／shortcut）
+      client_request_id: ショートカットの二重送信を弾くための ID［仮定 A4］
+
+  - table: settlements
+    tableComment: 精算。1 サイクルにつき 1 件で、ウィザードの途中保存と完了後の履歴を兼ねる（schema §5.1）
+    columnComments:
+      cycle_id: 締めるサイクル
+      status: 状態（draft は途中保存、completed は完了）
+      current_step: 再開するステップ［要件 §5.3］
+      salary: ステップ1 の給料
+      extra_income: 臨時収入［要件 §5.3-1］
+      extra_income_memo: 臨時収入のメモ
+      balances_change_count: ステップ3 で残高を入れた時点の支出の変更回数。NULL は残高が未入力（schema §4.4）
+      next_variable_budget: 次のサイクルの変動費の枠（確定時の写し）
+      net_balance: 計算結果：正味残高
+      charged_cost_total: 計算結果：期間中に引き落とされた定期支出
+      previous_outflow: 計算結果：前回の外への振替
+      expected_net_balance: 計算結果：見込みの正味残高
+      unrecorded_amount: 計算結果：記録漏れ（負も許す）［要件 §6］
+      flow_sweep: 計算結果：出入りから出したスイープ額
+      main_required: 計算結果：メイン口座に必要な額
+      total_sweep: 計算結果：総スイープ額（負は赤字）
+      debit_refill: 計算結果：デビットに移す額（負は余剰回収）
+      extra_repayment: 計算結果：追加返済額
+      savings: 計算結果：貯金額
+      started_at: 下書きを作った時刻
+      completed_at: 精算を完了した時刻
+      pay_month: 下書きを作った日の給料月（年×100＋月）。完了時に写す。暦の下限で求められないときは NULL［要件 §4 用語］
+
+  - table: settlement_cost_lines
+    tableComment: 精算のステップ2 で確認・修正した定期支出と臨時固定費の行（schema §5.2）
+    columnComments:
+      settlement_id: 属する精算
+      source: 行の種別。recurring_cost は定期支出の写し、adhoc は臨時固定費［要件 §4 用語］
+      recurring_cost_id: 写し元の定期支出。adhoc は NULL
+      rule_kind: 発生パターンの写し
+      cost_group: 区分の写し
+      name: 名称の写し
+      charge_day: 引き落とし日の写し。adhoc は NULL
+      renewal_month: 更新月の写し。annual_reserve のときだけ非 NULL
+      annual_amount: 年額の写し。annual_reserve のときだけ非 NULL
+      amount: このサイクルの実績額。未確定の variable は NULL
+      confirmed: 確定済みか（0／1）［要件 §5.3-2］
+      edited: 利用者が金額を手で上書き・入力したか（0／1）。下書きの再開時にマスタの変更を反映するかの判定に使う［要件 §5.3］
+      sort_order: 表示順
+
+  - table: settlement_balances
+    tableComment: 精算のステップ3 で写した残高。場所ごとに 1 行（schema §5.3）
+    columnComments:
+      settlement_id: 属する精算
+      place: 残高を写す場所［要件 §4 用語］
+      card_id: place が card のときのカード。それ以外は NULL
+      name: place が card のときのカード名の写し。それ以外は NULL
+      amount: 残高。card は未払いの合計（未確定分を含む）
+
+  - table: settlement_transfers
+    tableComment: 精算の完了時に作る振替のチェックリスト（schema §5.4）
+    columnComments:
+      settlement_id: 属する精算
+      kind: 振替の種類［要件 §5.3-4］
+      label: extra_repayment のときの返済先の名称の写し。それ以外は NULL
+      amount: 振替額。0 円の振替は行を作らない
+      checked_at: 銀行アプリで実行済みにした時刻
+      sort_order: 表示順
+
+  - table: push_subscriptions
+    tableComment: Web Push の購読。端末ごとに 1 行（schema §6.1）
+    columnComments:
+      endpoint: プッシュサービスの送信先 URL［architecture §4.1］
+      p256dh: 購読の公開鍵
+      auth: 購読の認証用シークレット
+
+  - table: reflection_deliveries
+    tableComment: 振り返り通知の配信記録。サイクルと購読の組ごとに 1 行（schema §6.2）
+    columnComments:
+      cycle_id: 振り返りの対象のサイクル
+      subscription_id: 配信先の購読
+      claimed: この購読への送信を確保したか（0／1）
