@@ -22,7 +22,7 @@ const TestRouter = ({ initialPath = "/" }: { readonly initialPath?: string }) =>
 };
 
 describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
-  it("NotSetUp では /setup → /setup/categories → /setup/recurring-costs → / と初回導入を通しで進められる", async () => {
+  it("NotSetUp では /setup（6問）→ /setup/categories → /setup/recurring-costs → / と初回導入を通しで進められる", async () => {
     let setUpDone = false;
     let categories: readonly {
       id: number;
@@ -49,17 +49,17 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
                   sweepRule: { kind: "savings_only" },
                 },
                 budgetBoxes: [
-                  { id: 1, kind: "weekday", name: "昼ごはん", dailyAmount: 0 },
-                  { id: 2, kind: "period", name: "それ以外", cycleAmount: 50_000 },
+                  { id: 1, kind: "weekday", name: "昼ごはん", dailyAmount: 600 },
+                  { id: 2, kind: "period", name: "それ以外", cycleAmount: 38_000 },
                 ],
-                cards: [],
+                cards: [{ id: 1, name: "楽天カード", archived: false }],
                 cycle: {
                   id: 1,
                   startedAt: "2026-12-10T00:00:00.000Z",
-                  openingNetBalance: 50_000,
+                  openingNetBalance: 10_000,
                   boxes: [
-                    { kind: "weekday", budgetBoxId: 1, dailyAmount: 0, cycleAmount: 0 },
-                    { kind: "period", budgetBoxId: 2, cycleAmount: 50_000 },
+                    { kind: "weekday", budgetBoxId: 1, dailyAmount: 600, cycleAmount: 7_200 },
+                    { kind: "period", budgetBoxId: 2, cycleAmount: 22_800 },
                   ],
                 },
               },
@@ -68,14 +68,25 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
           );
         }
         if (!setUpDone) {
-          return Promise.resolve(Response.json({ error: { type: "NotSetUp" } }, { status: 409 }));
+          return Promise.resolve(
+            Response.json(
+              { error: { type: "NotSetUp" } },
+              { status: 409, headers: { Date: "Thu, 10 Dec 2026 03:00:00 GMT" } },
+            ),
+          );
         }
         if (url.endsWith("/api/categories") && init?.method === "PUT") {
           categories = [
             {
               id: 1,
-              name: "食費",
+              name: "昼ごはん",
               budgetBoxId: 1,
+              archived: false,
+            },
+            {
+              id: 2,
+              name: "食費",
+              budgetBoxId: 2,
               archived: false,
             },
           ];
@@ -95,13 +106,22 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
             settlementTargetDate: "2026-12-28",
             boxes: [
               {
+                kind: "weekday",
+                budgetBoxId: 1,
+                name: "昼ごはん",
+                dailyAmount: 600,
+                cycleAmount: 7_200,
+                today: { kind: "weekday", remaining: 600 },
+                cycleRemaining: 7_200,
+              },
+              {
                 kind: "period",
                 budgetBoxId: 2,
                 name: "それ以外",
-                cycleAmount: 50_000,
-                weekAllowance: 50_000,
-                weekRemaining: 50_000,
-                cycleRemaining: 50_000,
+                cycleAmount: 22_800,
+                weekAllowance: 22_800,
+                weekRemaining: 22_800,
+                cycleRemaining: 22_800,
               },
             ],
             settlementDue: false,
@@ -112,7 +132,7 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
 
     render(<TestRouter />);
 
-    // 1. /setup（4 問）
+    // 1. /setup（6 問）
     expect(await screen.findByRole("heading", { name: "給料日は毎月何日ですか？" })).toBeDefined();
     fireEvent.change(screen.getByRole("textbox", { name: "毎月の給料日" }), {
       target: { value: "25" },
@@ -124,17 +144,41 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "次へ" }));
 
-    fireEvent.change(screen.getByRole("textbox", { name: "1 か月の変動費予算" }), {
-      target: { value: "50000" },
+    fireEvent.change(screen.getByRole("textbox", { name: "昼ごはんの 1 日の目安額" }), {
+      target: { value: "600" },
     });
     fireEvent.click(screen.getByRole("button", { name: "次へ" }));
 
+    fireEvent.change(screen.getByRole("textbox", { name: "昼ごはん以外の 1 サイクル予算" }), {
+      target: { value: "38000" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "次へ" }));
+
+    expect(
+      screen.getByRole("textbox", { name: "初回サイクルの昼ごはん以外の額" }).getAttribute("value"),
+    ).toBe("22800");
+    fireEvent.click(screen.getByRole("button", { name: "次へ" }));
+
+    fireEvent.change(screen.getByRole("textbox", { name: "メイン口座" }), {
+      target: { value: "30000" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "デビット口座" }), {
+      target: { value: "20000" },
+    });
+    fireEvent.click(screen.getByRole("button", { name: "カードを追加" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "カード名" }), {
+      target: { value: "楽天カード" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "未払い合計" }), {
+      target: { value: "40000" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "登録して次へ" }));
 
     // 2. /setup/categories
     expect(
       await screen.findByRole("heading", { name: "支出のカテゴリを選んでください" }),
     ).toBeDefined();
+    expect(screen.getAllByRole("button", { name: "それ以外" }).length).toBeGreaterThan(0);
     fireEvent.click(screen.getByRole("button", { name: "登録して次へ" }));
 
     // 3. /setup/recurring-costs
@@ -145,10 +189,11 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
 
     // 4. /（ホーム）
     expect(await screen.findByRole("heading", { name: "ホーム" })).toBeDefined();
-    expect(screen.getAllByText("50,000円").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("22,800円").length).toBeGreaterThanOrEqual(1);
+    expect(screen.getAllByText("600円").length).toBeGreaterThanOrEqual(1);
   });
 
-  it("支出を記録するとダッシュボードが再取得され、ホームの実質あと使える額が更新される", async () => {
+  it("支出を記録するとダッシュボードが再取得され、ホームの枠の残りとトーストが更新される", async () => {
     let remaining = 42_000;
     const fetchMock = vi.fn<typeof fetch>((input, init) => {
       const url = requestUrl(input);
@@ -219,7 +264,7 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
     vi.stubGlobal("fetch", fetchMock);
 
     render(<TestRouter />);
-    expect(await screen.findByText("42,000円")).toBeDefined();
+    expect(await screen.findAllByText("42,000円")).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "記録" }));
     fireEvent.change(screen.getByRole("textbox", { name: "金額" }), {
@@ -227,8 +272,10 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "記録する" }));
 
-    expect(await screen.findByText("40,800円")).toBeDefined();
-    expect(screen.getByRole("status").textContent).toContain("1,200円（食費）を記録しました");
+    expect((await screen.findAllByText("40,800円")).length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByRole("status").textContent).toBe(
+      "1,200円（食費）を記録しました。それ以外：今週あと 40,800円",
+    );
   });
 
   it("明細・精算ハブ・精算詳細、設定ハブ配下、/settlement/wizard、未知パスへ遷移できる", async () => {
@@ -375,12 +422,12 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
     );
 
     render(<TestRouter />);
-    expect(await screen.findByText("10,000円")).toBeDefined();
+    expect(await screen.findAllByText("10,000円")).toHaveLength(2);
 
     fireEvent.click(screen.getByRole("button", { name: "明細" }));
     expect(await screen.findByText("このサイクルの記録はまだありません")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "ホーム" }));
-    expect(screen.getByText("10,000円")).toBeDefined();
+    expect(screen.getAllByText("10,000円")).toHaveLength(2);
 
     fireEvent.click(screen.getByRole("button", { name: "精算" }));
     expect(await screen.findByRole("heading", { name: "今月の精算" })).toBeDefined();
@@ -391,7 +438,7 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
     fireEvent.click(screen.getByRole("button", { name: "精算" }));
     expect(await screen.findByRole("heading", { name: "今月の精算" })).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "ホーム" }));
-    expect(screen.getByText("10,000円")).toBeDefined();
+    expect(screen.getAllByText("10,000円")).toHaveLength(2);
 
     // 設定ハブと 4 つの設定画面への遷移
     fireEvent.click(screen.getByRole("button", { name: "設定" }));

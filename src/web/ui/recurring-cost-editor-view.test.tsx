@@ -10,6 +10,7 @@ const sampleActive = [
     id: 1,
     name: "あ".repeat(50),
     costGroup: "living" as const,
+    chargeDay: 27,
     kind: "fixed" as const,
     amount: 100_000_000,
     annualAmount: 0,
@@ -22,6 +23,7 @@ const sampleActive = [
     id: 2,
     name: "年払いサービス",
     costGroup: "subscription" as const,
+    chargeDay: 15,
     kind: "annual_reserve" as const,
     amount: 0,
     annualAmount: 5000,
@@ -34,6 +36,7 @@ const sampleActive = [
     id: null,
     name: "年払い新規",
     costGroup: "other" as const,
+    chargeDay: 1,
     kind: "annual_reserve" as const,
     amount: 0,
     annualAmount: 12_000,
@@ -52,6 +55,7 @@ const baseProps = () => ({
       id: 9,
       name: "解約済み",
       costGroup: "subscription" as const,
+      chargeDay: 10,
       kind: "occasional" as const,
       amount: 0,
       annualAmount: 0,
@@ -76,6 +80,7 @@ const baseProps = () => ({
   onCloseEditor: vi.fn(),
   onChangeName: vi.fn(),
   onChangeCostGroup: vi.fn(),
+  onChangeChargeDayText: vi.fn(),
   onChangeKind: vi.fn(),
   onChangeAmountText: vi.fn(),
   onChangeAnnualAmountText: vi.fn(),
@@ -92,13 +97,13 @@ const baseProps = () => ({
 });
 
 describe("RecurringCostEditorView（定期支出マスタ・初回案内の表示部品）", () => {
-  it("50 文字項目・1 億円・サーバー計算済み月割り積立額・未保存時の目安と操作ボタンを描画する", () => {
+  it("50 文字項目・1 億円・引き落とし日・サーバー計算済み月割り積立額・未保存時の目安と操作ボタンを描画する", () => {
     const props = baseProps();
     render(<RecurringCostEditorView {...props} savedNotice="定期支出を保存しました" />);
 
     expect(screen.getByText("あ".repeat(50))).toBeDefined();
-    expect(screen.getByText("毎月 100,000,000円")).toBeDefined();
-    expect(screen.getByText("年額 5,000円（11月更新）")).toBeDefined();
+    expect(screen.getByText("毎月 100,000,000円 ・ 毎月 27日引き落とし")).toBeDefined();
+    expect(screen.getByText("年額 5,000円（11月15日引き落とし）")).toBeDefined();
     expect(screen.getByText("月割り積立 417円")).toBeDefined();
     expect(screen.getByText("月割り積立の目安：1,000円（保存時に確定）")).toBeDefined();
     expect(screen.getByText("未保存")).toBeDefined();
@@ -111,11 +116,12 @@ describe("RecurringCostEditorView（定期支出マスタ・初回案内の表�
 
     // アーカイブ済みの折りたたみを開いて復元
     fireEvent.click(screen.getByRole("button", { name: /アーカイブ済み/ }));
+    expect(screen.getByText("目安なし ・ 毎月 10日引き落とし")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "解約済みを復元" }));
     expect(props.onRestore).toHaveBeenCalledWith("existing-9");
   });
 
-  it("初回導入モードではスキップと完了ボタンを出し、編集シートの年払い入力を表示できる", () => {
+  it("初回導入モードではスキップと完了ボタンを出し、編集シートの年払いと引き落とし日入力を表示できる", () => {
     const props = baseProps();
     render(
       <RecurringCostEditorView
@@ -128,6 +134,7 @@ describe("RecurringCostEditorView（定期支出マスタ・初回案内の表�
           mode: "add",
           name: "年払い",
           costGroup: "subscription",
+          chargeDayText: "27",
           kind: "annual_reserve",
           amountText: "",
           annualAmountText: "12000",
@@ -136,6 +143,7 @@ describe("RecurringCostEditorView（定期支出マスタ・初回案内の表�
           originalAnnualAmount: null,
           originalInstallment: null,
           nameError: null,
+          chargeDayError: null,
           amountError: null,
           annualAmountError: null,
           renewalMonthError: null,
@@ -151,7 +159,13 @@ describe("RecurringCostEditorView（定期支出マスタ・初回案内の表�
     );
     expect(screen.getByRole("dialog", { name: "定期支出を追加" })).toBeDefined();
     expect(screen.getByLabelText("更新月")).toBeDefined();
+    expect(screen.getByRole("textbox", { name: "引き落とし日" })).toBeDefined();
     expect(screen.getByText("月割り積立の目安：1,000円（保存時に確定）")).toBeDefined();
+
+    fireEvent.change(screen.getByRole("textbox", { name: "引き落とし日" }), {
+      target: { value: "25" },
+    });
+    expect(props.onChangeChargeDayText).toHaveBeenCalledWith("25");
 
     fireEvent.click(screen.getByRole("button", { name: "あとで登録する" }));
     expect(props.onSkipOnboarding).toHaveBeenCalledTimes(1);

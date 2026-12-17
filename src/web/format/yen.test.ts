@@ -1,5 +1,5 @@
 import { describe, expect, test } from "vitest";
-import { formatSignedYen, formatYen, parseYen } from "./yen";
+import { formatPoints, formatSignedYen, formatYen, parseYen } from "./yen";
 
 describe("formatYen", () => {
   test.each([
@@ -24,6 +24,18 @@ describe("formatSignedYen", () => {
     [100_000_000, "+100,000,000円"],
   ])("%d → %s", (amount, text) => {
     expect(formatSignedYen(amount)).toBe(text);
+  });
+});
+
+describe("formatPoints", () => {
+  test.each([
+    [0, "0"],
+    [-0, "0"],
+    [200, "200"],
+    [1_200, "1,200"],
+    [100_000_000, "100,000,000"],
+  ])("%d → %s", (points, text) => {
+    expect(formatPoints(points)).toBe(text);
   });
 });
 

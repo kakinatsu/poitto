@@ -9,6 +9,9 @@ export const formatYen = (amount: number): string => `${yenNumber.format(amount 
 export const formatSignedYen = (amount: number): string =>
   amount > 0 ? `+${formatYen(amount)}` : formatYen(amount);
 
+/** 使ったポイント（整数）を桁区切り文字列にする。`-0` は `0` にする */
+export const formatPoints = (points: number): string => yenNumber.format(points + 0);
+
 /** 入力の文字列を読んだ結果。読めないときは数にしない */
 export type ParsedYen = { readonly ok: true; readonly value: number } | { readonly ok: false };
 

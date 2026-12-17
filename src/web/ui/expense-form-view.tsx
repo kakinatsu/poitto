@@ -1,5 +1,6 @@
-// クイック記録シートの中身（要件 §5.2、ui-design §6.3）：支出の記録
+// クイック記録シートの中身（要件 §5.2、ui-design §6.3）：支出の記録（支払い方法なし・ポイント欄あり）
 import { formatShortDate } from "../format/date";
+import { formatPoints, parseYen } from "../format/yen";
 import { AccordionSection, ChipGroup } from "./controls";
 import { Banner, EmptyState } from "./feedback";
 import { DateField, YenField } from "./fields";
@@ -7,6 +8,7 @@ import { Button, TextField } from "./parts";
 
 type Props = {
   readonly amountText: string;
+  readonly pointsText: string;
   readonly categories: readonly { readonly id: number; readonly name: string }[];
   readonly categoryId: number | null;
   readonly occurredOn: string;
@@ -14,11 +16,13 @@ type Props = {
   readonly cycleStartedOn: string;
   readonly memo: string;
   readonly amountError: string | null;
+  readonly pointsError: string | null;
   readonly occurredOnError: string | null;
   readonly memoError: string | null;
   readonly bannerError: string | null;
   readonly submitting: boolean;
   readonly onAmount: (text: string) => void;
+  readonly onPoints: (text: string) => void;
   readonly onCategory: (id: number) => void;
   readonly onOccurredOn: (date: string) => void;
   readonly onMemo: (text: string) => void;
@@ -30,8 +34,13 @@ export const ExpenseFormView = (props: Props) => {
   const dateText = props.occurredOn === props.today ? "今日" : formatShortDate(props.occurredOn);
   const trimmedMemo = props.memo.trim();
   const memoText = trimmedMemo === "" ? "メモなし" : trimmedMemo;
-  const detailSummary = `${dateText} ・ ${memoText}`;
-  const detailBanner = props.occurredOnError ?? props.memoError;
+  const parsedPoints = parseYen(props.pointsText);
+  const pointsSummary =
+    parsedPoints.ok && parsedPoints.value > 0
+      ? ` ・ ポイント ${formatPoints(parsedPoints.value)}`
+      : "";
+  const detailSummary = `${dateText} ・ ${memoText}${pointsSummary}`;
+  const detailBanner = props.occurredOnError ?? props.memoError ?? props.pointsError;
 
   return (
     <div className="flex flex-col gap-4">
@@ -90,6 +99,17 @@ export const ExpenseFormView = (props: Props) => {
                 error={props.memoError}
                 disabled={props.submitting}
                 onChange={props.onMemo}
+              />
+              <TextField
+                label="使ったポイント（任意）"
+                placeholder="例：200"
+                inputMode="numeric"
+                suffix="ポイント"
+                hint="金額にはポイントを引いた額を入れます（例：1,200円の買い物で 200ポイント使ったら、金額 1,000円）"
+                value={props.pointsText}
+                error={props.pointsError}
+                disabled={props.submitting}
+                onChange={props.onPoints}
               />
             </AccordionSection>
             <div className="flex">

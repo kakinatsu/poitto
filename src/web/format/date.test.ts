@@ -1,5 +1,12 @@
 import { describe, expect, test } from "vitest";
-import { formatDate, formatInstantDate, formatShortDate, parseDayOfMonth } from "./date";
+import {
+  estimateFirstCyclePeriod,
+  formatDate,
+  formatInstantDate,
+  formatShortDate,
+  parseDayOfMonth,
+  parseHttpDateToJstDate,
+} from "./date";
 
 describe("formatDate", () => {
   test.each([
@@ -47,6 +54,33 @@ describe("formatInstantDate", () => {
       expect(() => formatInstantDate(text)).toThrow("日時の形ではありません");
     },
   );
+});
+
+describe("parseHttpDateToJstDate", () => {
+  test.each([
+    ["Thu, 10 Dec 2026 03:00:00 GMT", "2026-12-10"],
+    ["Thu, 10 Dec 2026 15:00:00 GMT", "2026-12-11"],
+    ["Thu, 31 Dec 2026 15:00:00 GMT", "2027-01-01"],
+  ])("%s → %s", (httpDate, expected) => {
+    expect(parseHttpDateToJstDate(httpDate)).toBe(expected);
+  });
+
+  test.each(["", "invalid"])("%j は null", (httpDate) => {
+    expect(parseHttpDateToJstDate(httpDate)).toBeNull();
+  });
+});
+
+describe("estimateFirstCyclePeriod", () => {
+  test.each([
+    ["2026-12-10", 25, 18, "2026-12-28"],
+    ["2026-12-25", 25, 34, "2027-01-28"],
+    ["2026-03-26", 25, 33, "2026-04-28"],
+    ["2026-01-31", 31, 31, "2026-03-03"],
+    ["2026-02-15", 31, 16, "2026-03-03"],
+    ["2024-01-31", 31, 32, "2024-03-03"],
+  ])("today=%s, payday=%d → days=%d, targetDate=%s", (todayIso, payday, days, targetDate) => {
+    expect(estimateFirstCyclePeriod(todayIso, payday)).toEqual({ days, targetDate });
+  });
 });
 
 describe("parseDayOfMonth", () => {

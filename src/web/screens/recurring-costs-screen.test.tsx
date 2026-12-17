@@ -26,6 +26,7 @@ describe("RecurringCostsScreen（定期支出マスタ画面の結合確認）",
               id: 1,
               name: "家賃",
               costGroup: "living",
+              chargeDay: 27,
               archived: false,
               kind: "fixed",
               amount: 80_000,
@@ -53,6 +54,9 @@ describe("RecurringCostsScreen（定期支出マスタ画面の結合確認）",
     fireEvent.change(screen.getByRole("textbox", { name: "毎月の金額" }), {
       target: { value: "80000" },
     });
+    fireEvent.change(screen.getByRole("textbox", { name: "引き落とし日" }), {
+      target: { value: "27" },
+    });
     fireEvent.click(screen.getByRole("button", { name: "追加する" }));
 
     fireEvent.click(screen.getByRole("button", { name: "保存する" }));
@@ -62,7 +66,7 @@ describe("RecurringCostsScreen（定期支出マスタ画面の結合確認）",
     await waitFor(() => expect(screen.getByText("使用中の定期支出はありません")).toBeDefined());
   });
 
-  it("初回導入モードでスキップ・保存後に / へ遷移する", async () => {
+  it("初回導入モードでスキップ・引き落とし日つき保存後に / へ遷移する", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof fetch>((_input, init) => {
@@ -74,6 +78,7 @@ describe("RecurringCostsScreen（定期支出マスタ画面の結合確認）",
                   id: 1,
                   name: "家賃",
                   costGroup: "living",
+                  chargeDay: 27,
                   archived: false,
                   kind: "fixed",
                   amount: 70_000,
@@ -105,6 +110,9 @@ describe("RecurringCostsScreen（定期支出マスタ画面の結合確認）",
     });
     fireEvent.change(screen.getByRole("textbox", { name: "毎月の金額" }), {
       target: { value: "70000" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "引き落とし日" }), {
+      target: { value: "27" },
     });
     fireEvent.click(screen.getByRole("button", { name: "追加する" }));
     fireEvent.click(screen.getByRole("button", { name: "登録して完了" }));
