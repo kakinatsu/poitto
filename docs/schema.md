@@ -7,8 +7,11 @@
 改訂：2026-12-10（PR #60 のマイグレーション 0004 に合わせて、`settlement_transfers` と精算完了時の照合トリガーを反映）
 改訂：2026-12-11（マイグレーション 0005 の `push_subscriptions` に合わせて、再登録と無効な購読の削除の扱いを反映）
 改訂：2026-12-11（マイグレーション 0006 の `cycles.reflection_started`・`reflection_deliveries` と、振り返り通知の配信記録を反映）
+改訂：2026-12-18（各テーブルの列の表を、マイグレーションから生成した表定義へのリンクに替えた）
 
 本ドキュメントは、Cloudflare D1（SQLite）上のテーブル定義と、それぞれが要件のどこに対応するかを定める。業務要件と計算式の正本は [要件定義書](requirements.md)、技術構成と型規約の正本は [アーキテクチャ・開発ガイドライン](architecture.md) であり、ここでは転記せず節番号で参照する。前提とする要件は、2026-12-13 時点の要件定義書である。
+
+列・型・既定値・NULL 可否・制約・インデックス・トリガーは、`migrations/` から生成した [表定義](generated/db/README.md) にある。生成した表定義は CI がマイグレーションと照合するので、マイグレーションと食い違わない。本書には、生成した表定義からは読み取れない、テーブルの目的と、制約やトリガーを置いた理由を書く。
 
 ## 0. この草案の読み方
 
@@ -53,12 +56,14 @@ SQLite には列挙型がないため、`TEXT` 列に `CHECK (col IN (...))` を
 - マスタ（カテゴリ・定期支出・カード）は、過去の行から参照されるため物理削除しない。`archived_at` を入れて画面から隠す［要件 §5.4］。
 
 ### 1.7 NULL と外部キーの共通ルール
-- 表で「NULL 可」と書いていない列には、すべて `NOT NULL` を付ける。SQLite の `CHECK (col >= 0)` や `CHECK (col IN (...))` は、NULL を拒否しないためである。
-- 「空文字不可」と書いた TEXT 列は、`CHECK (length(trim(col)) > 0)` で空白だけの値も拒否する。
+- NULL を入れる意味がない列には、すべて `NOT NULL` を付ける。SQLite の `CHECK (col >= 0)` や `CHECK (col IN (...))` は、NULL を拒否しないためである。
+- 名前のように空では意味をなさない TEXT 列は、`CHECK (length(trim(col)) > 0)` で空白だけの値も拒否する。
 - 外部キーは、すべて `ON DELETE RESTRICT`（既定の動作）とし、`CASCADE` を使わない。子の行が残っているのに親を消す操作は、DB がエラーにする。D1 が外部キー制約を既定で検査することは、実装時に確かめる。
 - SQLite は外部キー列にインデックスを自動で作らない。本書で別にインデックスを挙げていない外部キー列（`categories.budget_box_id`・`cycle_budget_boxes.budget_box_id`・`settlement_cost_lines.settlement_id`・`settlement_balances.settlement_id`・`settlement_transfers.settlement_id`）にも、インデックスを張る。
 
 ## 2. 全体像
+
+テーブルどうしの関係を、意味の名前で示す。列まで含めた ER 図は、生成した [表定義](generated/db/README.md) にある。
 
 ```mermaid
 erDiagram
@@ -96,23 +101,7 @@ erDiagram
 
 ### 3.1 `settings`（単一行の全体設定）
 
-| 列 | 型 | 制約 | 意味・根拠 |
-| :--- | :--- | :--- | :--- |
-| `id` | INTEGER | PK, `CHECK (id = 1)` | 単一行を保証する |
-| `default_salary` | INTEGER | `>= 0` | 精算ステップ1の初期値［要件 §5.3-1］ |
-| `payday` | INTEGER | `BETWEEN 1 AND 31` | 給料日（毎月の日。例：25）。その月にない日は月末日として扱い、土日祝の前倒しは扱わない［要件 §5.4］ |
-| `reminder_offset_days` | INTEGER | `BETWEEN 0 AND 27` | 給料日から精算目安日までの日数 N（例：3）。通知と予算の日数計算にだけ使い、締め日としては使わない［要件 §4 設計原則・§5.4］ |
-| `push_enabled` | INTEGER | `IN (0,1)` | プッシュ通知の有効／無効［要件 §5.4］ |
-| `shortcut_default_category_id` | INTEGER | NULL 可, FK → `categories.id` | ショートカットでカテゴリを省略したときの既定カテゴリ［要件 §5.2・§5.4、決定 Q3、Q5］ |
-| `sweep_rule` | TEXT | `IN ('savings_only','fixed','ratio')` | 配分ルール。`savings_only` は全額貯金［要件 §5.4・§6］ |
-| `sweep_repay_label` | TEXT | NULL 可 | 追加返済先の名称。MVP では最大 1 件［要件 §5.4］ |
-| `sweep_repay_fixed` | INTEGER | NULL 可, `>= 1` | `fixed` のときの追加返済額［要件 §6 金額の制約］ |
-| `sweep_repay_ratio_bp` | INTEGER | NULL 可, `BETWEEN 0 AND 10000` | `ratio` のときの追加返済比率 |
-| `budget_box_revision` | INTEGER | NOT NULL, 既定 0, `>= 0` | 予算の枠の一覧の同時更新を検知する版番号（更新のたびに +1。本書 §4.4） |
-| `category_revision` | INTEGER | NOT NULL, 既定 0, `>= 0` | カテゴリ一覧の同時更新を検知する版番号（更新のたびに +1。本書 §4.4） |
-| `recurring_cost_revision` | INTEGER | NOT NULL, 既定 0 | 定期支出マスタ一覧の同時更新を検知する版番号（更新のたびに +1。本書 §4.4） |
-| `card_revision` | INTEGER | NOT NULL, 既定 0, `>= 0` | カード一覧の同時更新を検知する版番号（更新のたびに +1。本書 §4.4） |
-| `updated_at` | TEXT | NOT NULL | |
+列・型・既定値・NULL 可否・制約・インデックスは、生成した表定義 [`settings`](generated/db/settings.md) にある。
 
 表全体に `CHECK` を付け、`sweep_rule` に応じて次の組み合わせを強制する。こうすると「比率モードなのに比率が未設定」という状態を DB が受け付けない。
 
@@ -134,26 +123,14 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 
 ### 3.2 `budget_boxes`（予算の枠）
 
-| 列 | 型 | 制約 | 意味・根拠 |
-| :--- | :--- | :--- | :--- |
-| `id` | INTEGER | PK | |
-| `name` | TEXT | NOT NULL, UNIQUE, 空文字不可 | 例：昼ごはん・それ以外 |
-| `kind` | TEXT | `IN ('weekday','period')` | 型。`weekday` は平日型、`period` は期間型［要件 §4 用語］ |
-| `amount` | INTEGER | `BETWEEN 0 AND 100000000` | `weekday` は 1 日の目安額、`period` はサイクルあたりの額［要件 §5.4・§6］ |
-| `sort_order` | INTEGER | NOT NULL | 表示順 |
+列・型・既定値・NULL 可否・制約・インデックスは、生成した表定義 [`budget_boxes`](generated/db/budget_boxes.md) にある。
 
 - 初回セットアップで「昼ごはん」（`weekday`）と「それ以外」（`period`）の 2 行を作る。初期版では行の追加・削除をせず、名前と額だけを変える［要件 §5.4・§8］。後から枠を足すときは、行を足すだけで済む構造にしてある［要件 §7］。
 - `amount` を変えても、今のサイクルには影響しない。今のサイクルの枠は `cycle_budget_boxes` に写してあるためである（本書 §4.2）［要件 §5.4］。
 
 ### 3.3 `categories`（支出カテゴリ）
 
-| 列 | 型 | 制約 | 意味・根拠 |
-| :--- | :--- | :--- | :--- |
-| `id` | INTEGER | PK | |
-| `name` | TEXT | NOT NULL, UNIQUE | 例：昼ごはん・食費・外食・日用品・交通費 |
-| `budget_box_id` | INTEGER | FK → `budget_boxes.id`, NOT NULL | 属する予算の枠［要件 §4 用語・§5.4］ |
-| `sort_order` | INTEGER | NOT NULL | 入力画面での並び順 |
-| `archived_at` | TEXT | NULL 可 | |
+列・型・既定値・NULL 可否・制約・インデックスは、生成した表定義 [`categories`](generated/db/categories.md) にある。
 
 - カテゴリの枠を変えると、今のサイクルのダッシュボードにもすぐ反映する。ダッシュボードは、支出をこの表の `budget_box_id` で枠ごとに集計する。
 
@@ -161,17 +138,7 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 
 家賃・光熱費・サブスク・年払い積立・最低返済額を 1 つのマスタで持つ［要件 §5.4］。ルームシェアの立替精算額も、ここに「毎月変動」の 1 項目として登録する［要件 §8］。
 
-| 列 | 型 | 制約 | 意味・根拠 |
-| :--- | :--- | :--- | :--- |
-| `id` | INTEGER | PK | |
-| `name` | TEXT | NOT NULL | 例：家賃・電気代・立替精算・サービスA・借入最低返済 |
-| `cost_group` | TEXT | `IN ('living','subscription','debt_minimum','other')` | 区分（生活費／サブスク／最低返済／その他）［要件 §5.4、仮定 A3］ |
-| `kind` | TEXT | `IN ('fixed','annual_reserve','variable','occasional')` | 発生パターン［要件 §4 用語］ |
-| `amount` | INTEGER | NULL 可, `>= 0` | 基準額。`fixed` は 1 サイクルあたりの額、`annual_reserve` は年額、`variable`・`occasional` は任意の目安額 |
-| `renewal_month` | INTEGER | NULL 可, `BETWEEN 1 AND 12` | `annual_reserve` のときの更新月 |
-| `charge_day` | INTEGER | `BETWEEN 1 AND 31` | 引き落とし日（月の日）。年払いは更新月のこの日［要件 §4 用語・§5.4］ |
-| `sort_order` | INTEGER | NOT NULL | |
-| `archived_at` | TEXT | NULL 可 | 完済・解約後に隠す［要件 §5.4］ |
+列・型・既定値・NULL 可否・制約・インデックスは、生成した表定義 [`recurring_costs`](generated/db/recurring_costs.md) にある。
 
 表全体に `CHECK` を付け、`kind` ごとに `amount` と `renewal_month` の組み合わせを強制する。
 
@@ -185,12 +152,7 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 
 ### 3.5 `cards`（クレジットカード）
 
-| 列 | 型 | 制約 | 意味・根拠 |
-| :--- | :--- | :--- | :--- |
-| `id` | INTEGER | PK | |
-| `name` | TEXT | NOT NULL, UNIQUE, 空文字不可 | 例：A カード |
-| `sort_order` | INTEGER | NOT NULL | 精算ステップ3 での並び順 |
-| `archived_at` | TEXT | NULL 可 | 使わなくなったカードを隠す［要件 §5.4］ |
+列・型・既定値・NULL 可否・制約・インデックスは、生成した表定義 [`cards`](generated/db/cards.md) にある。
 
 - アーカイブしていないカードは最大 10 枚とする［要件 §5.4］。数の上限は DB では強制せず、一覧の更新の要求を API の契約で判定する［仮定 A7、domain-design §7.1］。
 
@@ -198,14 +160,7 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 
 ### 4.1 `cycles`（精算サイクル）
 
-| 列 | 型 | 制約 | 意味・根拠 |
-| :--- | :--- | :--- | :--- |
-| `id` | INTEGER | PK | |
-| `started_at` | TEXT | NOT NULL | 前の精算を完了した時刻。初回は導入時刻 |
-| `opening_net_balance` | INTEGER | NOT NULL | 前回の正味残高。初回はセットアップで写した正味残高、2 回目以降は前の精算の `net_balance` の写し［要件 §6］ |
-| `expense_change_count` | INTEGER | NOT NULL, 既定 0 | 支出の変更回数（本書 §4.4） |
-| `closed_at` | TEXT | NULL 可 | 精算を完了した時刻。NULL のサイクルが「今のサイクル」 |
-| `reflection_started` | INTEGER | NOT NULL, 既定 0 | このサイクルの振り返り通知の配信先を、`reflection_deliveries` に固定したか（0／1）（本書 §6.2） |
+列・型・既定値・NULL 可否・制約・インデックスは、生成した表定義 [`cycles`](generated/db/cycles.md) にある。
 
 - 開いているサイクル（`closed_at IS NULL`）は常に 1 件だけとする。部分ユニークインデックスで強制する。
 - 精算が完了すると、そのサイクルを閉じ、次のサイクルを作る。次のサイクルの `opening_net_balance` は、その精算の `net_balance` である。同じバッチで、次のサイクルの `cycle_budget_boxes` を作る（本書 §4.2）。
@@ -215,13 +170,7 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 
 サイクルの開始時に、予算の枠ごとの額を写す。
 
-| 列 | 型 | 制約 | 意味・根拠 |
-| :--- | :--- | :--- | :--- |
-| `cycle_id` | INTEGER | PK（`budget_box_id` との複合）, FK → `cycles.id` | |
-| `budget_box_id` | INTEGER | PK（`cycle_id` との複合）, FK → `budget_boxes.id` | |
-| `kind` | TEXT | `IN ('weekday','period')` | 型の写し |
-| `daily_amount` | INTEGER | NULL 可, `BETWEEN 0 AND 100000000` | `weekday` のときの 1 日の目安額の写し。`period` は NULL |
-| `cycle_amount` | INTEGER | `>= 0` | このサイクルの枠の額［要件 §6］ |
+列・型・既定値・NULL 可否・制約・インデックスは、生成した表定義 [`cycle_budget_boxes`](generated/db/cycle_budget_boxes.md) にある。
 
 - `weekday` の `cycle_amount` は、`daily_amount × サイクル内の平日数` である。平日数は、サイクルの開始日から、その時点の次回精算目安日の前日までで数える［要件 §6］。開始時に確定し、あとで給料日の設定を変えても変わらない。
 - `period` の `cycle_amount` は、開始時の `budget_boxes.amount` である。初回サイクルだけは、セットアップで入力した額にする［要件 §5.9］。
@@ -231,18 +180,7 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 
 ### 4.3 `expenses`（支出）
 
-| 列 | 型 | 制約 | 意味・根拠 |
-| :--- | :--- | :--- | :--- |
-| `id` | INTEGER | PK | |
-| `cycle_id` | INTEGER | FK → `cycles.id`, NOT NULL | 所属するサイクル。登録時点で開いているサイクル［要件 §5.3］ |
-| `occurred_on` | TEXT | NOT NULL | 支出日（JST）。今日・今週の残りと明細出力に使う |
-| `amount` | INTEGER | `BETWEEN 0 AND 100000000` | 支出額。ポイントの分を差し引いた額［要件 §5.2・§6 金額の制約］ |
-| `points_used` | INTEGER | `BETWEEN 0 AND 100000000`, 既定 0 | 使ったポイント［要件 §5.2］ |
-| `category_id` | INTEGER | FK → `categories.id`, NOT NULL | ［要件 §5.2］ |
-| `memo` | TEXT | NULL 可 | 用途メモ［要件 §5.2・§5.7］ |
-| `source` | TEXT | `IN ('web','shortcut')` | 登録経路 |
-| `client_request_id` | TEXT | NULL 可, UNIQUE | ショートカットの二重送信対策［仮定 A4］ |
-| `created_at` / `updated_at` | TEXT | NOT NULL | |
+列・型・既定値・NULL 可否・制約・インデックスは、生成した表定義 [`expenses`](generated/db/expenses.md) にある。
 
 - 表全体の `CHECK` で `amount + points_used >= 1` を強制する。全額ポイントなら `amount = 0` になる［要件 §5.2］。元の金額は `amount + points_used` で求まるので、列に持たない。
 - ショートカットからの登録では `points_used = 0` とする［要件 §5.2］。
@@ -283,29 +221,7 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 
 1 サイクルにつき 1 件。ウィザードの途中保存（中断・再開）と、完了後の履歴を兼ねる［要件 §5.3］。
 
-| 列 | 型 | 制約 | 意味・根拠 |
-| :--- | :--- | :--- | :--- |
-| `id` | INTEGER | PK | |
-| `cycle_id` | INTEGER | FK, UNIQUE, NOT NULL | 締めるサイクル |
-| `status` | TEXT | `IN ('draft','completed')` | |
-| `current_step` | INTEGER | `BETWEEN 1 AND 5` | 再開位置［要件 §5.3］ |
-| `salary` | INTEGER | NULL 可, `BETWEEN 0 AND 100000000` | ステップ1 |
-| `extra_income` | INTEGER | `BETWEEN 0 AND 100000000`, 既定 0 | 臨時収入［要件 §5.3-1］ |
-| `extra_income_memo` | TEXT | NULL 可 | |
-| `balances_change_count` | INTEGER | NULL 可, `>= 0` | ステップ3 で残高を入れた時点の支出の変更回数（本書 §4.4）。NULL は残高が未入力 |
-| `next_variable_budget` | INTEGER | NULL 可, `>= 0` | 次のサイクルの変動費の枠（確定時の写し） |
-| `net_balance` | INTEGER | NULL 可 | 計算結果：正味残高 |
-| `charged_cost_total` | INTEGER | NULL 可, `>= 0` | 計算結果：期間中に引き落とされた定期支出 |
-| `previous_outflow` | INTEGER | NULL 可 | 計算結果：前回の外への振替 |
-| `expected_net_balance` | INTEGER | NULL 可 | 計算結果：見込みの正味残高 |
-| `unrecorded_amount` | INTEGER | NULL 可 | 計算結果：記録漏れ（負も許す）［要件 §6］ |
-| `flow_sweep` | INTEGER | NULL 可 | 計算結果：出入りから出したスイープ額 |
-| `main_required` | INTEGER | NULL 可, `>= 0` | 計算結果：メイン口座に必要な額 |
-| `total_sweep` | INTEGER | NULL 可 | 計算結果：総スイープ額（負は赤字） |
-| `debit_refill` | INTEGER | NULL 可 | 計算結果：デビットに移す額（負は余剰回収） |
-| `extra_repayment` | INTEGER | NULL 可, `>= 0` | 計算結果：追加返済額 |
-| `savings` | INTEGER | NULL 可, `>= 0` | 計算結果：貯金額 |
-| `started_at` / `completed_at` | TEXT | `completed_at` は NULL 可 | |
+列・型・既定値・NULL 可否・制約・インデックスは、生成した表定義 [`settlements`](generated/db/settlements.md) にある。
 
 表全体の `CHECK` で、次の 2 点を強制する。
 
@@ -324,22 +240,7 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 
 ステップ2 で確認・修正した定期支出と臨時固定費を写す。
 
-| 列 | 型 | 制約 | 意味・根拠 |
-| :--- | :--- | :--- | :--- |
-| `id` | INTEGER | PK | |
-| `settlement_id` | INTEGER | FK, NOT NULL | |
-| `source` | TEXT | `IN ('recurring_cost','adhoc')` | 行の種別。`adhoc` は臨時固定費［要件 §4 用語］ |
-| `recurring_cost_id` | INTEGER | NULL 可, FK | `recurring_cost` のとき必須、`adhoc` のとき NULL |
-| `rule_kind` | TEXT | NULL 可, `IN ('fixed','annual_reserve','variable','occasional')` | 発生パターンの写し |
-| `cost_group` | TEXT | NULL 可, `IN ('living','subscription','debt_minimum','other')` | 区分の写し |
-| `name` | TEXT | NOT NULL, 空文字不可 | 名称の写し |
-| `charge_day` | INTEGER | NULL 可, `BETWEEN 1 AND 31` | 引き落とし日の写し。`adhoc` は NULL |
-| `renewal_month` | INTEGER | NULL 可, `BETWEEN 1 AND 12` | 更新月の写し。`annual_reserve` のときだけ非 NULL |
-| `annual_amount` | INTEGER | NULL 可, `>= 1` | 年額の写し。`annual_reserve` のときだけ非 NULL |
-| `amount` | INTEGER | NULL 可, `BETWEEN 0 AND 100000000` | このサイクルの実績額。未確定の `variable` は NULL |
-| `confirmed` | INTEGER | `IN (0,1)` | 確定済みか［要件 §5.3-2］ |
-| `edited` | INTEGER | `IN (0,1)`, 既定 0 | 利用者が手動で金額を上書き・入力したか。下書き再開時にマスタ変更を反映するかの判定に使う［要件 §5.3］ |
-| `sort_order` | INTEGER | NOT NULL | |
+列・型・既定値・NULL 可否・制約・インデックスは、生成した表定義 [`settlement_cost_lines`](generated/db/settlement_cost_lines.md) にある。
 
 表全体の `CHECK` で、次の 3 点を強制する。
 
@@ -371,14 +272,7 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 
 ステップ3 で写した残高を、場所ごとに 1 行で持つ［要件 §5.3-3］。
 
-| 列 | 型 | 制約 | 意味・根拠 |
-| :--- | :--- | :--- | :--- |
-| `id` | INTEGER | PK | |
-| `settlement_id` | INTEGER | FK, NOT NULL | |
-| `place` | TEXT | `IN ('main','debit','suica','paypay','cash','card')` | 残高を写す場所［要件 §4 用語］ |
-| `card_id` | INTEGER | NULL 可, FK → `cards.id` | `place = 'card'` のとき必須、それ以外は NULL |
-| `name` | TEXT | NULL 可 | `card` のときのカード名の写し。それ以外は NULL |
-| `amount` | INTEGER | `BETWEEN 0 AND 100000000` | 残高。`card` は未払い合計（未確定分を含む） |
+列・型・既定値・NULL 可否・制約・インデックスは、生成した表定義 [`settlement_balances`](generated/db/settlement_balances.md) にある。
 
 - 表全体の `CHECK` で、`place = 'card'` なら `card_id` と空文字でない `name` が非 NULL、それ以外ならどちらも NULL であることを強制する。
 - 部分ユニークインデックスで、`card` 以外の場所は 1 精算あたり 1 行、`card` はカードごとに 1 行に制限する。
@@ -388,15 +282,7 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 
 ### 5.4 `settlement_transfers`（振替チェックリスト）
 
-| 列 | 型 | 制約 | 意味・根拠 |
-| :--- | :--- | :--- | :--- |
-| `id` | INTEGER | PK | |
-| `settlement_id` | INTEGER | FK, NOT NULL | |
-| `kind` | TEXT | `IN ('debit_refill','debit_return','extra_repayment','savings','savings_withdrawal')` | 振替の種類［要件 §5.3-4］ |
-| `label` | TEXT | NULL 可 | `extra_repayment` のときの返済先の名称（写し）。それ以外は NULL |
-| `amount` | INTEGER | `>= 1` | 振替額 |
-| `checked_at` | TEXT | NULL 可 | 銀行アプリで実行済みにした時刻 |
-| `sort_order` | INTEGER | NOT NULL | |
+列・型・既定値・NULL 可否・制約・インデックスは、生成した表定義 [`settlement_transfers`](generated/db/settlement_transfers.md) にある。
 
 - 振替額が 0円の項目は行を作らない［要件 §5.3-4］。そのため `amount >= 1` とする。
 - 表全体の `CHECK` で、`kind = 'extra_repayment'` なら `label` が空文字でない非 NULL、それ以外なら `label` が NULL であることを強制する。
@@ -425,13 +311,7 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 
 ### 6.1 `push_subscriptions`（Web Push の購読情報）
 
-| 列 | 型 | 制約 | 意味・根拠 |
-| :--- | :--- | :--- | :--- |
-| `id` | INTEGER | PK | |
-| `endpoint` | TEXT | NOT NULL, UNIQUE | プッシュサービスの送信先 URL［architecture §4.1］ |
-| `p256dh` | TEXT | NOT NULL | 購読の公開鍵 |
-| `auth` | TEXT | NOT NULL | 購読の認証用シークレット |
-| `created_at` | TEXT | NOT NULL | |
+列・型・既定値・NULL 可否・制約・インデックスは、生成した表定義 [`push_subscriptions`](generated/db/push_subscriptions.md) にある。
 
 - 端末ごとに 1 行になる。iPhone と PC の両方で購読すれば 2 行になる。
 - `endpoint` の一意性は、インデックス `push_subscriptions_endpoint_unique` で守る。同じ `endpoint` が登録し直されたら、行を増やさずに `p256dh`・`auth` を置き換える（`created_at` は最初の登録のまま）。
@@ -440,11 +320,7 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 
 ### 6.2 `reflection_deliveries`（振り返り通知の配信記録）
 
-| 列 | 型 | 制約 | 意味・根拠 |
-| :--- | :--- | :--- | :--- |
-| `cycle_id` | INTEGER | PK（`subscription_id` との複合）, FK → `cycles`（`ON DELETE CASCADE`） | 振り返りの対象のサイクル |
-| `subscription_id` | INTEGER | PK（`cycle_id` との複合）, FK → `push_subscriptions`（`ON DELETE CASCADE`） | 配信先の購読 |
-| `claimed` | INTEGER | NOT NULL, 既定 0 | この購読への送信を確保したか（0／1） |
+列・型・既定値・NULL 可否・制約・インデックスは、生成した表定義 [`reflection_deliveries`](generated/db/reflection_deliveries.md) にある。
 
 - サイクルの振り返りを初めて判定したとき、そのとき登録されている購読ごとに 1 行を作り、同じバッチで `cycles.reflection_started` を 1 にする。どちらも `reflection_started = 0` を条件にするので、並行して判定しても行は 1 回しか作られない。あとから登録した購読には、そのサイクルの振り返りを送らない。
 - 送る前に、`claimed = 0` を条件にして 1 に更新できた場合だけ送る。一時的に失敗したら 0 に戻し、次の判定で送り直す。
