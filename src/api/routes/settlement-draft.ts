@@ -1,15 +1,22 @@
-import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
+import { validator } from "hono-openapi";
 import { z } from "zod";
 import type { CostLineInput as LineRequest } from "../../contract/cost-line";
-import { UndoLastSettlementRequest } from "../../contract/settlement";
+import {
+  CompleteSettlementResponse,
+  UndoLastSettlementRequest,
+  UndoLastSettlementResponse,
+} from "../../contract/settlement";
 import {
   CompleteSettlementRequest,
+  GetSettlementDraftResponse,
   SettlementStepParams,
   StartSettlementRequest,
+  StartSettlementResponse,
   UpdateSettlementStep1Request,
   UpdateSettlementStep2Request,
   UpdateSettlementStep3Request,
+  UpdateSettlementStepResponse,
 } from "../../contract/settlement-draft";
 import {
   completeSettlement,
@@ -27,6 +34,7 @@ import {
   updateStep3,
 } from "../../usecase/settlement/settlement-step";
 import { invalidRequest, toFailure } from "../error-response";
+import { documented, onInvalid } from "../openapi";
 import { fail } from "../respond";
 import { completedSettlementResponse, settlementDraftResponse } from "../settlement-response";
 import { toAmount, toId, toText } from "../to-domain";
@@ -58,9 +66,12 @@ export const settlementDraftRoutes = (deps: SettlementDeps) =>
   new Hono()
     .post(
       "/settlement/draft/complete",
-      zValidator("json", CompleteSettlementRequest, (r, c) =>
-        r.success ? undefined : fail(c, invalidRequest(r.error)),
-      ),
+      documented("精算を確定する", {
+        status: 200,
+        description: "完了した精算",
+        schema: CompleteSettlementResponse,
+      }),
+      validator("json", CompleteSettlementRequest, onInvalid),
       async (c) => {
         const completed = await completeSettlement(deps, c.req.valid("json").acknowledged);
         return completed.isOk()
@@ -70,9 +81,12 @@ export const settlementDraftRoutes = (deps: SettlementDeps) =>
     )
     .post(
       "/settlements/latest/undo",
-      zValidator("json", UndoLastSettlementRequest, (r, c) =>
-        r.success ? undefined : fail(c, invalidRequest(r.error)),
-      ),
+      documented("直近の精算を取り消す", {
+        status: 200,
+        description: "下書きに戻した精算",
+        schema: UndoLastSettlementResponse,
+      }),
+      validator("json", UndoLastSettlementRequest, onInvalid),
       async (c) => {
         const result = await undoLastSettlement(deps);
         return result.isOk()
@@ -80,17 +94,28 @@ export const settlementDraftRoutes = (deps: SettlementDeps) =>
           : fail(c, toFailure(result.error));
       },
     )
-    .get("/settlement/draft", async (c) => {
-      const result = await getSettlementDraft(deps);
-      return result.isOk()
-        ? c.json(settlementDraftResponse(result.value), 200)
-        : fail(c, toFailure(result.error));
-    })
+    .get(
+      "/settlement/draft",
+      documented("精算の下書き", {
+        status: 200,
+        description: "精算の下書き",
+        schema: GetSettlementDraftResponse,
+      }),
+      async (c) => {
+        const result = await getSettlementDraft(deps);
+        return result.isOk()
+          ? c.json(settlementDraftResponse(result.value), 200)
+          : fail(c, toFailure(result.error));
+      },
+    )
     .post(
       "/settlement/draft",
-      zValidator("json", StartSettlementRequest, (r, c) =>
-        r.success ? undefined : fail(c, invalidRequest(r.error)),
-      ),
+      documented("精算を始める（下書きを作る・再開する）", {
+        status: 200,
+        description: "精算の下書き",
+        schema: StartSettlementResponse,
+      }),
+      validator("json", StartSettlementRequest, onInvalid),
       async (c) => {
         const result = await startSettlement(deps);
         return result.isOk()
@@ -100,12 +125,13 @@ export const settlementDraftRoutes = (deps: SettlementDeps) =>
     )
     .put(
       "/settlement/draft/steps/:step",
-      zValidator("param", SettlementStepParams, (r, c) =>
-        r.success ? undefined : fail(c, invalidRequest(r.error)),
-      ),
-      zValidator("json", stepRequest, (r, c) =>
-        r.success ? undefined : fail(c, invalidRequest(r.error)),
-      ),
+      documented("精算のステップを保存する", {
+        status: 200,
+        description: "保存後の下書き",
+        schema: UpdateSettlementStepResponse,
+      }),
+      validator("param", SettlementStepParams, onInvalid),
+      validator("json", stepRequest, onInvalid),
       async (c) => {
         const step = c.req.valid("param").step;
         const raw = c.req.valid("json");

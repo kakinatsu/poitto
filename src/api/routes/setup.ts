@@ -1,8 +1,9 @@
-import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
-import { SetUpRequest } from "../../contract/setup";
+import { validator } from "hono-openapi";
+import { SetUpRequest, SetUpResponse } from "../../contract/setup";
 import { type SetUpDeps, setUp } from "../../usecase/setup/set-up";
-import { internalError, invalidRequest, toFailure } from "../error-response";
+import { internalError, toFailure } from "../error-response";
+import { documented, onInvalid } from "../openapi";
 import { fail } from "../respond";
 import { toAmount, toDayOfMonth, toText } from "../to-domain";
 import { setUpResponse } from "../to-response";
@@ -11,9 +12,12 @@ import { setUpResponse } from "../to-response";
 export const setupRoutes = (deps: SetUpDeps) =>
   new Hono().post(
     "/setup",
-    zValidator("json", SetUpRequest, (r, c) =>
-      r.success ? undefined : fail(c, invalidRequest(r.error)),
-    ),
+    documented("初回セットアップ", {
+      status: 201,
+      description: "作った設定と初回サイクル",
+      schema: SetUpResponse,
+    }),
+    validator("json", SetUpRequest, onInvalid),
     async (c) => {
       const body = c.req.valid("json");
       const result = await setUp(deps, {

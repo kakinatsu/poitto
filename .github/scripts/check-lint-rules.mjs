@@ -40,7 +40,7 @@ const cases = [
   },
   {
     path: "src/domain/a/scoped.ts",
-    code: `import { zValidator } from "@hono/zod-validator";\nexport const y = zValidator;\n`,
+    code: `import { buildPushPayload } from "@block65/webcrypto-web-push";\nexport const y = buildPushPayload;\n`,
     expect: [EXT],
   },
   {
@@ -70,7 +70,7 @@ const cases = [
   },
   {
     path: "src/api/ok.ts",
-    code: `import { zValidator } from "@hono/zod-validator";\nimport { Hono } from "hono";\nimport { x } from "../usecase/x";\nimport { y } from "../contract/y";\nexport const z = [zValidator, Hono, x, y];\n`,
+    code: `import { Hono } from "hono";\nimport { validator } from "hono-openapi";\nimport { x } from "../usecase/x";\nimport { y } from "../contract/y";\nexport const z = [validator, Hono, x, y];\n`,
     expect: [],
   },
   // 層の依存の向き

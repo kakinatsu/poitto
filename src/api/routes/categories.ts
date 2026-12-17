@@ -1,12 +1,17 @@
-import { zValidator } from "@hono/zod-validator";
 import { Hono } from "hono";
-import { UpdateCategoriesRequest } from "../../contract/category";
+import { validator } from "hono-openapi";
+import {
+  ListCategoriesResponse,
+  UpdateCategoriesRequest,
+  UpdateCategoriesResponse,
+} from "../../contract/category";
 import {
   type CategoryDeps,
   listCategories,
   updateCategories,
 } from "../../usecase/category/categories";
-import { invalidRequest, toFailure } from "../error-response";
+import { toFailure } from "../error-response";
+import { documented, onInvalid } from "../openapi";
 import { fail } from "../respond";
 import { toId, toText } from "../to-domain";
 import { categoryResponse } from "../to-response";
@@ -14,17 +19,28 @@ import { categoryResponse } from "../to-response";
 /** GET・PUT /api/categories（要件 §5.4、domain-design §7.1） */
 export const categoryRoutes = (deps: CategoryDeps) =>
   new Hono()
-    .get("/categories", async (c) => {
-      const result = await listCategories(deps);
-      return result.isOk()
-        ? c.json({ categories: result.value.map(categoryResponse) }, 200)
-        : fail(c, toFailure(result.error));
-    })
+    .get(
+      "/categories",
+      documented("カテゴリの一覧", {
+        status: 200,
+        description: "カテゴリの一覧",
+        schema: ListCategoriesResponse,
+      }),
+      async (c) => {
+        const result = await listCategories(deps);
+        return result.isOk()
+          ? c.json({ categories: result.value.map(categoryResponse) }, 200)
+          : fail(c, toFailure(result.error));
+      },
+    )
     .put(
       "/categories",
-      zValidator("json", UpdateCategoriesRequest, (r, c) =>
-        r.success ? undefined : fail(c, invalidRequest(r.error)),
-      ),
+      documented("カテゴリの一覧を更新する", {
+        status: 200,
+        description: "更新後の一覧",
+        schema: UpdateCategoriesResponse,
+      }),
+      validator("json", UpdateCategoriesRequest, onInvalid),
       async (c) => {
         const body = c.req.valid("json");
         const result = await updateCategories(

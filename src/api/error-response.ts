@@ -75,6 +75,26 @@ type ValidationError = {
   readonly issues: readonly { readonly path: readonly PropertyKey[]; readonly message: string }[];
 };
 
+/**
+ * Standard Schema の検証の失敗の 1 件（@standard-schema/spec の Issue のうち、使う形だけを書く）。
+ * path の要素は、キーそのものか、キーを包んだ { key } のどちらか
+ */
+export type StandardIssue = {
+  readonly message: string;
+  readonly path?: readonly (PropertyKey | { readonly key: PropertyKey })[] | undefined;
+};
+
+/** hono-openapi の validator の失敗を、Zod の失敗と同じ InvalidRequest の本文にする */
+export const invalidRequestFromIssues = (issues: readonly StandardIssue[]): Failure =>
+  invalidRequest({
+    issues: issues.map((issue) => ({
+      path: (issue.path ?? []).map((segment) =>
+        typeof segment === "object" ? segment.key : segment,
+      ),
+      message: issue.message,
+    })),
+  });
+
 export const invalidRequest = (error: ValidationError): Failure => ({
   status: 400,
   body: {
