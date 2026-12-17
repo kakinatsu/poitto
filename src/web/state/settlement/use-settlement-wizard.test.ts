@@ -37,6 +37,7 @@ const readyPreview = (needsUnrecordedConfirmation: boolean) => ({
   kind: "ready" as const,
   result: readyResult,
   needsUnrecordedConfirmation,
+  annualChargesToday: [],
 });
 
 const baseDraft = (overrides?: Partial<SettlementDraftResponse>): SettlementDraftResponse => ({
@@ -266,6 +267,7 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
       lowVariableWarnings: [],
       samePayPeriod: false,
       unrecordedAmount: 2000,
+      annualChargeNames: [],
     });
     expect(bodiesOf(fetchMock, "/complete")).toEqual([]);
 
@@ -327,6 +329,56 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
     expect(bodiesOf(fetchMock, "/complete")).toEqual([
       { acknowledged: { lowVariable: false, samePayPeriod: false, unrecorded: false } },
     ]);
+  });
+
+  it("今日が年払いの引き落とし日なら、記録漏れの確認と同じダイアログで確かめさせ、同意は記録漏れだけ送る（Issue #122）", async () => {
+    const annualDraft = (needsUnrecordedConfirmation: boolean) =>
+      readyDraft(needsUnrecordedConfirmation, {
+        preview: {
+          ...readyPreview(needsUnrecordedConfirmation),
+          annualChargesToday: [{ recurringCostId: 3, name: "年払いクラウド" }],
+        },
+      });
+    const fetchMock = vi.fn<typeof fetch>((input) => {
+      const url = requestUrl(input);
+      if (url.endsWith("/complete")) {
+        return Promise.resolve(notReady([{ type: "SamePayPeriodNotAcknowledged" }]));
+      }
+      return Promise.resolve(Response.json(annualDraft(true)));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const { result } = renderHook(() => useSettlementWizard(async () => {}, vi.fn()));
+    await waitFor(() => expect(result.current.activeStep).toBe(4));
+
+    await act(() => result.current.nextStep());
+    expect(result.current.completeConfirm).toEqual({
+      lowVariableWarnings: [],
+      samePayPeriod: false,
+      unrecordedAmount: 2000,
+      annualChargeNames: ["年払いクラウド"],
+    });
+    await act(async () => {
+      result.current.confirmCompleteDialog();
+    });
+    await waitFor(() => expect(result.current.completeConfirm?.samePayPeriod).toBe(true));
+    // サーバーには年払いの同意を送らない（契約に無い）
+    expect(bodiesOf(fetchMock, "/complete")).toEqual([
+      { acknowledged: { lowVariable: false, samePayPeriod: false, unrecorded: true } },
+    ]);
+    // サーバーから来た確認には、年払いを重ねて出さない
+    expect(result.current.completeConfirm?.annualChargeNames).toEqual([]);
+
+    // いったん確かめたら、もう一度押しても年払いは聞かない。Step 1〜3 を編集したら聞き直す
+    act(() => result.current.cancelCompleteDialog());
+    await act(() => result.current.nextStep());
+    expect(bodiesOf(fetchMock, "/complete")).toHaveLength(2);
+    act(() => result.current.cancelCompleteDialog());
+    await act(() => result.current.goToStep(3));
+    act(() => result.current.setBalanceText("cash", "1"));
+    act(() => result.current.setBalanceText("cash", "0"));
+    await act(() => result.current.goToStep(4));
+    await act(() => result.current.nextStep());
+    expect(result.current.completeConfirm?.annualChargeNames).toEqual(["年払いクラウド"]);
   });
 
   it("SettlementNotReady の修正が要る理由は、確認の理由より優先して、各ステップへの一括リストにする", async () => {
@@ -430,6 +482,7 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
       lowVariableWarnings: [{ recurringCostId: 2, name: "電気代", amount: 0, previous: 6000 }],
       samePayPeriod: true,
       unrecordedAmount: -1500,
+      annualChargeNames: [],
     });
 
     // 「戻って直す」なら送らない

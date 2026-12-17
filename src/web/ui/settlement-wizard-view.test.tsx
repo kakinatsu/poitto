@@ -334,7 +334,12 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
       <SettlementWizardView
         {...props}
         activeStep={4}
-        completeConfirm={{ lowVariableWarnings: [], samePayPeriod: false, unrecordedAmount: 8000 }}
+        completeConfirm={{
+          lowVariableWarnings: [],
+          samePayPeriod: false,
+          unrecordedAmount: 8000,
+          annualChargeNames: [],
+        }}
       />,
     );
 
@@ -362,6 +367,7 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
           lowVariableWarnings: [{ recurringCostId: 1, name: "電気代", amount: 0, previous: 6200 }],
           samePayPeriod: true,
           unrecordedAmount: -1500,
+          annualChargeNames: [],
         }}
       />,
     );
@@ -372,6 +378,47 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
       within(dialog).getByText("前回の精算から給料日を迎えていません（同じ給料期間の再精算）"),
     ).toBeDefined();
     expect(within(dialog).getByText("記録漏れ：-1,500円")).toBeDefined();
+  });
+
+  it("年払いの引き落とし日当日のダイアログに、反映を確かめる案内と項目名を出す（Issue #122）", () => {
+    const props = baseWizardProps();
+    const { rerender } = render(
+      <SettlementWizardView
+        {...props}
+        activeStep={4}
+        completeConfirm={{
+          lowVariableWarnings: [],
+          samePayPeriod: false,
+          unrecordedAmount: null,
+          annualChargeNames: ["年払いクラウド", "車検"],
+        }}
+      />,
+    );
+    const dialog = screen.getByRole("dialog", { name: "今日は年払いの引き落とし日です" });
+    expect(
+      within(dialog).getByText(/銀行アプリの残高に反映されているか確かめてください/),
+    ).toBeDefined();
+    expect(within(dialog).getByText("今日が引き落とし日の年払い：年払いクラウド")).toBeDefined();
+    expect(within(dialog).getByText("今日が引き落とし日の年払い：車検")).toBeDefined();
+
+    rerender(
+      <SettlementWizardView
+        {...props}
+        activeStep={4}
+        completeConfirm={{
+          lowVariableWarnings: [],
+          samePayPeriod: false,
+          unrecordedAmount: 8000,
+          annualChargeNames: ["年払いクラウド"],
+        }}
+      />,
+    );
+    const both = screen.getByRole("dialog", { name: "確定の前に確かめてください" });
+    expect(within(both).getByText("記録漏れ：+8,000円")).toBeDefined();
+    expect(
+      within(both).getByText(/銀行アプリの残高に反映されているか確かめてください/),
+    ).toBeDefined();
+    expect(within(both).getByText("今日が引き落とし日の年払い：年払いクラウド")).toBeDefined();
   });
 
   it("開始時・取り消し・破棄の確認ダイアログを扱う", () => {

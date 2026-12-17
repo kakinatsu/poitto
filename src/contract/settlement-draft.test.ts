@@ -107,11 +107,23 @@ describe("WizardStep", () => {
 });
 
 describe("SettlementPreview（ステップ 4 の見込み）", () => {
-  it("確定できるなら計算結果と記録漏れ確認の要否、できないなら理由の一覧", () => {
-    expect(
-      SettlementPreview.parse({ kind: "ready", result, needsUnrecordedConfirmation: true }),
-    ).toEqual({ kind: "ready", result, needsUnrecordedConfirmation: true });
+  it("確定できるなら計算結果と記録漏れ確認の要否・当日引き落としの年払い、できないなら理由の一覧", () => {
+    const ready = {
+      kind: "ready",
+      result,
+      needsUnrecordedConfirmation: true,
+      annualChargesToday: [{ recurringCostId: 3, name: "年払いクラウド" }],
+    };
+    expect(SettlementPreview.parse(ready)).toEqual(ready);
     expect(SettlementPreview.safeParse({ kind: "ready", result }).success).toBe(false);
+    expect(
+      SettlementPreview.safeParse({ ...ready, annualChargesToday: [{ recurringCostId: 3 }] })
+        .success,
+    ).toBe(false);
+    expect(
+      SettlementPreview.safeParse({ kind: "ready", result, needsUnrecordedConfirmation: true })
+        .success,
+    ).toBe(false);
     expect(SettlementPreview.safeParse({ kind: "not_ready", errors: [] }).success).toBe(false);
   });
 });

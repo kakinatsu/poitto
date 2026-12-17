@@ -1446,6 +1446,13 @@ no additional properties
 
   **One of:**
   - `object`, no additional properties
+    - **`annualChargesToday` (required)**: `array`
+
+      **Items:**
+
+      no additional properties
+      - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+      - **`recurringCostId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
     - **`kind` (required)**: `string`, const: `"ready"`
     - **`needsUnrecordedConfirmation` (required)**: `boolean`
     - **`result` (required)**: `object`, no additional properties
@@ -1663,6 +1670,13 @@ no additional properties
 
   **One of:**
   - `object`, no additional properties
+    - **`annualChargesToday` (required)**: `array`
+
+      **Items:**
+
+      no additional properties
+      - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+      - **`recurringCostId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
     - **`kind` (required)**: `string`, const: `"ready"`
     - **`needsUnrecordedConfirmation` (required)**: `boolean`
     - **`result` (required)**: `object`, no additional properties
@@ -1886,6 +1900,13 @@ no additional properties
 
   **One of:**
   - `object`, no additional properties
+    - **`annualChargesToday` (required)**: `array`
+
+      **Items:**
+
+      no additional properties
+      - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+      - **`recurringCostId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
     - **`kind` (required)**: `string`, const: `"ready"`
     - **`needsUnrecordedConfirmation` (required)**: `boolean`
     - **`result` (required)**: `object`, no additional properties
@@ -2154,6 +2175,13 @@ no additional properties
 
   **One of:**
   - `object`, no additional properties
+    - **`annualChargesToday` (required)**: `array`
+
+      **Items:**
+
+      no additional properties
+      - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+      - **`recurringCostId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
     - **`kind` (required)**: `string`, const: `"ready"`
     - **`needsUnrecordedConfirmation` (required)**: `boolean`
     - **`result` (required)**: `object`, no additional properties

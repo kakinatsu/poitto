@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import { buildCycleBudgetBoxes, type CycleBudgetBox } from "../../domain/budget/budget-box";
-import { payMonth, samePayPeriod, settlementTargetDate } from "../../domain/calendar/payday";
+import { PlainMonth } from "../../domain/calendar/month";
+import { dayIn, payMonth, samePayPeriod, settlementTargetDate } from "../../domain/calendar/payday";
 import { PlainDate } from "../../domain/calendar/plain-date";
 import type { CardId, RecurringCostId } from "../../domain/ids";
 import type { BoundedYen, NonNegativeYen, SignedBoundedYen } from "../../domain/money/yen";
@@ -34,9 +35,35 @@ export type DraftNotFound = { readonly type: "DraftNotFound" };
 
 export type OutflowOutOfRange = { readonly type: "OutflowOutOfRange" };
 
+export type AnnualChargeToday = {
+  readonly recurringCostId: RecurringCostId;
+  readonly name: NonEmptyText;
+};
+
 export type DraftPreview = {
   readonly result: SettlementResult;
   readonly needsUnrecordedConfirmation: boolean;
+  readonly annualChargesToday: readonly AnnualChargeToday[];
+};
+
+/**
+ * 今日が更新月の引き落とし日（その月にない日は月末日）に当たる、年払いの行（Issue #122）。
+ * 精算の計算は、今日の引き落としを済んだものとして扱う。画面はこれを見て、
+ * 銀行アプリの残高に反映済みかを確定の前に確かめさせる
+ */
+export const annualChargesToday = (
+  lines: readonly CostLine[],
+  today: PlainDate,
+): readonly AnnualChargeToday[] => {
+  const month = PlainMonth.of(today);
+  return lines.flatMap((line) =>
+    line.source !== "adhoc" &&
+    line.source.kind === "annual_reserve" &&
+    line.source.renewalMonth === month.month &&
+    dayIn(month, line.source.chargeDay) === today
+      ? [{ recurringCostId: line.source.id, name: line.name }]
+      : [],
+  );
 };
 
 export type DraftView = {
@@ -178,6 +205,7 @@ export const buildDraft = (
         return {
           result,
           needsUnrecordedConfirmation: needsUnrecordedConfirmation(result.unrecordedAmount),
+          annualChargesToday: annualChargesToday(refreshedLines, today),
         };
       });
 

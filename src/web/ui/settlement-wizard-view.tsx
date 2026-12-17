@@ -42,6 +42,7 @@ export type CompleteConfirmView = {
   readonly lowVariableWarnings: readonly LowVariableWarningItem[];
   readonly samePayPeriod: boolean;
   readonly unrecordedAmount: number | null;
+  readonly annualChargeNames: readonly string[];
 };
 
 type Props = {
@@ -141,10 +142,15 @@ const UNRECORDED_CAUSES = [
   "カード明細の反映遅れ",
 ] as const;
 
+/** 年払いの引き落とし日当日の確認（Issue #122）。計算は今日の引き落としを済んだものとして扱う */
+const ANNUAL_CHARGE_DESCRIPTION =
+  "精算は、今日の引き落としが済んだものとして計算します。銀行アプリの残高に反映されているか確かめてください。まだなら「戻って直す」で戻り、反映を待ってから残高を写し直してください。";
+
 const confirmReasonCount = (confirm: CompleteConfirmView): number =>
   (confirm.lowVariableWarnings.length > 0 ? 1 : 0) +
   (confirm.samePayPeriod ? 1 : 0) +
-  (confirm.unrecordedAmount !== null ? 1 : 0);
+  (confirm.unrecordedAmount !== null ? 1 : 0) +
+  (confirm.annualChargeNames.length > 0 ? 1 : 0);
 
 export const completeDialogTitle = (confirm: CompleteConfirmView): string => {
   if (confirmReasonCount(confirm) > 1) {
@@ -152,6 +158,9 @@ export const completeDialogTitle = (confirm: CompleteConfirmView): string => {
   }
   if (confirm.unrecordedAmount !== null) {
     return `記録漏れが ${formatSignedYen(confirm.unrecordedAmount)} あります`;
+  }
+  if (confirm.annualChargeNames.length > 0) {
+    return "今日は年払いの引き落とし日です";
   }
   if (confirm.samePayPeriod) {
     return "前回の精算から給料日を迎えていません";
@@ -165,6 +174,9 @@ export const completeDialogDescription = (confirm: CompleteConfirmView): string 
   }
   if (confirm.unrecordedAmount !== null) {
     return "記録漏れは、今月の変動費に入れます。次のような原因がないか確かめてください。";
+  }
+  if (confirm.annualChargeNames.length > 0) {
+    return ANNUAL_CHARGE_DESCRIPTION;
   }
   if (confirm.samePayPeriod) {
     return "前回の精算から給料日を迎えていません。このまま精算を確定してよいですか？";
@@ -187,6 +199,8 @@ export const completeDialogDetails = (confirm: CompleteConfirmView): readonly st
           ...(multiple ? [`記録漏れ：${formatSignedYen(confirm.unrecordedAmount)}`] : []),
           ...UNRECORDED_CAUSES.map((cause) => `原因の候補：${cause}`),
         ]),
+    ...(confirm.annualChargeNames.length > 0 && multiple ? [ANNUAL_CHARGE_DESCRIPTION] : []),
+    ...confirm.annualChargeNames.map((name) => `今日が引き落とし日の年払い：${name}`),
   ];
 };
 
