@@ -295,7 +295,6 @@ src/web/
 | 入力の検証と API の定義 | Zod ＋ `hono-openapi` | 4.6.7 ／ 1.6.0 | スキーマから TS の型を作れるので、型・検証・ドキュメントが 1 か所で済む。`hono-openapi` の `validator` は、検証に使うスキーマから OpenAPI（`docs/generated/api/`）も作る。Hono RPC の型も保てる |
 | Worker のビルドを通すための依存 | `zod-to-json-schema` | 3.25.2 | 実行時には使わない。`hono-openapi` が使う `@standard-community/standard-json` が、Zod 3 向けにこのパッケージを動的に import する。無いと、wrangler（esbuild）が解決できずに Worker のビルドが失敗する。テストと `vite build` では失敗しないので、外すときは `wrangler deploy --dry-run` で確かめる |
 | API の定義の Markdown | `@scalar/openapi-to-markdown`（開発用） | 1.8.2 | OpenAPI を GitHub で読める Markdown にする。例の生成を止められる（`schemaReferences` の `linked`）ので、日付で生成物が変わらない |
-| DB の表定義の生成 | tbls | 1.94.4 | `migrations/` を当てた SQLite から、表定義と ER 図（`docs/generated/db/`）を作る。npm の依存ではなく、CI でリリースのアーカイブを版とハッシュで固定して入れる |
 | D1 へのアクセス | Drizzle ORM ＋ drizzle-kit | 0.45.4 ／ 0.31.11 | 既定どおり。1.0 は RC のため、安定版を使う（本書 §3.3） |
 | Result 型 | better-result | 3.0.1 | Rust の Result に最も近い（本書 §3.3） |
 | テスト | Vitest ＋ `@vitest/coverage-istanbul` | 5.1.2 ／ 5.1.2 | 既定どおり。カバレッジの下限を CI で強制する。Workers 上のテストは V8 のカバレッジに対応せず、Istanbul を使うよう公式に案内されている（[Known issues](https://developers.cloudflare.com/workers/testing/vitest-integration/known-issues/)）。Node.js 側も同じ方式にそろえる |
