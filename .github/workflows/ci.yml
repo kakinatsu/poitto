@@ -12,8 +12,9 @@
 #   - as を許すファイル（lint の免除区域）が、フィンガープリントの一覧から黙って変わっていないか
 #   - Migration guard の検査スクリプトが、期待どおりに検知・除外するか
 #   - テストでだけ渡すバインディングの型が、本番の型検査に漏れていないか
+#   - DB の表定義の生成物（docs/generated/db/）が、migrations/ と .tbls.yml から作り直したものと一致するか
 #
-# 文書だけを変えた PR では、上の検査をすべてスキップし、ジョブを成功させる。
+# 文書だけを変えた PR では、DB の表定義の照合を除く検査をすべてスキップする。
 # 文書は、拡張子 .md のファイルとする。Biome は .md だけを検査の対象外にしていて、
 # docs/ や .agents/ に置いた .md 以外のファイル（.ts・.json など）は検査するためである。
 # deploy.yml の paths-ignore は本番に載るかどうかの判定なので、範囲が違う。
@@ -48,7 +49,7 @@ jobs:
           # 比較元（PR のベース）との差分を取るため、履歴をすべて取得する
           fetch-depth: 0
 
-      # 出力 docs_only が "true" のときだけ、後続の検査をスキップする。
+      # 出力 docs_only が "true" のときだけ、後続の検査（DB の表定義の照合を除く）をスキップする。
       # 後続のステップは「"true" でなければ動く」条件にしているので、出力が欠けても検査は動く。
       # git diff --quiet の終了コード：0 = 差分なし、1 = 差分あり、それ以外 = エラー。
       # --no-renames：コードのファイルを文書に改名・移動した PR を、元のパスの削除として検査対象にする。
@@ -74,11 +75,33 @@ jobs:
           fi
           echo "docs_only=${docs_only}" >> "$GITHUB_OUTPUT"
 
+      # 次の DB の表定義の照合で、node:sqlite を使うので、文書だけの PR でも入れる
       - uses: actions/setup-node@v7
-        if: steps.scope.outputs.docs_only != 'true'
         with:
           node-version-file: .node-version
           cache: npm
+
+      # DB の表定義の照合（docs/generated/README.md）。
+      # このステップは文書だけの PR でもスキップしない。生成物は .md なので、スキップすると、
+      # 生成物を手で書き換えた PR が検査なしで通ってしまうためである。npm ci は要らない。
+      # tbls は版を固定し、リリースのアーカイブを SHA-256 で照合してから使う。
+      - name: tbls を入れる
+        env:
+          TBLS_VERSION: v1.94.4
+          TBLS_SHA256: d054c2c48cbe57c082303938beae40dff7dd49d7b40403ab878dabb97af08c15
+        run: |
+          archive="${RUNNER_TEMP}/tbls.tar.gz"
+          curl -fsSL -o "$archive" "https://github.com/k1LoW/tbls/releases/download/${TBLS_VERSION}/tbls_${TBLS_VERSION}_linux_amd64.tar.gz"
+          echo "${TBLS_SHA256}  ${archive}" | sha256sum -c -
+          mkdir -p "${RUNNER_TEMP}/tbls-bin"
+          tar -xzf "$archive" -C "${RUNNER_TEMP}/tbls-bin" tbls
+          echo "${RUNNER_TEMP}/tbls-bin" >> "$GITHUB_PATH"
+
+      - name: DB の表定義の照合（tbls lint・tbls diff）
+        run: |
+          node .github/scripts/build-schema-db.mjs
+          tbls lint
+          tbls diff
 
       - run: npm ci
         if: steps.scope.outputs.docs_only != 'true'
