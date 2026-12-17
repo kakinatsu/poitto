@@ -11,6 +11,7 @@
 改訂：2026-12-11（Web Push の購読と精算リマインダーの動作を反映）
 改訂：2026-12-11（振り返り通知を精算ごとに 1 回にし、恒久的な送信失敗で購読を削除する動作を反映）
 改訂：2026-12-13（正味残高で精算し、予算を枠で分ける要件に合わせて、型・計算関数・API を改めた）
+改訂：2026-12-17（PR #113 のバックエンド切替と仕様判断に合わせて、`CompletedSettlement` の `startedAt`・`payMonth`、精算行の `chargeDay`、`restoreDerivedTotals`、`nextVariableBudget` の `null` 許容、`OutflowOutOfRange`・`BalanceTotalOutOfRange` の 500 対応、およびマイグレーション再構成に伴う記述整理を反映）
 
 本書は、[コード構成・コーディング規約](coding-guide.md) の層ごとに、型・計算関数・ユースケース・API の形を決める。業務要件と計算式の正本は [要件定義書](requirements.md)、テーブル定義の正本は [DBスキーマ](schema.md) である。計算式は転記せず、節番号で参照する。
 
@@ -422,7 +423,7 @@ type SettlementResult = {
 `computeSettlement` の各値は、要件 §6 の式をそのまま書く。次の 2 点だけ補足する。
 
 - `totalSweep = min(flowSweep, balances.main − debitRefill − mainRequired)` である。`sweepReduction` は `flowSweep − totalSweep` で、0 より大きいとき、画面は「メイン口座に必要な額を確保するために減らした額」として表示する［要件 §5.3-4］。画面で引き算をしないよう、結果に入れる。
-- `mainRemaining` と `sweepReduction` は保存しない。完了した精算では、保存した列（写したメイン口座残高・`flow_sweep`・`debit_refill`・`total_sweep`）から求め直す。
+- `mainRemaining` と `sweepReduction` は保存しない。完了した精算では、保存した列（写したメイン口座残高・`flow_sweep`・`debit_refill`・`total_sweep`）から `restoreDerivedTotals`（§4.2）で求め直す。
 
 `ReadySettlement` は、検証を通らない入力で `computeSettlement` を呼ぶ経路を、型の上で無くすための型である。そのために、次の 2 つを両方行う。
 
@@ -455,7 +456,10 @@ type Transfer =
 
 ```ts
 // チェック済みの savings ＋ extra_repayment − savings_withdrawal。debit_refill・debit_return は数えない
-function previousOutflow(transfers: readonly { readonly transfer: Transfer; readonly checked: boolean }[]): Yen;
+// 合計の絶対値が 1兆円を超えたら AboveTotalLimit（ユースケースでは OutflowOutOfRange として扱う［§8］）
+function previousOutflow(
+  transfers: readonly { readonly transfer: Transfer; readonly checked: boolean }[],
+): Result<SignedBoundedYen, { readonly type: "AboveTotalLimit" }>;
 ```
 
 #### 完了と取り消し
@@ -464,9 +468,11 @@ function previousOutflow(transfers: readonly { readonly transfer: Transfer; read
 type CompletedSettlement = {
   readonly id: SettlementId;
   readonly cycleId: CycleId;
+  readonly startedAt: Instant;                  // サイクルの開始時刻（cycles.started_at）
+  readonly completedAt: Instant;
+  readonly payMonth: PlainMonth | null;         // 給料月（確定時に保存。1900 年 1 月の給料日より前のみ null）
   readonly input: CompletedInput;
   readonly result: SettlementResult;
-  readonly completedAt: Instant;
 };
 
 // 完了時の入力の写し。schema §5.1〜§5.3 が保存している列だけで作れる形にする
@@ -498,7 +504,7 @@ type UndoError =
 - `ReadySettlement` を作れるのは `validateForCompletion` だけで、それは開いたサイクル（`OpenCycle`）を受け取る。完了した精算のサイクルは閉じている。
 - 配分ルール（`SweepRule`）は、schema §5.1 に保存していない。完了後にマスタの配分ルールを変えると、当時のルールは DB から分からない。当時の配分の結果は `extra_repayment`・`savings` の列と振替の行に残っているので、履歴の表示には足りる。
 
-そこで、`ReadySettlement` は「完了するときの計算の入力」専用とし、完了後は保存した列だけから作れる `CompletedInput` に置き換える。`result` の各値も、schema §5.1 の計算結果の 11 列と §5.4 の振替の行から作る。`mainRemaining` と `sweepReduction` は、上のとおり求め直す。`allocation` は、`total_sweep` が 0 以上なら `surplus`（`extra_repayment`・`savings` の列）、負なら `deficit`（`shortfall` は `total_sweep` の符号を反転した値）とする。
+そこで、`ReadySettlement` は「完了するときの計算の入力」専用とし、完了後は保存した列だけから作れる `CompletedInput` に置き換える。`result` の各値も、schema §5.1 の計算結果の 11 列と §5.4 の振替の行から作る。`mainRemaining` と `sweepReduction` は、`restoreDerivedTotals`（§4.2）で求め直す。`allocation` は、`total_sweep` が 0 以上なら `surplus`（`extra_repayment`・`savings` の列）、負なら `deficit`（`shortfall` は `total_sweep` の符号を反転した値）とする。また、`startedAt` には履歴の期間表示に使うサイクル開始時刻（`cycles.started_at`）を、`payMonth` には下書き開始時刻（`settlements.started_at`）の JST 日付と確定時点の給料日から求めて保存した給料月（`settlements.pay_month`）をそのまま返す［schema §5.1］。
 
 ### 3.6 ダッシュボード
 
@@ -591,8 +597,9 @@ function weekAllowance(remainingAtWeekStart: Yen, weekStart: PlainDate, target: 
 | 関数 | 要件 | 性質 |
 | :--- | :--- | :--- |
 | `netBalance(balances: Balances): Yen` | 要件 §4 用語・§6 | 2 つの場所の間で同じ額を動かしても（例：メイン −x、デビット +x）、結果が変わらない。カードの未払いを x 増やし、メインを x 増やしても（カードからの借り入れにあたる）、変わらない |
-| `previousOutflow(transfers): Yen` | 要件 §6 | 未チェックの行と `debit_refill`・`debit_return` の行を足しても、結果が変わらない |
+| `previousOutflow(transfers): Result<SignedBoundedYen, PreviousOutflowError>` | 要件 §6 | 未チェックの行と `debit_refill`・`debit_return` の行を足しても、結果が変わらない |
 | `computeSettlement(input): SettlementResult` | 要件 §6 月次精算・例1〜例4 | 例1〜例4 と一致する。`unrecordedAmount = expectedNetBalance − netBalance`。`totalSweep ≦ flowSweep` かつ `totalSweep ≦ main − debitRefill − mainRequired` で、どちらかが等号。お金を使って支出を 1 件記録し、正味残高もその分だけ減らすと、`unrecordedAmount` は変わらない。正味残高が同じなら、支出を記録してもしなくても `totalSweep` は変わらず、差は `unrecordedAmount` に移る（記録したかどうかで、振り替える額が変わらない）。入力がすべて合計の上限ちょうどでも正しい値を返す |
+| `restoreDerivedTotals(saved): Result<{ mainRemaining, sweepReduction }, YenError>` | 要件 §5.3-4・§5.6 | 検証済みの入力で `computeSettlement` を計算し、保存する 4 つの値（`balances.main`・`flowSweep`・`debitRefill`・`totalSweep`）を渡すと、必ず成功して `computeSettlement` の `mainRemaining`・`sweepReduction` と一致する |
 | `needsUnrecordedConfirmation(amount: Yen): boolean` | 要件 §5.3-4 | `amount < 0` または `amount ≧ 5,000` のときだけ `true` |
 | `allocate(total: Yen, rule: SweepRule): Allocation` | 要件 §6 総スイープ額の配分・端数処理 | `surplus` なら `extraRepayment + savings = total`、`0 ≦ extraRepayment ≦ total`。`deficit` なら `shortfall = −total` |
 | `buildTransfers(result, rule): readonly Transfer[]` | 要件 §5.3-4 | 0 円の振替が無い。赤字なら `savings_withdrawal` があり、`savings` と `extra_repayment` が無い |
@@ -734,7 +741,7 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
   - 1 回のバッチで、設定、予算の枠 2 つ（昼ごはん：`weekday`、それ以外：`period`）、カード、初回サイクルとその予算の枠を作る。初回サイクルの `opening_net_balance` は、送られた残高から求めた正味残高である。写した残高そのものは保存しない［schema §5.3］。
   - `firstCycleOtherAmount` の初期値（`floor(otherCycleAmount × 初回サイクルの日数 ÷ 30)`）は、画面が計算して入力欄に入れる。API は送られた値をそのまま使う。初回サイクルの日数は、今日から次回精算目安日の前日までである。
 - **マスタの更新（`PUT /api/budget-boxes`・`PUT /api/categories`・`PUT /api/recurring-costs`・`PUT /api/cards`・`PUT /api/settings`）**：
-  - `PUT /api/budget-boxes` は、すべての枠を `{ id, name, amount }` の一覧で送る（`amount` は、平日型なら 1 日の目安額、期間型ならサイクルあたりの額）。枠の追加・削除と型の変更は受け付けない［要件 §5.4］。新規の `id: null`、知らない ID、枠の送り忘れは **400**（`InvalidRequest`）で拒む。
+  - `PUT /api/budget-boxes` は、すべての枠を `{ id, name, amount }` の一覧で送る（`amount` は、平日型なら 1 日の目安額、期間型ならサイクルあたりの額）。枠の追加・削除と型の変更は受け付けない［要件 §5.4］。新規の `id: null`、知らない ID、枠の送り忘れ、ID の重複、名前の重複は **400**（`InvalidRequest`）で拒む。
   - `PUT /api/categories` は、各カテゴリに属する枠（`budgetBoxId`、必須）を送る。存在しない枠は **404**（`NotFound`、`budget_box`）で拒む。
   - `PUT /api/recurring-costs` は、各項目に引き落とし日（`chargeDay`、1〜31、必須）を送る。
   - `PUT /api/categories`・`PUT /api/recurring-costs`・`PUT /api/cards` は、使っている（アーカイブしていない）項目の一覧を送る。配列の順が並び順になる。新規は `id: null`、アーカイブするときは `archived: true`、アーカイブ済みを戻すときは `archived: false` で送る。送らなかったアーカイブ済みの項目は変えない（物理削除はしない［schema §1.6］）。一方、使っている項目を送り忘れた場合は並び順が決まらないため 409 で拒み、同じ既存 ID を 2 回送った場合は 400（`InvalidRequest`）で拒む。1 回の送信上限は **100 件**（アーカイブ済みは送らなくてよいため、この枠を使わない）。カードは、`archived: true` でない項目を **10 件**までとし、超えたら **400**（`InvalidRequest`）で拒む［要件 §5.4、schema §7 A7］。
@@ -746,10 +753,10 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 - **ショートカット（`POST /api/shortcut/expenses`）**：必須は `amount` のみ。発生日（`occurredOn`）のキーは受け付けない（常に登録日［要件 §5.2］）。iOS ショートカットは変数が空でもキーを空文字で送る場合があるため、`category`・`memo`・`clientRequestId` の 3 項目は前後の空白を除いて空になる文字列を「省略（`null`）」として扱う（`category: ""` は既定カテゴリ、`memo`・`clientRequestId` の空文字は `null`）。契約は未知のキーを拒む（`z.strictObject`）ので、`paymentKind` や `pointsUsed` を送ると **400**（`InvalidRequest`）になる。応答は `{ expense, categoryName, duplicated }` で、新規登録は `201`（`duplicated: false`）、同じ `clientRequestId` の再送は `200`（`duplicated: true`）を返す。
   - **同一 `clientRequestId` の再送と並行送信**：初回セットアップの確認後（未完了は `409 NotSetUp`）、同じ `clientRequestId` の支出がすでにあれば、現在のカテゴリ状態や合計上限を再検証しない。サイクルをまたいでいても、最初に記録した支出とそのカテゴリの現在の名前を `200`（`duplicated: true`）で返す。並行して同じ ID が届いた場合も、検証失敗時の再確認と DB の `UNIQUE` 制約（競合時は挿入せず既存行を読み直す）により、支出と支出の変更回数を二重に増やさず同じ応答を返す。
   - **認証の分岐と検証**：Worker は `POST /api/shortcut/expenses` のメソッドとパスが完全一致する場合だけ、`Authorization: Bearer <TOKEN>`（RFC 6750 の `b64token` 形式）を Worker Secret `SHORTCUT_TOKEN` と照合する。同じパスの GET を含め、他の API リクエストには Access の JWT を求める。比較時は双方を SHA-256 で固定長のダイジェストに変換し、`crypto.subtle.timingSafeEqual` で定時間比較する。`SHORTCUT_TOKEN` が未設定・空文字・空白のみの場合は `401 Unauthorized` を返す。
-- **精算の下書きと `preview`（`GET`・`POST /api/settlement/draft`、`PUT /api/settlement/draft/steps/:step`、`POST /api/settlements/latest/undo`）**：下書きの応答（`SettlementDraftResponse`）にステップ 4 の見込み表示用の `preview`（`{ kind: "ready", result, needsUnrecordedConfirmation }` または `{ kind: "not_ready", errors }`）を持たせる。`preview` の計算では確認ダイアログ（低い変動費・同一給料期間・記録漏れ）は同意済みとみなす。実際の同意は確定（`POST /api/settlement/draft/complete`）の要求 `{ acknowledged: { lowVariable, samePayPeriod, unrecorded } }` で改めて求める。`POST /api/settlement/draft` と `POST /api/settlements/latest/undo` の要求本文は空のオブジェクト `{}` とする。下書きの作成・再開、マスタ変更の反映、再開位置、およびステップ保存の整合性保護は、**§7.3** にまとめる。
+- **精算の下書きと `preview`（`GET`・`POST /api/settlement/draft`、`PUT /api/settlement/draft/steps/:step`、`POST /api/settlements/latest/undo`）**：下書きの応答（`SettlementDraftResponse`）には、次のサイクルの変動費の枠 `nextVariableBudget`（`null` 可）と、ステップ 4 の見込み表示用の `preview`（`{ kind: "ready", result, needsUnrecordedConfirmation }` または `{ kind: "not_ready", errors }`）を持たせる。予算の枠マスタの合計が上限（1兆円）を超えている場合でも、下書きの取得を 500 で落とさず、`nextVariableBudget: null` かつ `preview: { kind: "not_ready", errors: [{ type: "VariableBudgetOutOfRange" }] }` として返す（今の要件では枠は 2 つ・各 1億円上限のため通常は起きない）。`preview` の計算では確認ダイアログ（低い変動費・同一給料期間・記録漏れ）は同意済みとみなす。実際の同意は確定（`POST /api/settlement/draft/complete`）の要求 `{ acknowledged: { lowVariable, samePayPeriod, unrecorded } }` で改めて求める。`POST /api/settlement/draft` と `POST /api/settlements/latest/undo` の要求本文は空のオブジェクト `{}` とする。下書きの作成・再開、マスタ変更の反映、再開位置、およびステップ保存の整合性保護は、**§7.3** にまとめる。
 - **精算ステップ 1〜3 の入力（`PUT /api/settlement/draft/steps/:step`）**：パスパラメータ `:step` は入力のある `"1"`〜`"3"` のみ受け付ける。
   - ステップ 1：全項目（`salary`・`extraIncome`・`extraIncomeMemo`）を送る。
-  - ステップ 2：行の並びを配列でまるごと送り（配列の順が並び順、上限 **200 件**。使用中の定期支出をすべて含める。同じ定期支出 ID は重複させない）、行の種類（`kind`: `recurring_cost`・`adhoc`）で判別する。定期支出の行（`recurring_cost`）の `amount` は、`{ entry: "master" }`（マスタの額に従う。`edited = false` となり、下書き再開時にマスタの変更で更新される。`variable` はマスタに額がないため未確定のまま）か、`{ entry: "manual", value }`（手で入れた額で確定。`edited = true` となり、下書き再開時にマスタが変わっても保つ）で送る。マスタの既定額と同じ額を手で入力した場合も「マスタに従う」と区別できる［schema §5.2 の `edited`］。`adhoc` は `name`・`amount` を必須とする。
+  - ステップ 2：行の並びを配列でまるごと送り（配列の順が並び順、上限 **200 件**。使用中の定期支出をすべて含める。同じ定期支出 ID は重複させない）、行の種類（`kind`: `recurring_cost`・`adhoc`）で判別する。定期支出の行（`recurring_cost`）の `amount` は、`{ entry: "master" }`（マスタの額に従う。`edited = false` となり、下書き再開時にマスタの変更で更新される。`variable` はマスタに額がないため未確定のまま）か、`{ entry: "manual", value }`（手で入れた額で確定。`edited = true` となり、下書き再開時にマスタが変わっても保つ）で送る。マスタの既定額と同じ額を手で入力した場合も「マスタに従う」と区別できる［schema §5.2 の `edited`］。`adhoc` は `name`・`amount` を必須とする。下書きの応答（`CostLine`：確定・未確定の両方）と完了済み精算の応答（`ConfirmedCostLine`）では、定期支出由来の行（`source.kind === "recurring_cost"`）にその精算へ写した引き落とし日 `source.chargeDay`（1〜31）を含め、臨時固定費の行（`source.kind === "adhoc"`）には含めない。
   - ステップ 3：`main`・`debit`・`suica`・`paypay`・`cash`（どれも 0〜1億円）と、`cards`（`{ cardId, unpaid }` の配列。`unpaid` は 0〜1億円）を送る。カードの組は、アーカイブしていないカードの組と一致させる（§7.3.4）。
 - **暦日とパス ID の範囲**：暦日（`YYYY-MM-DD`）は `PlainDate` と同じ `1900-01-01`〜`9999-12-31` の実在する日付のみを受け付け、`api` で `PlainDate` に変換する際に失敗しないようにする。パスの ID（`:id`・`:transferId`）は先頭が `0` でない 10 進数字のみを受け付けて 1 以上の安全な整数に変換する（`"01"`・`"1e3"`・空白つき等を拒む）。
 - **文字数・件数の上限と文字列の扱い**：文字列は前後の空白を除いた（`trim`）うえで長さを数え（UTF-16 単位）、メモ・`clientRequestId` などの任意項目は空文字を `null` にそろえる。名前（予算の枠の名前・カテゴリ名・定期支出名・カード名・返済先名）は最大 **50 文字**、メモ・`clientRequestId` は最大 **200 文字**とする。Web Push 購読の `endpoint` は `https` のみで最大 **2,048 文字**、`keys.p256dh`・`keys.auth`（base64url）は最大 **200 文字**とする。配列の件数は、カテゴリ更新・定期支出更新・カード更新が **100 件**（カードは使用中 10 件まで）、精算ステップ 2 の行が **200 件**、ステップ 3 とセットアップのカードが **10 件**を上限とする（家計の実運用で届かない値とし、巨大な入力だけを入口で拒む）。
@@ -777,7 +784,7 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 
 | 設定項目 | 反映されるタイミング | 振る舞いと理由 |
 | :--- | :--- | :--- |
-| `payday`（給料日）<br/>`reminderOffsetDays`（精算目安日までの日数） | **即時**（ダッシュボード再取得に反映） | 今のサイクルの開始日（`cycles.started_at`）は変えず、最新の値から精算目安日と、期間型の枠の今週の枠を計算し直す。平日型の枠のサイクルの額は、サイクルの開始時に決めた額のまま変えない［schema §4.2］。通知の目安日も、次の判定から新しい値で求める［schema §3.1.1］ |
+| `payday`（給料日）<br/>`reminderOffsetDays`（精算目安日までの日数） | **即時**（ダッシュボード再取得に反映） | 今のサイクルの開始日（`cycles.started_at`）は変えず、最新の値から精算目安日と、期間型の枠の今週の枠を計算し直す。平日型の枠のサイクルの額は、サイクルの開始時に決めた額のまま変えない［schema §4.2］。通知の目安日も、次の判定から新しい値で求める［schema §3.1.1］。下書き中の精算を確定するときの給料月（`pay_month`）の計算にも確定時点の最新の設定を使う。確定済みの精算履歴の給料月は変わらない［schema §5.1］ |
 | `shortcutDefaultCategoryId`（ショートカット既定カテゴリ） | **即時**（次のショートカット登録から） | カテゴリ省略時の補完で最新の設定を参照する。アーカイブ禁止の保護（§7.2.3）は保存直後から効く |
 | `pushEnabled`（プッシュ通知の有効／無効） | **即時**（次の通知判定から） | 通知の要否を判定するときに最新の設定を参照する［schema §6.1］ |
 | `defaultSalary`（給料の目安） | **精算ステップ 1 の初期値** | 精算ウィザードのステップ 1 の初期値として参照する。確定済みの精算履歴は変わらない［schema §1.1・§3.1］ |
@@ -820,7 +827,7 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
   - `stale`：写したあとに支出が追加・修正・削除された（`BalancesStale`）
   - `cardsChanged`：写したあとにカードが追加・アーカイブされ、写すべきカードの組が変わった（`BalancesCardsChanged`）
   - あわせて、今写すべきカードの一覧（アーカイブしていないカードの ID と名前）を返す。
-- **ステップ 4 の `preview`**：`ReadySettlement.validateForCompletion` に、確定する時点と同じ値（予算の枠のマスタから作った次のサイクルの枠と、`settings.sweepRule`）を渡して計算する。確認ダイアログ 3 点（低い変動費・同一給料期間・記録漏れ）は同意済みとみなす。`ready` のときは、記録漏れの確認が要るか（`needsUnrecordedConfirmation`）も返す。画面は、これで確定前に確認ダイアログを出す。
+- **ステップ 4 の `preview`**：`ReadySettlement.validateForCompletion` に、確定する時点と同じ値（予算の枠のマスタから作った次のサイクルの枠と、`settings.sweepRule`）を渡して計算する。確認ダイアログ 3 点（低い変動費・同一給料期間・記録漏れ）は同意済みとみなす。次のサイクルの予算の枠の合計が上限（1兆円）を超えた場合は、`nextVariableBudget` を `null` にし、`preview` を `not_ready`（`VariableBudgetOutOfRange`）で返す（§7.1）。`ready` のときは、記録漏れの確認が要るか（`needsUnrecordedConfirmation`）も返す。画面は、これで確定前に確認ダイアログを出す。
 
 #### 7.3.2 再開時のマスタ反映と、DB へ保存するタイミング
 
@@ -891,9 +898,9 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 3. `ReadySettlement.validateForCompletion` で確定の条件を確かめる。配分ルールには、確定する時点の `settings.sweepRule` を使う（§7.2.2）。
 4. 計算した結果を、1 回の D1 バッチで書き込む。
 
-バッチでは、今のサイクルを閉じ、振替の行（`settlement_transfers`）を作り、次のサイクルと、その予算の枠（`cycle_budget_boxes`）を作り、精算を完了にする。次のサイクルの `opening_net_balance` には、計算した正味残高を入れる。振替額が 0 円の項目は行を作らない（§1.3）。精算の明細行には、マスタを反映した時点の値を保存し直す。完了した精算の再開位置（`current_step`）は 5 になる。
+バッチでは、今のサイクルを閉じ、振替の行（`settlement_transfers`）を作り、次のサイクルと、その予算の枠（`cycle_budget_boxes`）を作り、精算を完了にする。次のサイクルの `opening_net_balance` には、計算した正味残高を入れる。振替額が 0 円の項目は行を作らない（§1.3）。精算の明細行には、マスタを反映した時点の値を保存し直す。完了した精算の再開位置（`current_step`）は 5 になり、給料月（`pay_month`）には下書き開始時刻（`settlements.started_at`）の JST 日付と確定時点の最新 `settings.payday` から算出した値を入れる（1900 年 1 月の給料日より前のみ NULL［schema §5.1］）。
 
-成功すると **200** で、完了した精算（`CompleteSettlementResponse`）を返す。応答には、確定した入力（写した残高を含む）・計算結果・振替の一覧（どれも未チェック）が入る。
+成功すると **200** で、完了した精算（`CompleteSettlementResponse`）を返す。応答には、サイクル開始時刻（`startedAt`）・確定時刻（`completedAt`）・給料月（`payMonth`）・確定した入力（`chargeDay` を含む確定行、写した残高など）・計算結果・振替の一覧（どれも未チェック）が入る。
 
 | 状況 | 失敗（`ApiError`） | 状態コード |
 | :--- | :--- | :---: |
@@ -936,8 +943,8 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 確定した精算をすべて、`200` で `{ settlements }` として返す。下書きの精算は含めない。直近の取り消しで下書きに戻した精算も、履歴から消える。
 
 - **並び**：確定日時（`completed_at`）の新しい順で、同じ日時なら ID の大きい順とする。先頭の精算は、直近の取り消し（§7.5.2）の対象と同じになる。
-- **中身**：各精算は、確定した入力（写した残高を含む）・計算結果・振替の一覧を持つ。形は確定の応答（`CompleteSettlementResponse`）と同じである。定期支出の行は確定した行だけを、振替は確定したときの並び順で返す。各振替には ID と、実行した時刻（`checkedAt`、未実行なら `null`）が入る。振替が 0 件の精算も履歴に含める。
-- **値の出どころ**：どの値も、確定したときに保存した値をそのまま返す。今の設定やマスタから計算し直さない［schema §1.1・§5.1］。精算・定期支出の行・振替は、1 回の読み取りバッチでそろえて読む。
+- **中身**：各精算は、サイクル開始時刻（`startedAt`）・確定時刻（`completedAt`）・給料月（`payMonth`、`PlainMonth | null`）・確定した入力（写した残高と、定期支出行の `source.chargeDay` を含む。臨時固定費の行には `chargeDay` を含めない）・計算結果・振替の一覧を持つ。形は確定の応答（`CompleteSettlementResponse`）と同じである。定期支出の行は確定した行だけを、振替は確定したときの並び順で返す。各振替には ID と、実行した時刻（`checkedAt`、未実行なら `null`）が入る。振替が 0 件の精算も履歴に含める。
+- **値の出どころ**：`payMonth`・`startedAt`・`chargeDay` を含め、どの値も確定したときに保存した値をそのまま返す。今の設定（給料日など）やマスタから計算し直さない［schema §1.1・§5.1］。精算・定期支出の行・振替は、1 回の読み取りバッチでそろえて読む。
 - **件数**：上限もページ分けもない。契約に、続きの位置を示す項目がないためである。
 
 #### 7.7.2 振替のチェック（`PATCH /api/settlements/:id/transfers/:transferId`）
@@ -993,7 +1000,6 @@ Worker の Cron（`scheduled`）が 1 日に 1 回 `sendReminders` を呼ぶ。�
 - **送信の確保**：送る前に、その購読への送信を確保する。確保できなかった購読（すでに送った、または並行して動いている別の判定が確保した）には送らない。
 - **目安日の翌日と確定の翌日**：どちらも同じサイクルの記録を使う。目安日の翌日に振り返りを送ったあとでそのサイクルを精算しても、確定の翌日にもう一度送ることはない。
 - **対象の範囲**：振り返りの対象になる確定済みの精算は、直近の 1 件だけである。Cron が精算 2 回分以上止まっていた場合、古い精算の振り返りは送らない。
-- **配信記録を持つ前の精算**：マイグレーション 0006 を適用した日（JST）より前に、確定の翌日を過ぎた精算には、振り返りをさかのぼって送らない［schema §6.2］。
 - **厳密さの限界**：プッシュサービスへの送信と D1 の更新は、1 つのトランザクションにできない。そのため、確保したあと送る前に処理が止まると、その振り返りは届かない。プッシュサービスが受け付けたあとで応答が失われると、一時的な失敗として送り直し、2 回届くことがある［schema §7 A6］。
 
 目安日の通知には、送信の記録を持たない。送るかどうかは、毎回その日の状態から計算する。
@@ -1017,7 +1023,7 @@ Worker の Cron（`scheduled`）が 1 日に 1 回 `sendReminders` を呼ぶ。�
 
 | 失敗（`ApiError`） | 状態コード | 起きる場面（主な原因） | 画面の扱い |
 | :--- | :---: | :--- | :--- |
-| `InvalidRequest`（`issues` 付き） | 400 | 入力の形や項目の範囲が契約に合わない（Zod 検証失敗、JSON として読めない本文、1 項目だけで決まる金額上限［1億円］や文字数・件数の上限超過、支出額とポイントがどちらも 0、マスタ更新での既存 ID の重複、予算の枠の追加・送り忘れ、使用中のカードが 10 件超、精算ステップ 2 での定期支出 ID の重複・使用中項目の不足、ステップ 3 でのカードの重複） | 入力欄にエラーを出す |
+| `InvalidRequest`（`issues` 付き） | 400 | 入力の形や項目の範囲が契約に合わない（Zod 検証失敗、JSON として読めない本文、1 項目だけで決まる金額上限［1億円］や文字数・件数の上限超過、支出額とポイントがどちらも 0、マスタ更新での既存 ID の重複、予算の枠の追加・知らない ID・送り忘れ・ID の重複・名前の重複、使用中のカードが 10 件超、精算ステップ 2 での定期支出 ID の重複・使用中項目の不足、ステップ 3 でのカードの重複） | 入力欄にエラーを出す |
 | `Unauthorized` | 401 | Access の JWT、またはショートカットのトークンが無い・誤り | 再読み込み・再認証を促す |
 | `NotFound`（`resource` 付き） | 404 | 対象が存在しない（`expense`・`budget_box`・`category`・`recurring_cost`・`card`・`settlement_draft`・`settlement`・`transfer`・`push_subscription`・`cycle`。支出の修正・削除で閉じたサイクルの ID を指定した場合、明細の出力で存在しないサイクルを指定した場合、ショートカットで存在しないカテゴリ名を指定した場合の `CategoryNotFound`、定期支出・カードのマスタの不明な ID、カテゴリ更新で存在しない予算の枠、設定の既定カテゴリに存在しない ID、精算下書き未作成時の取得・更新・確定、ステップ 2 での不明・未手入力アーカイブ済み定期支出 ID を指定した場合を含む） | 対象が見つからない旨を示し、最新の一覧を読み直す |
 | `OccurredOnOutOfRange`（`earliest`・`latest` 付き） | 422 | 発生日が現サイクルの開始日〜当日の外 | 指定可能な日付範囲を表示する |
@@ -1040,7 +1046,7 @@ Worker の Cron（`scheduled`）が 1 日に 1 回 `sendReminders` を呼ぶ。�
 | `SettlementNotReady`（`errors` に `CompletionError` を 1 件以上） | 409 ／ 422 | 精算の確定条件を満たしていない（理由はすべて返す） | 含まれる理由に応じて該当ステップへ戻す・確認ダイアログを出す（下の内訳を参照） |
 | `NotLatest`・`NextCycleNotEmpty` | 409 | 取り消せる完了済みの精算がない、または次のサイクルに支出がある（§7.5.2） | 取り消せない理由を表示する |
 | `CompleteConflict`・`UndoConflict` | 409 | 精算の確定・取り消しの検証から書き込みまでの間に、別の書き込みが割り込んだ（確定では、読んだ下書き・設定・マスタの版の変更も含む。§7.5） | 最新の状態を読み直して、もう一度試すよう促す |
-| `InternalError` | 500 | 想定外の例外 | 少し待ってやり直すよう促す |
+| `InternalError` | 500 | 想定外の例外、および通常の家計の運用では到達しない内部の範囲超過（暦の範囲外 `CalendarOutOfRange`、写した残高の合計超過 `BalanceTotalOutOfRange`、前回の外への振替の範囲超過 `OutflowOutOfRange`） | 少し待ってやり直すよう促す |
 
 ショートカットで指定されたカテゴリ名が存在しない場合、ドメインの `CategoryNotFound` は表の `404 NotFound`（`resource: "category"`）に対応させ、既定カテゴリなど別のカテゴリへは置き換えない。
 
@@ -1079,4 +1085,4 @@ Worker の Cron（`scheduled`）が 1 日に 1 回 `sendReminders` を呼ぶ。�
 | 祝日の表にない年 | 土日でなければ平日とみなす | 表の更新を忘れても計算が止まらないようにするため。平日型の枠が祝日の分だけ多めになるが、表を更新すれば次のサイクルから直る |
 | 精算の再開位置 | ステップ 3 の保存でステップ 4 へ進む。確定で 5、取り消しで 4 に戻す | ステップ 4・5 には保存する入力がないため |
 
-円の演算（`classify`・`splitAt`・`ceilDivBy12`・`floorDivByDays`）および `PlainDate.daysUntil` については、`src/domain/money/yen.ts`・`src/domain/calendar/plain-date.ts` の実装を正とする。
+円の演算（`classify`・`splitAt`・`ceilDivBy12`）および `PlainDate.daysUntil` については、`src/domain/money/yen.ts`・`src/domain/calendar/plain-date.ts` の実装を正とする。

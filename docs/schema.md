@@ -7,6 +7,7 @@
 改訂：2026-12-10（PR #60 のマイグレーション 0004 に合わせて、`settlement_transfers` と精算完了時の照合トリガーを反映）
 改訂：2026-12-11（マイグレーション 0005 の `push_subscriptions` に合わせて、再登録と無効な購読の削除の扱いを反映）
 改訂：2026-12-11（マイグレーション 0006 の `cycles.reflection_started`・`reflection_deliveries` と、振り返り通知の配信記録を反映）
+改訂：2026-12-17（PR #113 に合わせて、`settlements.pay_month` の追加、`settlement_cost_lines` の CHECK 制約での NULL 比較、およびマイグレーション 0000 からの再構成に伴う振り返り通知の記述整理を反映）
 
 本ドキュメントは、Cloudflare D1（SQLite）上のテーブル定義と、それぞれが要件のどこに対応するかを定める。業務要件と計算式の正本は [要件定義書](requirements.md)、技術構成と型規約の正本は [アーキテクチャ・開発ガイドライン](architecture.md) であり、ここでは転記せず節番号で参照する。前提とする要件は、2026-12-13 時点の要件定義書である。
 
@@ -123,12 +124,12 @@ erDiagram
 このテーブルの行は、初回セットアップ［要件 §5.9］時に初回サイクル・予算の枠・カードと同一バッチで 1 回だけ作成する（マイグレーションでは初期行を投入しない）。行が存在しない状態は未セットアップとみなす。セットアップ時に入力を求めない列は、要件 §5.9 の既定値（`reminder_offset_days = 3`、`sweep_rule = 'savings_only'`、`push_enabled = 0`）で初期化する。
 
 #### 3.1.1 給料日・精算目安日・給料月の求め方
-これらの日付は列に持たず、`settings` とサイクルの開始日から計算する。日付はすべて JST とする［要件 §6］。
+給料日の実日付・精算目安日・引き落とし日の実日付は列に持たず、`settings` とサイクルの開始日から計算する。給料月だけは、精算の確定時に `settlements.pay_month` へ保存して固定する（本書 §5.1）。日付はすべて JST とする［要件 §6］。
 
 - **給料日の実日付**：ある月の給料日は `min(payday, その月の日数)` 日である。
 - **精算目安日**：今のサイクルの開始日（`cycles.started_at` の JST の日付）より後で最初に来る給料日に、`reminder_offset_days` を足した日［要件 §5.4］。例：給料日 25日・N=3 で 12月27日に精算を終えたら、次の目安日は 1月28日になる。
-- **給料月**：精算を始めた日以前で、直近の給料日が属する月［要件 §4 用語］。年払いの更新月の判定に使う（本書 §3.3）。
-- **引き落とし日の実日付**：ある月の引き落とし日は `min(charge_day, その月の日数)` 日である（本書 §3.3）。
+- **給料月**：基準日以前で、直近の給料日が属する月［要件 §4 用語］。確定済み精算の履歴（本書 §5.1）では、精算を始めた日（`settlements.started_at` の JST の日付）を基準に確定時に求めて `pay_month` へ保存する。年払いの更新月の案内（本書 §3.4）では、精算の下書きを表示する日（JST の今日）を基準に求める［domain-design §7.3.1］。
+- **引き落とし日の実日付**：ある月の引き落とし日は `min(charge_day, その月の日数)` 日である（本書 §3.4）。
 
 N の上限 27 は、給料日の間隔が最短 28 日であることから決まる。この範囲なら、目安日が次の給料日を追い越さない。
 
@@ -181,7 +182,7 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 
 `annual_reserve` の 1 サイクルあたりの積立額 `ceil(amount ÷ 12)` は計算で求まるため、列として持たない［要件 §6 端数処理ルール］。12 で割ってよいのは、精算が給料 1 回につき 1 回で、1 年が 12 サイクルになるためである。
 
-更新月のリマインドは、精算の給料月（本書 §3.1.1）が `renewal_month` と一致するときに出す［要件 §4 用語・§5.3-2］。精算日の暦月で判定しないのは、月初に精算したときに更新月の案内が 1 か月ずれるためである。
+更新月のリマインドは、精算の下書きを表示する日（JST の今日）を基準にした給料月（本書 §3.1.1）が `renewal_month` と一致するときに出す［要件 §4 用語・§5.3-2、domain-design §7.3.1］。当日の暦月で判定しないのは、月初に精算したときに更新月の案内が 1 か月ずれるためである。
 
 ### 3.5 `cards`（クレジットカード）
 
@@ -306,11 +307,12 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 | `extra_repayment` | INTEGER | NULL 可, `>= 0` | 計算結果：追加返済額 |
 | `savings` | INTEGER | NULL 可, `>= 0` | 計算結果：貯金額 |
 | `started_at` / `completed_at` | TEXT | `completed_at` は NULL 可 | |
+| `pay_month` | INTEGER | NULL 可, `BETWEEN 190001 AND 999912`, `pay_month % 100 BETWEEN 1 AND 12` | 給料月（整数 `YYYYMM`、例：`202612`）。確定時に下書き開始日（`started_at` の JST 日付）と確定時点の給料日から求めて保存する。下書き中と 1900年1月の給料日より前では NULL［本書 §3.1.1］ |
 
 表全体の `CHECK` で、次の 2 点を強制する。
 
-- `status = 'completed'` なら、次の列がすべて非 NULL：`salary`・`balances_change_count`・`next_variable_budget`・計算結果の 11 列（`net_balance`〜`savings`）・`completed_at`。`extra_income_memo` だけは完了後も NULL を許す。
-- `status = 'draft'` なら、`next_variable_budget`・計算結果の 11 列・`completed_at` はすべて NULL。これらは完了時に 1 回だけ書く列である。
+- `status = 'completed'` なら、次の列がすべて非 NULL：`salary`・`balances_change_count`・`next_variable_budget`・計算結果の 11 列（`net_balance`〜`savings`）・`completed_at`。`extra_income_memo` と `pay_month` だけは完了後も NULL を許す。ただし `pay_month` は、1900年1月の給料日より前など暦の下限で求められない場合だけ NULL とし、非 NULL なら `190001`〜`999912` の整数かつ下 2 桁が `1`〜`12` に限る。
+- `status = 'draft'` なら、`next_variable_budget`・計算結果の 11 列・`completed_at`・`pay_month` はすべて NULL。これらは完了時に 1 回だけ書く列である。
 
 完了するときは、ステップ3 で入れた残高が現在も有効かを API 層で確認したうえで、DB 側でもトリガーにより再検証する（本書 §4.5）。下書きを中断している間に、ショートカットなどから支出が追加される可能性があるためである。`balances_change_count` がサイクルの `expense_change_count` と一致しなければ、ステップ3 に戻して残高を入れ直させる（本書 §4.4）。
 
@@ -319,6 +321,7 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 - `flow_sweep` と `main_required` を持つのは、メイン口座に必要な額を確保するために総スイープ額を減らしたとき、その差額と理由を履歴でも示すためである［要件 §5.3-4・§6］。
 - `extra_repayment` と `savings` を持つのは、0円の振替をチェックリストから省いても、サマリには 0円と表示するためである［要件 §5.3-4］。
 - 記録漏れの確認（マイナスか 5,000円以上）［要件 §5.3-4］の同意は列に持たない。低い変動費の確認と同じく、確定のリクエストで受け取って検証する［domain-design §7.5.1］。
+- 給料月は、下書き開始時刻（`settlements.started_at`）の JST 日付と確定時点の最新の設定（`settings.payday`）から求め、確定時に `pay_month` へ固定する（サイクル開始時刻 `cycles.started_at` とは別）。たとえば給料日が 25日で、12月24日に精算を始め 12月25日に確定した場合は 11月分（`202611`）になる。確定後に給料日設定を変えても、保存した値は変えない［本書 §1.1］。
 
 ### 5.2 `settlement_cost_lines`（精算時の定期支出・臨時固定費の行）
 
@@ -343,9 +346,11 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 
 表全体の `CHECK` で、次の 3 点を強制する。
 
-- `source = 'recurring_cost'` なら `recurring_cost_id`・`rule_kind`・`cost_group`・`charge_day` が非 NULL、`adhoc` ならすべて NULL
-- `rule_kind = 'annual_reserve'` なら `renewal_month`・`annual_amount` が非 NULL、それ以外ならどちらも NULL
-- `confirmed = 1` なら `amount` が 0〜1億円の整数（`BETWEEN 0 AND 100000000`）、`confirmed = 0` なら `amount IS NULL` かつ `edited = 0` かつ `rule_kind = 'variable'`
+- `source = 'recurring_cost'` なら `recurring_cost_id`・`rule_kind`・`cost_group`・`charge_day` がいずれも非 NULL（`IS NOT NULL`）かつ許容範囲内、`adhoc` ならすべて NULL
+- `rule_kind IS 'annual_reserve'` なら `renewal_month`・`annual_amount` が非 NULL、`rule_kind IS NOT 'annual_reserve'` ならどちらも NULL
+- `confirmed = 1` なら `amount` が 0〜1億円の整数（`BETWEEN 0 AND 100000000`）、`confirmed = 0` なら `amount IS NULL` かつ `edited = 0` かつ `rule_kind IS 'variable'`
+
+SQLite の 3 値論理では、`adhoc` 行の `rule_kind` や `cost_group` が NULL のときに `=`・`<>`・`IN` の判定が `UNKNOWN` になり、`CHECK` 制約を素通りする。そのため、上の比較では `IS`・`IS NOT` と `IS NOT NULL` を明示して判定している。
 
 あわせて `UNIQUE (settlement_id, recurring_cost_id)` を張り、同じ精算に同じ定期支出の行が 2 つできるのを防ぐ。SQLite の `UNIQUE` は NULL どうしを重複とみなさないので、`recurring_cost_id` が NULL の臨時固定費は何行でも作れる。
 
@@ -413,7 +418,7 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 2. 次のサイクルの `cycle_budget_boxes` を削除し、次のサイクルを削除する。
 3. 直近のサイクルの `closed_at` を NULL に戻す。
 4. 直近の精算の `settlement_transfers` の行を削除する。チェック状態も消える［決定 Q4］。
-5. 直近の精算の `status` を `draft` に戻し、`next_variable_budget`・計算結果の 11 列・`completed_at` を NULL に戻す。入力列（給料・`balances_change_count` など）と `settlement_cost_lines`・`settlement_balances` は残す。
+5. 直近の精算の `status` を `draft` に戻し、`next_variable_budget`・計算結果の 11 列・`completed_at`・`pay_month` を NULL に戻す。入力列（給料・`balances_change_count` など）と `settlement_cost_lines`・`settlement_balances` は残す。
 
 `next_variable_budget` も NULL に戻すのは、再確定のときに最新のマスタから取り直すためである。たとえば予算の枠の直し忘れに気づいて取り消し、マスタを直してから再確定する場合に、古い枠が残らない。写した残高は残すが、再確定の時点で本書 §5.1 の照合をもう一度通す。
 
@@ -449,7 +454,6 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 - サイクルの振り返りを初めて判定したとき、そのとき登録されている購読ごとに 1 行を作り、同じバッチで `cycles.reflection_started` を 1 にする。どちらも `reflection_started = 0` を条件にするので、並行して判定しても行は 1 回しか作られない。あとから登録した購読には、そのサイクルの振り返りを送らない。
 - 送る前に、`claimed = 0` を条件にして 1 に更新できた場合だけ送る。一時的に失敗したら 0 に戻し、次の判定で送り直す。
 - サイクルか購読が消えると、行も連鎖して消える。
-- マイグレーション 0006 は、適用した日（JST）より前に通知日（完了の翌日）を過ぎた完了済みの精算のサイクルを `reflection_started = 1` にする。それらのサイクルには、振り返りをさかのぼって送らない。
 
 ## 7. 仮定の一覧
 
