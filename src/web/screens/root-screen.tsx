@@ -188,7 +188,6 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
         return (
           <SettlementDetailScreen
             settlementId={settlementDetailId}
-            externalLabel="その他"
             onNavigate={onNavigate}
             onNotSetUp={handleNotSetUp}
           />
@@ -270,14 +269,7 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
       }
 
       if (path === "/settlement/wizard") {
-        return (
-          <SettlementWizardScreen
-            externalLabel="その他"
-            categories={state.categories}
-            onAppStateChanged={app.refresh}
-            onNavigate={onNavigate}
-          />
-        );
+        return <SettlementWizardScreen onAppStateChanged={app.refresh} onNavigate={onNavigate} />;
       }
 
       return (

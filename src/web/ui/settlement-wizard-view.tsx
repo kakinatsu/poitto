@@ -1,34 +1,33 @@
 // 月次精算ウィザード全体のレイアウト・固定バー・確認ダイアログ（ui-design §3.1・§5.2・§6.6）
-import { formatYen } from "../format/yen";
+import { formatSignedYen, formatYen } from "../format/yen";
 import { ConfirmDialog } from "./dialog";
 import { Banner } from "./feedback";
 import {
+  type BalancePlaceKey,
   Step1IncomeView,
   Step2CostsView,
   type Step2RowView,
-  Step3DebitView,
-  Step4ExternalView,
+  Step3BalancesView,
 } from "./settlement-steps-view";
 import {
   type BlockingReasonItem,
   type PreviewResultView,
-  Step5PreviewView,
-  Step6CompleteView,
+  Step4PreviewView,
+  Step5CompleteView,
   type SweepAllocationView,
   type SweepRuleDisplay,
 } from "./settlement-summary-view";
 import type { ChecklistTransferItem } from "./settlement-transfer-list";
 import { FocusShell, StickyActionBar } from "./shell";
 
-export type WizardStepIndex = 1 | 2 | 3 | 4 | 5 | 6;
+export type WizardStepIndex = 1 | 2 | 3 | 4 | 5;
 
 const STEP_TITLES = {
   1: "収入の確認",
   2: "定期支出の確認",
-  3: "デビット実残高",
-  4: "外部払い実績",
-  5: "見込み確認・確定",
-  6: "精算完了・振替",
+  3: "残高を写す",
+  4: "見込みの確認",
+  5: "完了とチェックリスト",
 } as const satisfies Record<WizardStepIndex, string>;
 
 export type LowVariableWarningItem = {
@@ -36,6 +35,13 @@ export type LowVariableWarningItem = {
   readonly name: string;
   readonly amount: number;
   readonly previous: number;
+};
+
+/** 確定前・確定時の確認（ui-design §5.2 パターン 4）。複数の理由が同時に出うる */
+export type CompleteConfirmView = {
+  readonly lowVariableWarnings: readonly LowVariableWarningItem[];
+  readonly samePayPeriod: boolean;
+  readonly unrecordedAmount: number | null;
 };
 
 type Props = {
@@ -46,10 +52,7 @@ type Props = {
   readonly allowExitWithoutSave: boolean;
   readonly statusNotice: string | null;
   readonly startConfirmOpen: boolean;
-  readonly completeConfirm: {
-    readonly lowVariableWarnings: readonly LowVariableWarningItem[];
-    readonly samePayPeriod: boolean;
-  } | null;
+  readonly completeConfirm: CompleteConfirmView | null;
   readonly undoConfirmOpen: boolean;
   readonly discardConfirmOpen: boolean;
   readonly step1: {
@@ -78,49 +81,36 @@ type Props = {
     readonly onFillVariablePrevious: (key: string, previousAmount: number) => void;
     readonly onResetMaster: (key: string) => void;
     readonly onToggleOccasional: (key: string, enabled: boolean) => void;
-    readonly onSetPreStartZero: () => void;
     readonly onAdhocNameChange: (text: string) => void;
     readonly onAdhocAmountChange: (text: string) => void;
     readonly onAddAdhoc: () => void;
     readonly onRemoveAdhoc: (key: string) => void;
   };
   readonly step3: {
-    readonly debitOpeningBalance: number;
-    readonly topUpTotal: number;
-    readonly debitRecordedTotal: number;
-    readonly debitTheoreticalBalance: number;
-    readonly actualBalanceStale: boolean;
-    readonly debitActualText: string;
-    readonly debitActualError: string | null;
-    readonly onDebitActualChange: (text: string) => void;
+    readonly places: Readonly<Record<BalancePlaceKey, string>>;
+    readonly placeErrors: Readonly<Partial<Record<BalancePlaceKey, string>>>;
+    readonly cards: readonly {
+      readonly cardId: number;
+      readonly name: string;
+      readonly unpaidText: string;
+      readonly error: string | null;
+    }[];
+    readonly stale: boolean;
+    readonly cardsChanged: boolean;
+    readonly onPlaceChange: (place: BalancePlaceKey, text: string) => void;
+    readonly onCardChange: (cardId: number, text: string) => void;
   };
   readonly step4: {
-    readonly externalLabel: string;
-    readonly recordedTotal: number;
-    readonly byCategory: readonly {
-      readonly categoryId: number;
-      readonly name: string;
-      readonly total: number;
-    }[];
-    readonly confirmedActual: number | null;
-    readonly confirmedStale: boolean;
-    readonly externalActualText: string;
-    readonly externalActualError: string | null;
-    readonly onConfirmRecorded: () => void;
-    readonly onExternalActualChange: (text: string) => void;
-    readonly onConfirmEdited: () => void;
-  };
-  readonly step5: {
     readonly blockingItems: readonly BlockingReasonItem[];
     readonly previewReady: PreviewResultView | null;
-    readonly nextVariableBudget: number;
     readonly sweepRule: SweepRuleDisplay;
     readonly canComplete: boolean;
   };
-  readonly step6: {
+  readonly step5: {
+    readonly unrecordedAmount: number;
     readonly totalSweep: number;
-    readonly debitRefill: number;
     readonly nextVariableBudget: number;
+    readonly mainRemaining: number;
     readonly allocation: SweepAllocationView;
     readonly transfers: readonly ChecklistTransferItem[];
     readonly checkingTransferId: number | null;
@@ -143,9 +133,25 @@ type Props = {
   readonly onCancelDiscard: () => void;
 };
 
-const completeDialogTitle = (confirm: NonNullable<Props["completeConfirm"]>): string => {
-  if (confirm.lowVariableWarnings.length > 0 && confirm.samePayPeriod) {
-    return "確定前の確認（変動費の金額・同一給料期間）";
+/** 記録漏れの原因の候補（ui-design §6.6 Step 4） */
+const UNRECORDED_CAUSES = [
+  "支出の記録のし忘れ",
+  "臨時収入の入れ忘れ",
+  "土日などでずれた引き落とし",
+  "カード明細の反映遅れ",
+] as const;
+
+const confirmReasonCount = (confirm: CompleteConfirmView): number =>
+  (confirm.lowVariableWarnings.length > 0 ? 1 : 0) +
+  (confirm.samePayPeriod ? 1 : 0) +
+  (confirm.unrecordedAmount !== null ? 1 : 0);
+
+export const completeDialogTitle = (confirm: CompleteConfirmView): string => {
+  if (confirmReasonCount(confirm) > 1) {
+    return "確定の前に確かめてください";
+  }
+  if (confirm.unrecordedAmount !== null) {
+    return `記録漏れが ${formatSignedYen(confirm.unrecordedAmount)} あります`;
   }
   if (confirm.samePayPeriod) {
     return "前回の精算から給料日を迎えていません";
@@ -153,26 +159,36 @@ const completeDialogTitle = (confirm: NonNullable<Props["completeConfirm"]>): st
   return "毎月変動の金額が前回より少なくなっています";
 };
 
-const completeDialogDescription = (confirm: NonNullable<Props["completeConfirm"]>): string => {
-  if (confirm.lowVariableWarnings.length > 0 && confirm.samePayPeriod) {
-    return "次の点を確認のうえ、このまま精算を確定してよいですか？";
+export const completeDialogDescription = (confirm: CompleteConfirmView): string => {
+  if (confirmReasonCount(confirm) > 1) {
+    return "次の点をすべて確かめたうえで、このまま確定してよいですか？";
+  }
+  if (confirm.unrecordedAmount !== null) {
+    return "記録漏れは、今月の変動費に入れます。次のような原因がないか確かめてください。";
   }
   if (confirm.samePayPeriod) {
     return "前回の精算から給料日を迎えていません。このまま精算を確定してよいですか？";
   }
-  return "0 円または前月実績の 50% 未満の項目があります。未確定のまま貯金等へ回しすぎないよう確認してください。";
+  return "0 円や、前回よりかなり少ない項目があります。金額の入れ間違いがないか確かめてください。";
 };
 
-const completeDialogDetails = (
-  confirm: NonNullable<Props["completeConfirm"]>,
-): readonly string[] => [
-  ...confirm.lowVariableWarnings.map(
-    (item) => `${item.name}：今回 ${formatYen(item.amount)}（前回 ${formatYen(item.previous)}）`,
-  ),
-  ...(confirm.samePayPeriod
-    ? ["前回の精算から給料日を迎えていません（同一給料期間内の再精算）"]
-    : []),
-];
+export const completeDialogDetails = (confirm: CompleteConfirmView): readonly string[] => {
+  const multiple = confirmReasonCount(confirm) > 1;
+  return [
+    ...confirm.lowVariableWarnings.map(
+      (item) => `${item.name}：今回 ${formatYen(item.amount)}（前回 ${formatYen(item.previous)}）`,
+    ),
+    ...(confirm.samePayPeriod && multiple
+      ? ["前回の精算から給料日を迎えていません（同じ給料期間の再精算）"]
+      : []),
+    ...(confirm.unrecordedAmount === null
+      ? []
+      : [
+          ...(multiple ? [`記録漏れ：${formatSignedYen(confirm.unrecordedAmount)}`] : []),
+          ...UNRECORDED_CAUSES.map((cause) => `原因の候補：${cause}`),
+        ]),
+  ];
+};
 
 const renderFooter = (props: Props) => {
   switch (props.activeStep) {
@@ -185,8 +201,7 @@ const renderFooter = (props: Props) => {
         />
       );
     case 2:
-    case 3:
-    case 4: {
+    case 3: {
       const previousStep = props.activeStep - 1;
       return (
         <StickyActionBar
@@ -199,18 +214,18 @@ const renderFooter = (props: Props) => {
         />
       );
     }
-    case 5:
+    case 4:
       return (
         <StickyActionBar
           secondaryLabel="戻る"
-          onSecondary={() => props.onSelectStep(4)}
+          onSecondary={() => props.onSelectStep(3)}
           secondaryDisabled={props.busy}
           primaryLabel={props.busy ? "確定しています…" : "精算を確定する"}
           onPrimary={props.onNext}
-          primaryDisabled={props.busy || !props.step5.canComplete}
+          primaryDisabled={props.busy || !props.step4.canComplete}
         />
       );
-    case 6:
+    case 5:
       return (
         <StickyActionBar
           primaryLabel="精算一覧へ"
@@ -228,22 +243,19 @@ const renderStepBody = (props: Props) => {
     case 2:
       return <Step2CostsView {...props.step2} busy={props.busy} />;
     case 3:
-      return <Step3DebitView {...props.step3} busy={props.busy} />;
+      return <Step3BalancesView {...props.step3} busy={props.busy} />;
     case 4:
-      return <Step4ExternalView {...props.step4} busy={props.busy} />;
-    case 5:
       return (
-        <Step5PreviewView
-          blockingItems={props.step5.blockingItems}
-          previewReady={props.step5.previewReady}
-          nextVariableBudget={props.step5.nextVariableBudget}
-          sweepRule={props.step5.sweepRule}
+        <Step4PreviewView
+          blockingItems={props.step4.blockingItems}
+          previewReady={props.step4.previewReady}
+          sweepRule={props.step4.sweepRule}
           onJumpToStep={(step) => props.onSelectStep(step)}
           onReload={props.onReload}
         />
       );
-    case 6:
-      return props.step6 === null ? null : <Step6CompleteView {...props.step6} busy={props.busy} />;
+    case 5:
+      return props.step5 === null ? null : <Step5CompleteView {...props.step5} busy={props.busy} />;
   }
 };
 
@@ -253,17 +265,18 @@ export const SettlementWizardView = (props: Props) => {
     : props.allowExitWithoutSave
       ? { label: "保存せず中断する", onClick: props.onExitWithoutSave }
       : undefined;
+  const completed = props.activeStep === 5;
 
   return (
     <>
       <FocusShell
         title={STEP_TITLES[props.activeStep]}
-        backLabel={props.activeStep === 6 ? "精算一覧" : "中断"}
+        backLabel={completed ? "精算一覧" : "中断"}
         onBack={props.onInterrupt}
         step={{
           current: props.activeStep,
-          total: 6,
-          onSelectStep: props.activeStep === 6 ? undefined : props.onSelectStep,
+          total: 5,
+          onSelectStep: completed ? undefined : props.onSelectStep,
         }}
         footer={renderFooter(props)}
       >
@@ -303,8 +316,8 @@ export const SettlementWizardView = (props: Props) => {
           title={completeDialogTitle(props.completeConfirm)}
           description={completeDialogDescription(props.completeConfirm)}
           details={completeDialogDetails(props.completeConfirm)}
-          confirmLabel="確認して精算を確定する"
-          cancelLabel="戻って確認する"
+          confirmLabel="このまま確定する"
+          cancelLabel="戻って直す"
           dismissible={false}
           busy={props.busy}
           onConfirm={props.onConfirmCompleteDialog}

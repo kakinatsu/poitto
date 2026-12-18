@@ -1,4 +1,4 @@
-// 精算 Step 2（定期支出・臨時固定費・初回利用分）の入力状態と送信変換（ui-design §6.6）
+// 精算 Step 2（定期支出・臨時固定費）の入力状態と送信変換（ui-design §6.6）
 import { INPUT_AMOUNT_LIMIT } from "../../../contract/amount";
 import { COST_LINES_MAX, type CostLine, type CostLineInput } from "../../../contract/cost-line";
 import type { CostGroup } from "../../../contract/recurring-cost";
@@ -13,6 +13,8 @@ export type Step2VariableRow = {
   readonly kind: "variable";
   readonly recurringCostId: number;
   readonly costGroup: CostGroupKey;
+  /** 引き落とし日（月の日）。表示だけに使う（ui-design §6.6） */
+  readonly chargeDay: number;
   readonly name: string;
   readonly amountText: string;
   readonly previousAmount: number | null;
@@ -23,6 +25,8 @@ export type Step2OccasionalRow = {
   readonly kind: "occasional";
   readonly recurringCostId: number;
   readonly costGroup: CostGroupKey;
+  /** 引き落とし日（月の日）。表示だけに使う（ui-design §6.6） */
+  readonly chargeDay: number;
   readonly name: string;
   readonly enabled: boolean;
   readonly amountText: string;
@@ -35,6 +39,8 @@ export type Step2FixedOrAnnualRow = {
   readonly ruleKind: "fixed" | "annual_reserve";
   readonly recurringCostId: number;
   readonly costGroup: CostGroupKey;
+  /** 引き落とし日（月の日）。表示だけに使う（ui-design §6.6） */
+  readonly chargeDay: number;
   readonly name: string;
   readonly entryMode: "master" | "manual";
   readonly amountText: string;
@@ -95,7 +101,7 @@ const rowFromLine = (
         amountText: line.state === "confirmed" ? String(line.amount) : "",
       };
     case "recurring_cost": {
-      const { recurringCostId, costGroup } = line.source;
+      const { recurringCostId, costGroup, chargeDay } = line.source;
       switch (line.source.ruleKind) {
         case "variable":
           return {
@@ -103,6 +109,7 @@ const rowFromLine = (
             kind: "variable",
             recurringCostId,
             costGroup,
+            chargeDay,
             name: line.name,
             amountText: line.state === "confirmed" ? String(line.amount) : "",
             previousAmount: previousMap.get(recurringCostId) ?? null,
@@ -114,6 +121,7 @@ const rowFromLine = (
             kind: "occasional",
             recurringCostId,
             costGroup,
+            chargeDay,
             name: line.name,
             enabled,
             amountText: enabled && line.state === "confirmed" ? String(line.amount) : "",
@@ -130,6 +138,7 @@ const rowFromLine = (
             ruleKind: line.source.ruleKind,
             recurringCostId,
             costGroup,
+            chargeDay,
             name: line.name,
             entryMode: edited ? "manual" : "master",
             amountText: String(confirmedAmount),
@@ -225,8 +234,6 @@ export const toggleStep2Occasional = (
   }),
   rowErrors: omitError(state.rowErrors, key),
 });
-
-export const setStep2PreStartZero = (state: Step2FormState): Step2FormState => state;
 
 export const setStep2AdhocName = (state: Step2FormState, name: string): Step2FormState => ({
   ...state,

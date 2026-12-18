@@ -217,7 +217,7 @@ describe("SettlementHubScreen（精算ハブ＆履歴画面の結合確認）", 
     fireEvent.click(screen.getByRole("button", { name: "もう一度読み込む" }));
 
     expect(
-      await screen.findByRole("button", { name: "下書きから再開する（Step 2 / 6）" }),
+      await screen.findByRole("button", { name: "下書きから再開する（Step 2 / 5）" }),
     ).toBeDefined();
 
     // NextCycleNotEmpty バナー
@@ -250,7 +250,7 @@ describe("SettlementHubScreen（精算ハブ＆履歴画面の結合確認）", 
     expect(await screen.findByText(/サーバーとやりとりできませんでした/)).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "もう一度読み込む" }));
     expect(
-      await screen.findByRole("button", { name: "下書きから再開する（Step 2 / 6）" }),
+      await screen.findByRole("button", { name: "下書きから再開する（Step 2 / 5）" }),
     ).toBeDefined();
   });
 

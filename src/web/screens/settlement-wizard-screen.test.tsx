@@ -1,6 +1,5 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { ActiveCategory } from "../state/session/use-app-state";
 import { SettlementWizardScreen } from "./settlement-wizard-screen";
 
 afterEach(() => {
@@ -10,15 +9,6 @@ afterEach(() => {
 
 const requestUrl = (input: RequestInfo | URL): string =>
   typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
-
-const categories: readonly ActiveCategory[] = [
-  {
-    id: 1,
-    name: "交通費",
-    budgetBoxId: 2,
-    archived: false,
-  },
-];
 
 type MockDraft = {
   readonly cycleId: number;
@@ -146,7 +136,7 @@ const makeDraft = (overrides?: {
     balances: null,
     stale: false,
     cardsChanged: false,
-    activeCards: [],
+    activeCards: [{ id: 7, name: "メインカード" }],
   },
   nextVariableBudget: 50_000,
   sweepRule: { kind: "savings_only" },
@@ -184,11 +174,12 @@ const readyPreview = {
 };
 
 describe("SettlementWizardScreen（画面操作とエラー表示パターンの結合確認）", () => {
-  it("開始確認から Step 1〜6 完了・振替チェック・直近の取り消しまで通しで操作できる", async () => {
+  it("開始確認から Step 1〜5 完了・振替チェック・直近の取り消しまで通しで操作できる", async () => {
     let stateDraft = makeDraft();
     let lowVariableAcknowledged = false;
     let completed = false;
     let transferCheckedAt: string | null = null;
+    let stepThreeBody = "";
 
     const fetchMock = vi.fn<typeof fetch>((input, init) => {
       const url = requestUrl(input);
@@ -242,9 +233,10 @@ describe("SettlementWizardScreen（画面操作とエラー表示パターンの
         return Promise.resolve(Response.json(stateDraft));
       }
       if (url.endsWith("/api/settlement/draft/steps/3") && init?.method === "PUT") {
+        stepThreeBody = String(init.body);
         stateDraft = {
           ...stateDraft,
-          currentStep: 5,
+          currentStep: 4,
           step3: {
             ...stateDraft.step3,
             balances: {
@@ -256,11 +248,17 @@ describe("SettlementWizardScreen（画面操作とエラー表示パターンの
               cards: [],
             },
           },
-          preview: readyPreview,
+          preview: { ...readyPreview, needsUnrecordedConfirmation: true },
         };
         return Promise.resolve(Response.json(stateDraft));
       }
       if (url.endsWith("/api/settlement/draft/complete") && init?.method === "POST") {
+        // 記録漏れは画面のダイアログで先に同意済み。低い変動費はサーバーの応答で確かめる
+        if (!String(init.body).includes('"unrecorded":true')) {
+          return Promise.resolve(
+            Response.json({ error: { type: "InternalError" } }, { status: 500 }),
+          );
+        }
         if (!String(init.body).includes('"lowVariable":true') && !lowVariableAcknowledged) {
           lowVariableAcknowledged = true;
           return Promise.resolve(
@@ -344,14 +342,7 @@ describe("SettlementWizardScreen（画面操作とエラー表示パターンの
     vi.stubGlobal("fetch", fetchMock);
     const onAppStateChanged = vi.fn(async () => {});
 
-    render(
-      <SettlementWizardScreen
-        externalLabel="Suica"
-        categories={categories}
-        onAppStateChanged={onAppStateChanged}
-        onNavigate={() => {}}
-      />,
-    );
+    render(<SettlementWizardScreen onAppStateChanged={onAppStateChanged} onNavigate={() => {}} />);
 
     // 開始時確認ダイアログ（samePayPeriod）
     expect(
@@ -370,24 +361,40 @@ describe("SettlementWizardScreen（画面操作とエラー表示パターンの
     });
     fireEvent.click(screen.getByRole("button", { name: "次へ" }));
 
-    // Step 3 → Step 5
-    expect(await screen.findByRole("heading", { name: "デビット実残高" })).toBeDefined();
-    fireEvent.change(screen.getByRole("textbox", { name: "デビット口座の現在残高" }), {
-      target: { value: "18000" },
+    // Step 3：残高を写して Step 4 へ
+    expect(await screen.findByRole("heading", { name: "残高を写す" })).toBeDefined();
+    fireEvent.change(screen.getByRole("textbox", { name: "デビット口座" }), {
+      target: { value: "18,000" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "メインカード" }), {
+      target: { value: "5000" },
     });
     fireEvent.click(screen.getByRole("button", { name: "次へ" }));
 
-    // Step 5：低い変動費の確認ダイアログを経て確定
-    expect(await screen.findByRole("heading", { name: "見込み確認・確定" })).toBeDefined();
+    // Step 4：記録漏れの確認 → 低い変動費の確認を経て確定
+    expect(await screen.findByRole("heading", { name: "見込みの確認" })).toBeDefined();
+    expect(JSON.parse(stepThreeBody)).toEqual({
+      main: 0,
+      debit: 18_000,
+      suica: 0,
+      paypay: 0,
+      cash: 0,
+      cards: [{ cardId: 7, unpaid: 5000 }],
+    });
     expect(screen.getByText("+140,000円")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "精算を確定する" }));
 
     expect(
+      await screen.findByRole("dialog", { name: "記録漏れが +2,000円 あります" }),
+    ).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "このまま確定する" }));
+
+    expect(
       await screen.findByRole("dialog", { name: "毎月変動の金額が前回より少なくなっています" }),
     ).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "確認して精算を確定する" }));
+    fireEvent.click(screen.getByRole("button", { name: "このまま確定する" }));
 
-    // Step 6：振替チェックと取り消し
+    // Step 5：振替チェックと取り消し
     expect(await screen.findByText("今月の精算を確定しました")).toBeDefined();
     expect(completed).toBe(true);
     expect(screen.getByText("0 / 2 件完了")).toBeDefined();
@@ -399,12 +406,12 @@ describe("SettlementWizardScreen（画面操作とエラー表示パターンの
     expect(screen.getByRole("dialog", { name: "直近の精算を取り消しますか？" })).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "取り消して下書きへ戻す" }));
 
-    expect(await screen.findByRole("heading", { name: "見込み確認・確定" })).toBeDefined();
+    expect(await screen.findByRole("heading", { name: "見込みの確認" })).toBeDefined();
     expect(screen.getByText("直近の精算を取り消して下書きに戻しました。")).toBeDefined();
     expect(onAppStateChanged).toHaveBeenCalledTimes(2);
   });
 
-  it("API の失敗（500 Unavailable・Step 1 インラインエラー・Step 5 一括ジャンプ）を適切に表示する", async () => {
+  it("API の失敗（500 Unavailable・Step 1 インラインエラー・Step 4 一括ジャンプ）を適切に表示する", async () => {
     let loadCalls = 0;
     const fetchMock = vi.fn<typeof fetch>((input, init) => {
       const url = requestUrl(input);
@@ -418,7 +425,7 @@ describe("SettlementWizardScreen（画面操作とエラー表示パターンの
         return Promise.resolve(
           Response.json(
             makeDraft({
-              currentStep: 5,
+              currentStep: 4,
               samePayPeriod: false,
               preview: {
                 kind: "not_ready",
@@ -432,14 +439,7 @@ describe("SettlementWizardScreen（画面操作とエラー表示パターンの
     });
     vi.stubGlobal("fetch", fetchMock);
 
-    render(
-      <SettlementWizardScreen
-        externalLabel="Suica"
-        categories={categories}
-        onAppStateChanged={async () => {}}
-        onNavigate={() => {}}
-      />,
-    );
+    render(<SettlementWizardScreen onAppStateChanged={async () => {}} onNavigate={() => {}} />);
 
     expect((await screen.findByRole("alert")).textContent).toContain("サーバーで問題が起きました");
 

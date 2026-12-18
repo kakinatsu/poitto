@@ -3,6 +3,7 @@ import {
   estimateFirstCyclePeriod,
   formatDate,
   formatInstantDate,
+  formatSettlementTitle,
   formatShortDate,
   parseDayOfMonth,
   parseHttpDateToJstDate,
@@ -97,5 +98,20 @@ describe("parseDayOfMonth", () => {
 
   test.each(["", "0", "32", "100", "1.5", "-1", "日"])("%j は null", (text) => {
     expect(parseDayOfMonth(text)).toBeNull();
+  });
+});
+
+describe("formatSettlementTitle", () => {
+  test.each([
+    [{ year: 2026, month: 12 }, "2026-12-27T15:00:00.000Z", "2026年12月分（12月28日確定）"],
+    // 給料月と確定日の年がずれる（12 月分を 1 月に確定）
+    [{ year: 2026, month: 12 }, "2027-01-04T01:00:00.000Z", "2026年12月分（1月4日確定）"],
+    [null, "2026-12-27T15:00:00.000Z", "2026年12月28日確定の精算"],
+  ])("%j・%s → %s", (payMonth, completedAt, text) => {
+    expect(formatSettlementTitle(payMonth, completedAt)).toBe(text);
+  });
+
+  test("確定日が日時の形でなければ例外", () => {
+    expect(() => formatSettlementTitle(null, "2026-12-27")).toThrow("日時の形ではありません");
   });
 });
