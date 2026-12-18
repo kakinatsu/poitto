@@ -11,6 +11,7 @@
 改訂：2026-12-11（Web Push の購読と精算リマインダーの動作を反映）
 改訂：2026-12-11（振り返り通知を精算ごとに 1 回にし、恒久的な送信失敗で購読を削除する動作を反映）
 改訂：2026-12-13（正味残高で精算し、予算を枠で分ける要件に合わせて、型・計算関数・API を改めた）
+改訂：2026-12-18（精算の下書きの `preview` に、今日が引き落とし日に当たる定期支出の一覧を加えた）
 
 本書は、[コード構成・コーディング規約](coding-guide.md) の層ごとに、型・計算関数・ユースケース・API の形を決める。業務要件と計算式の正本は [要件定義書](requirements.md)、テーブル定義の正本は [DBスキーマ](schema.md) である。計算式は転記せず、節番号で参照する。
 
@@ -746,7 +747,7 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 - **ショートカット（`POST /api/shortcut/expenses`）**：必須は `amount` のみ。発生日（`occurredOn`）のキーは受け付けない（常に登録日［要件 §5.2］）。iOS ショートカットは変数が空でもキーを空文字で送る場合があるため、`category`・`memo`・`clientRequestId` の 3 項目は前後の空白を除いて空になる文字列を「省略（`null`）」として扱う（`category: ""` は既定カテゴリ、`memo`・`clientRequestId` の空文字は `null`）。契約は未知のキーを拒む（`z.strictObject`）ので、`paymentKind` や `pointsUsed` を送ると **400**（`InvalidRequest`）になる。応答は `{ expense, categoryName, duplicated }` で、新規登録は `201`（`duplicated: false`）、同じ `clientRequestId` の再送は `200`（`duplicated: true`）を返す。
   - **同一 `clientRequestId` の再送と並行送信**：初回セットアップの確認後（未完了は `409 NotSetUp`）、同じ `clientRequestId` の支出がすでにあれば、現在のカテゴリ状態や合計上限を再検証しない。サイクルをまたいでいても、最初に記録した支出とそのカテゴリの現在の名前を `200`（`duplicated: true`）で返す。並行して同じ ID が届いた場合も、検証失敗時の再確認と DB の `UNIQUE` 制約（競合時は挿入せず既存行を読み直す）により、支出と支出の変更回数を二重に増やさず同じ応答を返す。
   - **認証の分岐と検証**：Worker は `POST /api/shortcut/expenses` のメソッドとパスが完全一致する場合だけ、`Authorization: Bearer <TOKEN>`（RFC 6750 の `b64token` 形式）を Worker Secret `SHORTCUT_TOKEN` と照合する。同じパスの GET を含め、他の API リクエストには Access の JWT を求める。比較時は双方を SHA-256 で固定長のダイジェストに変換し、`crypto.subtle.timingSafeEqual` で定時間比較する。`SHORTCUT_TOKEN` が未設定・空文字・空白のみの場合は `401 Unauthorized` を返す。
-- **精算の下書きと `preview`（`GET`・`POST /api/settlement/draft`、`PUT /api/settlement/draft/steps/:step`、`POST /api/settlements/latest/undo`）**：下書きの応答（`SettlementDraftResponse`）にステップ 4 の見込み表示用の `preview`（`{ kind: "ready", result, needsUnrecordedConfirmation }` または `{ kind: "not_ready", errors }`）を持たせる。`preview` の計算では確認ダイアログ（低い変動費・同一給料期間・記録漏れ）は同意済みとみなす。実際の同意は確定（`POST /api/settlement/draft/complete`）の要求 `{ acknowledged: { lowVariable, samePayPeriod, unrecorded } }` で改めて求める。`POST /api/settlement/draft` と `POST /api/settlements/latest/undo` の要求本文は空のオブジェクト `{}` とする。下書きの作成・再開、マスタ変更の反映、再開位置、およびステップ保存の整合性保護は、**§7.3** にまとめる。
+- **精算の下書きと `preview`（`GET`・`POST /api/settlement/draft`、`PUT /api/settlement/draft/steps/:step`、`POST /api/settlements/latest/undo`）**：下書きの応答（`SettlementDraftResponse`）にステップ 4 の見込み表示用の `preview`（`{ kind: "ready", result, needsUnrecordedConfirmation, chargesToday }` または `{ kind: "not_ready", errors }`）を持たせる。`preview` の計算では確認ダイアログ（低い変動費・同一給料期間・記録漏れ）は同意済みとみなす。実際の同意は確定（`POST /api/settlement/draft/complete`）の要求 `{ acknowledged: { lowVariable, samePayPeriod, unrecorded } }` で改めて求める。`POST /api/settlement/draft` と `POST /api/settlements/latest/undo` の要求本文は空のオブジェクト `{}` とする。下書きの作成・再開、マスタ変更の反映、再開位置、およびステップ保存の整合性保護は、**§7.3** にまとめる。
 - **精算ステップ 1〜3 の入力（`PUT /api/settlement/draft/steps/:step`）**：パスパラメータ `:step` は入力のある `"1"`〜`"3"` のみ受け付ける。
   - ステップ 1：全項目（`salary`・`extraIncome`・`extraIncomeMemo`）を送る。
   - ステップ 2：行の並びを配列でまるごと送り（配列の順が並び順、上限 **200 件**。使用中の定期支出をすべて含める。同じ定期支出 ID は重複させない）、行の種類（`kind`: `recurring_cost`・`adhoc`）で判別する。定期支出の行（`recurring_cost`）の `amount` は、`{ entry: "master" }`（マスタの額に従う。`edited = false` となり、下書き再開時にマスタの変更で更新される。`variable` はマスタに額がないため未確定のまま）か、`{ entry: "manual", value }`（手で入れた額で確定。`edited = true` となり、下書き再開時にマスタが変わっても保つ）で送る。マスタの既定額と同じ額を手で入力した場合も「マスタに従う」と区別できる［schema §5.2 の `edited`］。`adhoc` は `name`・`amount` を必須とする。
@@ -821,6 +822,14 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
   - `cardsChanged`：写したあとにカードが追加・アーカイブされ、写すべきカードの組が変わった（`BalancesCardsChanged`）
   - あわせて、今写すべきカードの一覧（アーカイブしていないカードの ID と名前）を返す。
 - **ステップ 4 の `preview`**：`ReadySettlement.validateForCompletion` に、確定する時点と同じ値（予算の枠のマスタから作った次のサイクルの枠と、`settings.sweepRule`）を渡して計算する。確認ダイアログ 3 点（低い変動費・同一給料期間・記録漏れ）は同意済みとみなす。`ready` のときは、記録漏れの確認が要るか（`needsUnrecordedConfirmation`）も返す。画面は、これで確定前に確認ダイアログを出す。
+- **今日が引き落とし日に当たる定期支出（`preview.chargesToday`）**：`ready` のときは、`{ recurringCostId, name }[]` も返す。精算の計算は、今日が引き落とし日の項目を引き落とし済みとして扱う［要件 §6］。画面は、この一覧で、その引き落としが銀行アプリの残高に反映済みかを確定の前に確かめさせる［ui-design §6.6］。
+  - 対象は、`preview` の計算に使うのと同じ下書きの行（マスタの最新値で作り直した後の行）である。
+  - 引き落とし日は `dayIn(今日の月, 引き落とし日)` で今日の日付にする（その月にない日は月末日）。
+  - 年払い積立は、今月が更新月のときだけ対象にする。毎月の項目（毎月定額・毎月変動・不定期）は、確定済みで今回の金額が 1 円以上の行だけを対象にする。0 円の行は引き落としがないためである。臨時固定費は引き落とし日を持たないので対象外である。
+  - 今日が計算の期間（前回の精算日の翌日〜今日。初回はセットアップの日の翌日から）に入らないとき、つまり前回の精算日やセットアップの日が今日のときは、空の配列を返す。今日の引き落としは今回の計算に入らないためである。
+  - 例：前回の精算日が 11/25 で、今日が 12/11 とする。引き落とし日 11 日の毎月定額（今回 5,000円）と、引き落とし日 11 日・更新月 12 月の年払い積立は返す。引き落とし日 11 日でも、更新月 1 月の年払い積立と、今回 0 円の不定期は返さない。
+  - 例：引き落とし日 31 日の毎月定額は、11 月なら 11/30 に返し、12/1 には返さない。
+  - この確認の同意は、確定の要求（`acknowledged`）に含めず、サーバーでは検証しない。
 
 #### 7.3.2 再開時のマスタ反映と、DB へ保存するタイミング
 
