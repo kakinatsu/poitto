@@ -1,5 +1,6 @@
 import { Result } from "better-result";
 import { buildCycleBudgetBoxes, type CycleBudgetBox } from "../../domain/budget/budget-box";
+import { DateRange } from "../../domain/calendar/date-range";
 import { PlainMonth } from "../../domain/calendar/month";
 import { dayIn, payMonth, samePayPeriod, settlementTargetDate } from "../../domain/calendar/payday";
 import { PlainDate } from "../../domain/calendar/plain-date";
@@ -50,13 +51,18 @@ export type DraftPreview = {
  * 今日が引き落とし日（その月にない日は月末日）に当たる、定期支出の行（Issue #122）。
  * 毎月の項目は毎月、年払い積立は更新月だけが対象。毎月の項目のうち、今回の金額が 0 円の行
  * （今月は発生しない不定期など）は引き落としがないので除く。
- * 精算の計算は、今日の引き落としを済んだものとして扱う。画面はこれを見て、
- * 銀行アプリの残高に反映済みかを確定の前に確かめさせる
+ * 精算の計算は、今日が「前回の精算日の翌日〜今日」に入るとき、今日の引き落としを済んだものとして扱う。
+ * 画面はこれを見て、銀行アプリの残高に反映済みかを確定の前に確かめさせる。
+ * 前回の精算日（初回はセットアップの日）が今日なら、今日の分は計算に入らないので返さない
  */
 export const chargesToday = (
   lines: readonly CostLine[],
+  lastSettledOn: PlainDate,
   today: PlainDate,
 ): readonly ChargeToday[] => {
+  if (!DateRange.contains(DateRange.afterThrough(lastSettledOn, today), today)) {
+    return [];
+  }
   const month = PlainMonth.of(today);
   const chargedToday = (line: CostLine): boolean => {
     if (line.source === "adhoc" || dayIn(month, line.source.chargeDay) !== today) {
@@ -213,7 +219,7 @@ export const buildDraft = (
         return {
           result,
           needsUnrecordedConfirmation: needsUnrecordedConfirmation(result.unrecordedAmount),
-          chargesToday: chargesToday(refreshedLines, today),
+          chargesToday: chargesToday(refreshedLines, PlainDate.fromInstant(cycle.startedAt), today),
         };
       });
 

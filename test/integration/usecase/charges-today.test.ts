@@ -43,8 +43,14 @@ const monthly = (
 });
 
 const date = (y: number, m: number, d: number): PlainDate => PlainDate.of(y, m, d).unwrap();
-const ids = (lines: readonly CostLine[], today: PlainDate): readonly number[] =>
-  chargesToday(lines, today).map((item) => item.recurringCostId);
+// 前回の精算日は、ふだんは今日より前（ここでは 2000-01-01）
+const longAgo = PlainDate.of(2000, 1, 1).unwrap();
+const ids = (
+  lines: readonly CostLine[],
+  today: PlainDate,
+  lastSettledOn = longAgo,
+): readonly number[] =>
+  chargesToday(lines, lastSettledOn, today).map((item) => item.recurringCostId);
 
 describe("chargesToday（定期支出の引き落とし日当日。Issue #122）", () => {
   const lines: readonly CostLine[] = [
@@ -60,7 +66,7 @@ describe("chargesToday（定期支出の引き落とし日当日。Issue #122）
 
   it("年払いは更新月の、毎月定額は毎月の、引き落とし日の当日だけ返す（前日・翌日は返さない）", () => {
     expect(ids(lines, date(2026, 11, 25))).toEqual([1, 4]);
-    expect(chargesToday(lines, date(2026, 11, 25))).toEqual([
+    expect(chargesToday(lines, longAgo, date(2026, 11, 25))).toEqual([
       { recurringCostId: 1, name: "年払い1" },
       { recurringCostId: 4, name: "定額4" },
     ]);
@@ -101,5 +107,11 @@ describe("chargesToday（定期支出の引き落とし日当日。Issue #122）
     expect(
       ids(initialCostLines([monthly(7, "variable", 10), monthly(8, "occasional", 10)]), today),
     ).toEqual([]);
+  });
+
+  it("前回の精算日（初回はセットアップの日）が今日なら、今日の分は計算に入らないので返さない", () => {
+    const today = date(2026, 11, 25);
+    expect(ids(lines, today, today)).toEqual([]);
+    expect(ids(lines, today, date(2026, 11, 24))).toEqual([1, 4]);
   });
 });
