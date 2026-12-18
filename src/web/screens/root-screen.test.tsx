@@ -381,6 +381,23 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
             }),
           );
         }
+        if (url.endsWith("/api/budget-boxes")) {
+          return Promise.resolve(
+            Response.json({
+              budgetBoxes: [
+                { id: 1, kind: "weekday", name: "昼ごはん", dailyAmount: 600 },
+                { id: 2, kind: "period", name: "それ以外", cycleAmount: 38_000 },
+              ],
+            }),
+          );
+        }
+        if (url.endsWith("/api/cards")) {
+          return Promise.resolve(
+            Response.json({
+              cards: [{ id: 1, name: "楽天カード", archived: false }],
+            }),
+          );
+        }
         if (url.endsWith("/api/recurring-costs")) {
           return Promise.resolve(Response.json({ recurringCosts: [] }));
         }
@@ -440,16 +457,24 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
     fireEvent.click(screen.getByRole("button", { name: "ホーム" }));
     expect(screen.getAllByText("10,000円")).toHaveLength(2);
 
-    // 設定ハブと 4 つの設定画面への遷移
+    // 設定ハブと 6 つの設定画面への遷移
     fireEvent.click(screen.getByRole("button", { name: "設定" }));
-    expect(await screen.findByText("給料日 25日 ・ 月枠 0円 ・ 全額貯金")).toBeDefined();
+    expect(await screen.findByText("給料日 25日 ・ 全額貯金")).toBeDefined();
 
-    fireEvent.click(screen.getByRole("button", { name: /定期支出マスタ/ }));
+    fireEvent.click(screen.getByRole("button", { name: /予算の枠/ }));
+    expect(await screen.findByRole("heading", { name: "予算の枠" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "設定" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: /定期支出マスタ/ }));
     expect(await screen.findByRole("heading", { name: "定期支出マスタ" })).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "設定" }));
 
     fireEvent.click(await screen.findByRole("button", { name: /カテゴリ管理/ }));
     expect(await screen.findByRole("heading", { name: "カテゴリ管理" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "設定" }));
+
+    fireEvent.click(await screen.findByRole("button", { name: /カード/ }));
+    expect(await screen.findByRole("heading", { name: "カード" })).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "設定" }));
 
     fireEvent.click(await screen.findByRole("button", { name: /基本設定・配分ルール/ }));

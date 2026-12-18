@@ -4,6 +4,8 @@ import { useAppState } from "../state/session/use-app-state";
 import { EmptyState } from "../ui/feedback";
 import { FocusShell, type NavTab } from "../ui/shell";
 import { LoadingView, UnavailableView } from "../ui/status-view";
+import { BudgetBoxesScreen } from "./budget-boxes-screen";
+import { CardSettingsScreen } from "./card-settings-screen";
 import { CategorySettingsScreen } from "./category-settings-screen";
 import { CategorySetupScreen } from "./category-setup-screen";
 import { DashboardScreen } from "./dashboard-screen";
@@ -207,6 +209,16 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
         );
       }
 
+      if (path === "/settings/budget-boxes") {
+        return (
+          <BudgetBoxesScreen
+            onAppStateChanged={app.refresh}
+            onNavigate={onNavigate}
+            onNotSetUp={handleNotSetUp}
+          />
+        );
+      }
+
       if (path === "/settings/recurring-costs") {
         return (
           <RecurringCostsScreen
@@ -220,12 +232,15 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
       if (path === "/settings/categories") {
         return (
           <CategorySettingsScreen
-            externalLabel="その他"
             onAppStateChanged={app.refresh}
             onNavigate={onNavigate}
             onNotSetUp={handleNotSetUp}
           />
         );
+      }
+
+      if (path === "/settings/cards") {
+        return <CardSettingsScreen onNavigate={onNavigate} onNotSetUp={handleNotSetUp} />;
       }
 
       if (path === "/settings/general") {

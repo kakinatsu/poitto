@@ -100,9 +100,8 @@ describe("useRecurringCosts（定期支出マスタの状態管理）", () => {
     expect(result.current.archivedItems).toHaveLength(1);
     expect(result.current.dirty).toBe(false);
 
-    // 年払いの項目名だけ変更しても年額を変えなければサーバーの installment を維持。引き落とし日も変更できる
+    // 年払いの項目名と引き落とし日だけ変更しても年額を変えなければサーバーの installment を維持
     act(() => result.current.openEdit("existing-2"));
-    expect(result.current.editor?.chargeDayText).toBe("25");
     act(() => result.current.setEditorName("年払いクラウド改"));
     act(() => result.current.setEditorChargeDayText("27日"));
     act(() => expect(result.current.applyEditor()).toBe(true));
@@ -115,29 +114,36 @@ describe("useRecurringCosts（定期支出マスタの状態管理）", () => {
     act(() => expect(result.current.applyEditor()).toBe(true));
     expect(result.current.activeItems[1]?.installment).toBeNull();
 
-    // 追加検証：51 文字拒否・引き落とし日範囲外拒否・年額 0 円拒否
+    // 追加検証：51 文字拒否・年額 0 円拒否・引き落とし日未入力/範囲外拒否
     act(() => result.current.openAdd());
     act(() => result.current.setEditorName("あ".repeat(51)));
-    act(() => result.current.setEditorChargeDayText("32"));
     act(() => result.current.setEditorKind("annual_reserve"));
     act(() => result.current.setEditorAnnualAmountText("0"));
     act(() => expect(result.current.applyEditor()).toBe(false));
     expect(result.current.editor?.nameError).toContain("1〜50 文字");
-    expect(result.current.editor?.chargeDayError).toContain("1〜31");
     expect(result.current.editor?.annualAmountError).toContain("1 円以上");
+    expect(result.current.editor?.chargeDayError).toContain("1〜31");
+
+    act(() => result.current.setEditorChargeDayText("0"));
+    act(() => expect(result.current.applyEditor()).toBe(false));
+    expect(result.current.editor?.chargeDayError).toContain("1〜31");
+
+    act(() => result.current.setEditorChargeDayText("32"));
+    act(() => expect(result.current.applyEditor()).toBe(false));
+    expect(result.current.editor?.chargeDayError).toContain("1〜31");
 
     // 不定期（目安なし）と 50 文字の年払いを追加
     act(() => result.current.setEditorKind("occasional"));
     act(() => result.current.setEditorName("水道代"));
-    act(() => result.current.setEditorChargeDayText("15"));
     act(() => result.current.setEditorCostGroup("other"));
+    act(() => result.current.setEditorChargeDayText("２７"));
     act(() => result.current.setEditorReferenceAmountText(""));
     act(() => expect(result.current.applyEditor()).toBe(true));
 
     act(() => result.current.openAdd());
     act(() => result.current.setEditorName("あ".repeat(50)));
-    act(() => result.current.setEditorChargeDayText("31"));
     act(() => result.current.setEditorCostGroup("debt_minimum"));
+    act(() => result.current.setEditorChargeDayText("15"));
     act(() => result.current.setEditorKind("annual_reserve"));
     act(() => result.current.setEditorAnnualAmountText("12,000"));
     act(() => result.current.setEditorRenewalMonth(4));
@@ -161,7 +167,7 @@ describe("useRecurringCosts（定期支出マスタの状態管理）", () => {
     act(() => result.current.archiveItem("existing-3"));
     act(() => result.current.restoreItem("existing-3"));
 
-    // 保存時は既存の未変更アーカイブ（id=4）を送らず、編集・追加した chargeDay をそのまま送る
+    // 保存時は既存の未変更アーカイブ（id=4）を送らない
     await act(async () => {
       const ok = await result.current.save();
       expect(ok).toBe(true);
@@ -169,9 +175,10 @@ describe("useRecurringCosts（定期支出マスタの状態管理）", () => {
     const putCall = fetchMock.mock.calls.find(([, init]) => init?.method === "PUT");
     const sent = UpdateRecurringCostsRequest.parse(JSON.parse(String(putCall?.[1]?.body)));
     expect(sent.recurringCosts.some((item) => item.id === 4)).toBe(false);
-    expect(sent.recurringCosts.find((item) => item.id === 2)?.chargeDay).toBe(27);
-    expect(sent.recurringCosts.find((item) => item.name === "水道代")?.chargeDay).toBe(15);
     expect(sent.recurringCosts.find((item) => item.id === 1)?.archived).toBe(true);
+    expect(sent.recurringCosts.find((item) => item.id === 2)?.chargeDay).toBe(27);
+    expect(sent.recurringCosts.find((item) => item.name === "水道代")?.chargeDay).toBe(27);
+    expect(sent.recurringCosts.find((item) => item.name === "あ".repeat(50))?.chargeDay).toBe(15);
     expect(result.current.dirty).toBe(false);
     expect(result.current.savedNotice).toBe("定期支出を保存しました");
     expect(onSaved).toHaveBeenCalledTimes(1);

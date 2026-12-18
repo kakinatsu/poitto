@@ -297,9 +297,9 @@ export const useRecurringCosts = ({
       trimmedName === "" || trimmedName.length > NAME_MAX_LENGTH
         ? `項目名は 1〜${NAME_MAX_LENGTH} 文字で入れてください。`
         : null;
-    const parsedChargeDay = parseDayOfMonth(editor.chargeDayText);
+    const chargeDay = parseDayOfMonth(editor.chargeDayText);
     const chargeDayError =
-      parsedChargeDay === null ? "引き落とし日は 1〜31 の整数で入れてください（例：27）。" : null;
+      chargeDay === null ? "引き落とし日は 1〜31 の整数で入れてください（例：27）。" : null;
 
     let amountError: string | null = null;
     let annualAmountError: string | null = null;
@@ -362,8 +362,7 @@ export const useRecurringCosts = ({
 
     if (
       nameError !== null ||
-      parsedChargeDay === null ||
-      chargeDayError !== null ||
+      chargeDay === null ||
       amountError !== null ||
       annualAmountError !== null ||
       renewalMonthError !== null ||
@@ -388,7 +387,7 @@ export const useRecurringCosts = ({
                 ...item,
                 name: trimmedName,
                 costGroup: editor.costGroup,
-                chargeDay: parsedChargeDay,
+                chargeDay,
                 kind: editor.kind,
                 amount,
                 annualAmount,
@@ -410,7 +409,7 @@ export const useRecurringCosts = ({
           wasArchived: false,
           name: trimmedName,
           costGroup: editor.costGroup,
-          chargeDay: parsedChargeDay,
+          chargeDay,
           kind: editor.kind,
           amount,
           annualAmount,

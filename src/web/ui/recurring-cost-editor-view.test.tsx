@@ -36,7 +36,7 @@ const sampleActive = [
     id: null,
     name: "年払い新規",
     costGroup: "other" as const,
-    chargeDay: 1,
+    chargeDay: 31,
     kind: "annual_reserve" as const,
     amount: 0,
     annualAmount: 12_000,
@@ -102,8 +102,10 @@ describe("RecurringCostEditorView（定期支出マスタ・初回案内の表�
     render(<RecurringCostEditorView {...props} savedNotice="定期支出を保存しました" />);
 
     expect(screen.getByText("あ".repeat(50))).toBeDefined();
-    expect(screen.getByText("毎月 100,000,000円 ・ 毎月 27日引き落とし")).toBeDefined();
-    expect(screen.getByText("年額 5,000円（11月15日引き落とし）")).toBeDefined();
+    expect(screen.getByText("毎月 100,000,000円")).toBeDefined();
+    expect(screen.getByText("引き落とし日：毎月 27日")).toBeDefined();
+    expect(screen.getByText("年額 5,000円（11月更新）")).toBeDefined();
+    expect(screen.getByText("引き落とし日：11月15日")).toBeDefined();
     expect(screen.getByText("月割り積立 417円")).toBeDefined();
     expect(screen.getByText("月割り積立の目安：1,000円（保存時に確定）")).toBeDefined();
     expect(screen.getByText("未保存")).toBeDefined();
@@ -116,7 +118,7 @@ describe("RecurringCostEditorView（定期支出マスタ・初回案内の表�
 
     // アーカイブ済みの折りたたみを開いて復元
     fireEvent.click(screen.getByRole("button", { name: /アーカイブ済み/ }));
-    expect(screen.getByText("目安なし ・ 毎月 10日引き落とし")).toBeDefined();
+    expect(screen.getByText(/引き落とし日：毎月 10日/)).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "解約済みを復元" }));
     expect(props.onRestore).toHaveBeenCalledWith("existing-9");
   });
@@ -160,12 +162,13 @@ describe("RecurringCostEditorView（定期支出マスタ・初回案内の表�
     expect(screen.getByRole("dialog", { name: "定期支出を追加" })).toBeDefined();
     expect(screen.getByLabelText("更新月")).toBeDefined();
     expect(screen.getByRole("textbox", { name: "引き落とし日" })).toBeDefined();
+    expect(screen.getByText(/カード払いなら、カードで決済される日/)).toBeDefined();
     expect(screen.getByText("月割り積立の目安：1,000円（保存時に確定）")).toBeDefined();
 
     fireEvent.change(screen.getByRole("textbox", { name: "引き落とし日" }), {
-      target: { value: "25" },
+      target: { value: "28" },
     });
-    expect(props.onChangeChargeDayText).toHaveBeenCalledWith("25");
+    expect(props.onChangeChargeDayText).toHaveBeenCalledWith("28");
 
     fireEvent.click(screen.getByRole("button", { name: "あとで登録する" }));
     expect(props.onSkipOnboarding).toHaveBeenCalledTimes(1);

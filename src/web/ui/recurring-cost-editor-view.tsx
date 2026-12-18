@@ -91,17 +91,19 @@ const kindLabel = (kind: RecurringCostKindView): string => {
 const itemAmountSummary = (item: RecurringCostRowView): string => {
   switch (item.kind) {
     case "fixed":
-      return `毎月 ${formatYen(item.amount)} ・ 毎月 ${item.chargeDay}日引き落とし`;
+      return `毎月 ${formatYen(item.amount)}`;
     case "annual_reserve":
-      return `年額 ${formatYen(item.annualAmount)}（${item.renewalMonth}月${item.chargeDay}日引き落とし）`;
+      return `年額 ${formatYen(item.annualAmount)}（${item.renewalMonth}月更新）`;
     case "variable":
-    case "occasional": {
-      const refText =
-        item.referenceAmount !== null ? `目安 ${formatYen(item.referenceAmount)}` : "目安なし";
-      return `${refText} ・ 毎月 ${item.chargeDay}日引き落とし`;
-    }
+    case "occasional":
+      return item.referenceAmount !== null ? `目安 ${formatYen(item.referenceAmount)}` : "目安なし";
   }
 };
+
+const chargeDaySummary = (item: RecurringCostRowView): string =>
+  item.kind === "annual_reserve"
+    ? `引き落とし日：${item.renewalMonth}月${item.chargeDay}日`
+    : `引き落とし日：毎月 ${item.chargeDay}日`;
 
 type Props = {
   readonly mode: "settings" | "onboarding";
@@ -209,7 +211,7 @@ export const RecurringCostEditorView = (props: Props) => {
               毎月の決まった支払いを登録できます
             </h2>
             <Note>
-              家賃・光熱費・サブスク・借り入れや奨学金の最低返済額など、毎月の決まった支払い（口座引き落とし・カード払い）を登録します。スキップしてあとから「設定
+              家賃・光熱費・サブスク・借り入れや奨学金の最低返済額など、メイン口座から差し引く定期支出を登録します。スキップしてあとから「設定
               → 定期支出マスタ」でいつでも追加・編集できます。
             </Note>
           </Card>
@@ -235,6 +237,9 @@ export const RecurringCostEditorView = (props: Props) => {
                     </div>
                     <p className="break-words text-sm text-text tabular-nums">
                       {itemAmountSummary(item)}
+                    </p>
+                    <p className="break-words text-muted text-xs tabular-nums">
+                      {chargeDaySummary(item)}
                     </p>
                     {item.kind === "annual_reserve" ? (
                       <p className="break-words text-muted text-xs tabular-nums">
@@ -320,7 +325,7 @@ export const RecurringCostEditorView = (props: Props) => {
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-muted text-xs tabular-nums">
-                      {itemAmountSummary(item)}
+                      {`${itemAmountSummary(item)} ・ ${chargeDaySummary(item)}`}
                     </span>
                     <button
                       type="button"
@@ -444,7 +449,7 @@ export const RecurringCostEditorView = (props: Props) => {
                 placeholder="例：27"
                 inputMode="numeric"
                 suffix="日"
-                hint="1〜31 の整数（カード払いなら、カードで決済される日。その月にない日は月末日）"
+                hint="1〜31 日。カード払いなら、カードで決済される日を入れてください（その月にない日は月末日扱い）。"
                 value={props.editor.chargeDayText}
                 error={props.editor.chargeDayError}
                 disabled={props.saving}
