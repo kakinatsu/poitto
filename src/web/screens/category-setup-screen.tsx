@@ -1,9 +1,9 @@
-import { useCategorySetup } from "../state/categories/use-category-setup";
+import { type BudgetBoxOption, useCategorySetup } from "../state/categories/use-category-setup";
 import { CategorySetupView } from "../ui/category-setup-view";
 import { UnavailableView } from "../ui/status-view";
 
 export const CategorySetupScreen = ({
-  externalLabel,
+  budgetBoxes,
   existingCategoryCount,
   onDone,
   onSkip,
@@ -11,7 +11,7 @@ export const CategorySetupScreen = ({
   onNotSetUp,
   onReload,
 }: {
-  readonly externalLabel: string;
+  readonly budgetBoxes: readonly BudgetBoxOption[];
   readonly existingCategoryCount: number;
   readonly onDone: () => Promise<void>;
   /** あとで登録する（要件 §5.9：スキップして後から登録できる） */
@@ -20,7 +20,7 @@ export const CategorySetupScreen = ({
   readonly onNotSetUp: () => Promise<void>;
   readonly onReload: () => void;
 }) => {
-  const setup = useCategorySetup(onDone, onNotSetUp);
+  const setup = useCategorySetup(budgetBoxes, onDone, onNotSetUp);
 
   if (setup.unavailableError !== null) {
     return <UnavailableView message={setup.unavailableError} onRetry={() => void setup.retry()} />;
@@ -29,7 +29,7 @@ export const CategorySetupScreen = ({
   return (
     <CategorySetupView
       rows={setup.drafts}
-      externalLabel={externalLabel}
+      budgetBoxes={budgetBoxes}
       alreadyRegisteredCount={existingCategoryCount}
       newName={setup.newName}
       addError={setup.addError}
@@ -37,7 +37,7 @@ export const CategorySetupScreen = ({
       bannerReload={setup.bannerReload}
       submitting={setup.submitting}
       onToggle={setup.toggle}
-      onPaymentKind={setup.setPaymentKind}
+      onBudgetBox={setup.setBudgetBoxId}
       onNewName={setup.setNewName}
       onAdd={setup.add}
       onSubmit={() => void setup.submit()}

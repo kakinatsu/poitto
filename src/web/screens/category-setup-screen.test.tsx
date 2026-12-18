@@ -2,8 +2,8 @@ import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/re
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CategorySetupScreen } from "./category-setup-screen";
 
+afterEach(cleanup);
 afterEach(() => {
-  cleanup();
   vi.unstubAllGlobals();
 });
 
@@ -24,7 +24,10 @@ describe("CategorySetupScreen（初期カテゴリ登録画面の結合確認）
 
     render(
       <CategorySetupScreen
-        externalLabel="Suica"
+        budgetBoxes={[
+          { id: 1, kind: "weekday", name: "昼ごはん" },
+          { id: 2, kind: "period", name: "それ以外" },
+        ]}
         existingCategoryCount={0}
         onDone={onDone}
         onSkip={vi.fn()}

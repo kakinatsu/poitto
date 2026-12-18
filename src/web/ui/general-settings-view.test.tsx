@@ -12,9 +12,6 @@ const baseProps = () => ({
   paydayText: "25",
   reminderOffsetDaysText: "3",
   defaultSalaryText: "250000",
-  variableBudgetText: "50000",
-  dailyCapAmountText: "1000",
-  externalPaymentLabel: "Suica",
   shortcutDefaultCategoryId: 1,
   sweepRuleKind: "savings_only" as const,
   sweepLabel: "",
@@ -29,9 +26,6 @@ const baseProps = () => ({
   paydayError: null,
   reminderOffsetDaysError: null,
   defaultSalaryError: null,
-  variableBudgetError: null,
-  dailyCapAmountError: null,
-  externalPaymentLabelError: null,
   sweepLabelError: null,
   sweepFixedAmountError: null,
   sweepRatioError: null,
@@ -41,9 +35,6 @@ const baseProps = () => ({
   onChangePayday: vi.fn(),
   onChangeOffsetDays: vi.fn(),
   onChangeDefaultSalary: vi.fn(),
-  onChangeVariableBudget: vi.fn(),
-  onChangeDailyCapAmount: vi.fn(),
-  onChangeExternalPaymentLabel: vi.fn(),
   onChangeShortcutDefaultCategoryId: vi.fn(),
   onChangeSweepRuleKind: vi.fn(),
   onChangeSweepLabel: vi.fn(),
@@ -55,12 +46,13 @@ const baseProps = () => ({
 });
 
 describe("GeneralSettingsView（基本設定・配分ルールの表示部品）", () => {
-  it("次回精算適用・即時反映の注記と配分ルールの各モードを描画する", () => {
+  it("給料日・ショートカット・配分ルールの各モードを描画し、旧項目を出さない", () => {
     const props = baseProps();
     const { rerender } = render(<GeneralSettingsView {...props} />);
 
-    expect(screen.getByText(/変更は次回の精算から適用されます/)).toBeDefined();
-    expect(screen.getByText(/変更はホームに即時反映されます/)).toBeDefined();
+    expect(screen.queryByLabelText("変動費の月枠")).toBeNull();
+    expect(screen.queryByLabelText("1 日キャップ上限額（任意）")).toBeNull();
+    expect(screen.queryByLabelText("外部払いの表示名")).toBeNull();
     expect(screen.getByText(/総スイープ額の全額を貯金口座へ/)).toBeDefined();
     expect(screen.getByRole("option", { name: "あ".repeat(50) })).toBeDefined();
     expect(screen.getByRole("button", { name: "保存する" }).hasAttribute("disabled")).toBe(true);

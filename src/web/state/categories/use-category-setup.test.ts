@@ -1,22 +1,30 @@
 import { act, cleanup, renderHook } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { CATEGORIES_MAX, UpdateCategoriesRequest } from "../../../contract/category";
-import { useCategorySetup } from "./use-category-setup";
+import { type BudgetBoxOption, useCategorySetup } from "./use-category-setup";
 
 afterEach(() => {
   cleanup();
   vi.unstubAllGlobals();
 });
 
+const budgetBoxes: readonly BudgetBoxOption[] = [
+  { id: 10, kind: "weekday", name: "昼ごはん" },
+  { id: 20, kind: "period", name: "それ以外" },
+];
+
 describe("useCategorySetup（初期カテゴリ登録の状態管理）", () => {
-  it("候補の切り替え・追加の検証・PUT /api/categories の送信を行う", async () => {
+  it("候補の初期枠（昼ごはんのみ平日枠）と追加の検証・PUT /api/categories の送信を行う", async () => {
     const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(Response.json({ categories: [] })));
     vi.stubGlobal("fetch", fetchMock);
     const onDone = vi.fn<() => Promise<void>>(() => Promise.resolve());
     const onNotSetUp = vi.fn<() => Promise<void>>(() => Promise.resolve());
 
-    const { result } = renderHook(() => useCategorySetup(onDone, onNotSetUp));
+    const { result } = renderHook(() => useCategorySetup(budgetBoxes, onDone, onNotSetUp));
     expect(result.current.drafts).toHaveLength(7);
+    expect(result.current.drafts[0]).toEqual({ name: "昼ごはん", budgetBoxId: 10, selected: true });
+    expect(result.current.drafts[1]).toEqual({ name: "食費", budgetBoxId: 20, selected: true });
+    expect(result.current.drafts[5]).toEqual({ name: "交通費", budgetBoxId: 20, selected: true });
 
     // 名前検証（空・重複・50 文字超）
     act(() => result.current.setNewName("   "));
@@ -31,14 +39,15 @@ describe("useCategorySetup（初期カテゴリ登録の状態管理）", () => 
     act(() => result.current.add());
     expect(result.current.addError).toContain("1〜50 文字");
 
-    // 正常追加・チェック外し・支払方法変更
+    // 正常追加・チェック外し・属する枠の変更
     act(() => result.current.setNewName("趣味"));
     act(() => result.current.add());
     expect(result.current.addError).toBeNull();
     expect(result.current.drafts).toHaveLength(8);
+    expect(result.current.drafts[7]).toEqual({ name: "趣味", budgetBoxId: 20, selected: true });
 
     act(() => result.current.toggle(6)); // 予備を外す
-    act(() => result.current.setPaymentKind(0, "external"));
+    act(() => result.current.setBudgetBoxId(1, 10)); // 食費を昼ごはん枠に変更
 
     await act(async () => {
       await result.current.submit();
@@ -47,13 +56,15 @@ describe("useCategorySetup（初期カテゴリ登録の状態管理）", () => 
     const [, init] = fetchMock.mock.calls[0] ?? [];
     const sent = UpdateCategoriesRequest.parse(JSON.parse(String(init?.body)));
     expect(sent.categories).toHaveLength(7);
-    expect(sent.categories[0]).toMatchObject({ name: "食費", budgetBoxId: 2 });
-    expect(sent.categories[6]).toMatchObject({ name: "趣味", budgetBoxId: 2 });
+    expect(sent.categories[0]).toMatchObject({ name: "昼ごはん", budgetBoxId: 10 });
+    expect(sent.categories[1]).toMatchObject({ name: "食費", budgetBoxId: 10 });
+    expect(sent.categories[6]).toMatchObject({ name: "趣味", budgetBoxId: 20 });
     expect(onDone).toHaveBeenCalledTimes(1);
   });
 
-  it("0 件選択エラー、重複・競合バナー、NotSetUp、通信不能と再試行を分類する", async () => {
-    let mode: "duplicate" | "changed" | "not_set_up" | "offline" | "ok" = "duplicate";
+  it("0 件選択エラー、重複・競合・NotFound・NotSetUp、通信不能と再試行を分類する", async () => {
+    let mode: "duplicate" | "changed" | "missing_box" | "not_set_up" | "offline" | "ok" =
+      "duplicate";
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof fetch>(() => {
@@ -70,6 +81,11 @@ describe("useCategorySetup（初期カテゴリ登録の状態管理）", () => 
             Response.json({ error: { type: "CategoriesChanged" } }, { status: 409 }),
           );
         }
+        if (mode === "missing_box") {
+          return Promise.resolve(
+            Response.json({ error: { type: "NotFound", resource: "budget_box" } }, { status: 404 }),
+          );
+        }
         if (mode === "not_set_up") {
           return Promise.resolve(Response.json({ error: { type: "NotSetUp" } }, { status: 409 }));
         }
@@ -82,7 +98,7 @@ describe("useCategorySetup（初期カテゴリ登録の状態管理）", () => 
 
     const onDone = vi.fn<() => Promise<void>>(() => Promise.resolve());
     const onNotSetUp = vi.fn<() => Promise<void>>(() => Promise.resolve());
-    const { result } = renderHook(() => useCategorySetup(onDone, onNotSetUp));
+    const { result } = renderHook(() => useCategorySetup(budgetBoxes, onDone, onNotSetUp));
 
     // 全解除すると送信前にエラー
     for (let i = 0; i < 7; i += 1) {
@@ -108,6 +124,13 @@ describe("useCategorySetup（初期カテゴリ登録の状態管理）", () => 
     expect(result.current.bannerError).toContain("古くなっています");
     expect(result.current.bannerReload).toBe(true);
 
+    mode = "missing_box";
+    await act(async () => {
+      await result.current.submit();
+    });
+    expect(result.current.bannerError).toContain("対象が見つかりません");
+    expect(result.current.bannerReload).toBe(true);
+
     mode = "not_set_up";
     await act(async () => {
       await result.current.submit();
@@ -130,6 +153,7 @@ describe("useCategorySetup（初期カテゴリ登録の状態管理）", () => 
   it(`カテゴリ上限（${CATEGORIES_MAX} 件）を超えると追加できない`, () => {
     const { result } = renderHook(() =>
       useCategorySetup(
+        budgetBoxes,
         () => Promise.resolve(),
         () => Promise.resolve(),
       ),

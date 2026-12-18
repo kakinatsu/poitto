@@ -61,9 +61,11 @@ export const RecordsScreen = ({ dashboard, onNavigate, onTab, refreshApp }: Prop
           key={date}
           date={date}
           rows={rows.map((row) => ({
-            ...row,
+            id: row.id,
+            amount: row.amount,
+            pointsUsed: row.pointsUsed,
+            memo: row.memo,
             label: data.categories.find((c) => c.id === row.categoryId)?.name ?? "不明なカテゴリ",
-            payment: null,
             shortcut: row.source === "shortcut",
             onClick: () => setEditing(row),
           }))}
@@ -75,6 +77,7 @@ export const RecordsScreen = ({ dashboard, onNavigate, onTab, refreshApp }: Prop
             row={editing}
             dashboard={dashboard}
             categories={data.categories}
+            settlementStep3Done={data.settlementStep3Done}
             onBusy={setBusy}
             onReload={() => void refresh()}
             onTransition={transition}

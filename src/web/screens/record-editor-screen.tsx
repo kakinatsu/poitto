@@ -51,6 +51,7 @@ type Props = {
   row: RecordRow;
   dashboard: DashboardData;
   categories: readonly ActiveCategory[];
+  settlementStep3Done: boolean;
   onDone: () => void;
   onTransition: (to: string) => void;
   onReload: () => void;
@@ -61,6 +62,7 @@ export const RecordEditorScreen = ({
   visible = true,
   dashboard,
   categories,
+  settlementStep3Done,
   onDone,
   onTransition,
   onReload,
@@ -86,8 +88,21 @@ export const RecordEditorScreen = ({
     return failure;
   return (
     <>
+      {settlementStep3Done ? (
+        <Banner tone="warning" message="精算中です。変更すると、残高を写し直す必要があります" />
+      ) : null}
       {form.failure?.pattern === "banner" ? failure : null}
       <YenField label="金額" value={form.amount} onChange={form.setAmount} disabled={form.busy} />
+      <TextField
+        label="使ったポイント（任意）"
+        placeholder="例：200"
+        inputMode="numeric"
+        suffix="ポイント"
+        hint="金額にはポイントを引いた額を入れます（例：1,200円の買い物で 200ポイント使ったら、金額 1,000円）"
+        value={form.points}
+        onChange={form.setPoints}
+        disabled={form.busy}
+      />
       <ChipGroup
         legend="カテゴリ"
         options={categories

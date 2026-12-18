@@ -3,18 +3,12 @@ import { CategorySettingsView } from "../ui/category-settings-view";
 import { LoadingView, UnavailableView } from "../ui/status-view";
 
 type Props = {
-  readonly externalLabel: string;
   readonly onAppStateChanged: () => Promise<void>;
   readonly onNavigate: (to: string, replace?: boolean) => void;
   readonly onNotSetUp: () => Promise<void>;
 };
 
-export const CategorySettingsScreen = ({
-  externalLabel,
-  onAppStateChanged,
-  onNavigate,
-  onNotSetUp,
-}: Props) => {
+export const CategorySettingsScreen = ({ onAppStateChanged, onNavigate, onNotSetUp }: Props) => {
   const settings = useCategorySettings({ onAppStateChanged, onNotSetUp });
 
   if (settings.unavailableOverlay !== null) {
@@ -41,7 +35,7 @@ export const CategorySettingsScreen = ({
 
   return (
     <CategorySettingsView
-      externalLabel={externalLabel}
+      budgetBoxes={settings.budgetBoxes}
       activeItems={settings.activeItems}
       archivedItems={settings.archivedItems}
       dirty={settings.dirty}
@@ -58,9 +52,7 @@ export const CategorySettingsScreen = ({
       onOpenEdit={settings.openEdit}
       onCloseEditor={settings.closeEditor}
       onChangeName={settings.setEditorName}
-      onChangePaymentKind={settings.setEditorPaymentKind}
-      onChangeCycleLimitText={settings.setEditorCycleLimitText}
-      onChangeCountsTowardDailyCap={settings.setEditorCountsTowardDailyCap}
+      onChangeBudgetBoxId={settings.setEditorBudgetBoxId}
       onApplyEditor={() => {
         settings.applyEditor();
       }}

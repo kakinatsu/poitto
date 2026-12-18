@@ -17,6 +17,7 @@ export type RecurringCostRowView = {
   readonly id: number | null;
   readonly name: string;
   readonly costGroup: CostGroupView;
+  readonly chargeDay: number;
   readonly kind: RecurringCostKindView;
   readonly amount: number;
   readonly annualAmount: number;
@@ -29,6 +30,7 @@ export type RecurringCostEditorView = {
   readonly mode: "add" | "edit";
   readonly name: string;
   readonly costGroup: CostGroupView;
+  readonly chargeDayText: string;
   readonly kind: RecurringCostKindView;
   readonly amountText: string;
   readonly annualAmountText: string;
@@ -37,6 +39,7 @@ export type RecurringCostEditorView = {
   readonly originalAnnualAmount: number | null;
   readonly originalInstallment: number | null;
   readonly nameError: string | null;
+  readonly chargeDayError: string | null;
   readonly amountError: string | null;
   readonly annualAmountError: string | null;
   readonly renewalMonthError: string | null;
@@ -97,6 +100,11 @@ const itemAmountSummary = (item: RecurringCostRowView): string => {
   }
 };
 
+const chargeDaySummary = (item: RecurringCostRowView): string =>
+  item.kind === "annual_reserve"
+    ? `引き落とし日：${item.renewalMonth}月${item.chargeDay}日`
+    : `引き落とし日：毎月 ${item.chargeDay}日`;
+
 type Props = {
   readonly mode: "settings" | "onboarding";
   readonly activeItems: readonly RecurringCostRowView[];
@@ -117,6 +125,7 @@ type Props = {
   readonly onCloseEditor: () => void;
   readonly onChangeName: (name: string) => void;
   readonly onChangeCostGroup: (group: CostGroupView) => void;
+  readonly onChangeChargeDayText: (text: string) => void;
   readonly onChangeKind: (kind: RecurringCostKindView) => void;
   readonly onChangeAmountText: (text: string) => void;
   readonly onChangeAnnualAmountText: (text: string) => void;
@@ -202,7 +211,7 @@ export const RecurringCostEditorView = (props: Props) => {
               毎月の決まった支払いを登録できます
             </h2>
             <Note>
-              家賃・光熱費・サブスク・借り入れや奨学金の最低返済額など、メイン口座から差し引く定期支出を登録します。スキップしてあとから「設定
+              家賃・光熱費・サブスク・借り入れや奨学金の最低返済額など、毎月の決まった支払い（口座引き落とし・カード払い）を登録します。スキップしてあとから「設定
               → 定期支出マスタ」でいつでも追加・編集できます。
             </Note>
           </Card>
@@ -228,6 +237,9 @@ export const RecurringCostEditorView = (props: Props) => {
                     </div>
                     <p className="break-words text-sm text-text tabular-nums">
                       {itemAmountSummary(item)}
+                    </p>
+                    <p className="break-words text-muted text-xs tabular-nums">
+                      {chargeDaySummary(item)}
                     </p>
                     {item.kind === "annual_reserve" ? (
                       <p className="break-words text-muted text-xs tabular-nums">
@@ -313,7 +325,7 @@ export const RecurringCostEditorView = (props: Props) => {
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-muted text-xs tabular-nums">
-                      {itemAmountSummary(item)}
+                      {`${itemAmountSummary(item)} ・ ${chargeDaySummary(item)}`}
                     </span>
                     <button
                       type="button"
@@ -431,6 +443,18 @@ export const RecurringCostEditorView = (props: Props) => {
                   onChange={props.onChangeReferenceAmountText}
                 />
               ) : null}
+
+              <TextField
+                label="引き落とし日"
+                placeholder="例：27"
+                inputMode="numeric"
+                suffix="日"
+                hint="1〜31 日。カード払いなら、カードで決済される日を入れてください（その月にない日は月末日扱い）。"
+                value={props.editor.chargeDayText}
+                error={props.editor.chargeDayError}
+                disabled={props.saving}
+                onChange={props.onChangeChargeDayText}
+              />
 
               <div className="flex gap-2">
                 <Button variant="secondary" onClick={props.onCloseEditor} disabled={props.saving}>

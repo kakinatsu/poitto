@@ -17,7 +17,7 @@ const requestUrl = (input: RequestInfo | URL): string =>
   typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
 
 describe("useSettingsHub（設定ハブの要約取得）", () => {
-  it("設定・カテゴリ件数・定期支出件数を集計する", async () => {
+  it("設定・予算の枠・カテゴリ件数・定期支出件数・カード件数を集計する", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof fetch>((input) => {
@@ -34,22 +34,33 @@ describe("useSettingsHub（設定ハブの要約取得）", () => {
             }),
           );
         }
+        if (url.endsWith("/api/budget-boxes")) {
+          return Promise.resolve(
+            Response.json({
+              budgetBoxes: [
+                { id: 1, kind: "weekday", name: "昼ごはん", dailyAmount: 600 },
+                { id: 2, kind: "period", name: "それ以外", cycleAmount: 38_000 },
+              ],
+            }),
+          );
+        }
         if (url.endsWith("/api/categories")) {
           return Promise.resolve(
             Response.json({
               categories: [
-                {
-                  id: 1,
-                  name: "食費",
-                  budgetBoxId: 1,
-                  archived: false,
-                },
-                {
-                  id: 2,
-                  name: "旧",
-                  budgetBoxId: 1,
-                  archived: true,
-                },
+                { id: 1, name: "食費", budgetBoxId: 2, archived: false },
+                { id: 2, name: "旧", budgetBoxId: 2, archived: true },
+              ],
+            }),
+          );
+        }
+        if (url.endsWith("/api/cards")) {
+          return Promise.resolve(
+            Response.json({
+              cards: [
+                { id: 1, name: "楽天カード", archived: false },
+                { id: 2, name: "三井住友", archived: false },
+                { id: 3, name: "旧カード", archived: true },
               ],
             }),
           );
@@ -75,10 +86,13 @@ describe("useSettingsHub（設定ハブの要約取得）", () => {
     const { result } = renderHook(() => useSettingsHub(), { wrapper });
     await waitFor(() => expect(result.current.state.kind).toBe("ready"));
     if (result.current.state.kind === "ready") {
+      expect(result.current.state.budgetBoxes).toHaveLength(2);
       expect(result.current.state.activeCategoryCount).toBe(1);
       expect(result.current.state.archivedCategoryCount).toBe(1);
       expect(result.current.state.activeRecurringCostCount).toBe(1);
       expect(result.current.state.archivedRecurringCostCount).toBe(0);
+      expect(result.current.state.activeCardCount).toBe(2);
+      expect(result.current.state.archivedCardCount).toBe(1);
     }
   });
 
