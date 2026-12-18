@@ -88,6 +88,7 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
     case "not_set_up":
       return (
         <SetupScreen
+          today={state.today}
           onDone={async () => {
             setPendingPathAfterSetup("/setup/categories");
             await app.refresh();
@@ -108,7 +109,11 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
       if (path === "/setup/categories") {
         return (
           <CategorySetupScreen
-            externalLabel="その他"
+            budgetBoxes={state.dashboard.boxes.map((box) => ({
+              id: box.budgetBoxId,
+              kind: box.kind,
+              name: box.name,
+            }))}
             existingCategoryCount={state.categories.length}
             onDone={async () => {
               await app.refresh();

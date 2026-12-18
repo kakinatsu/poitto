@@ -59,6 +59,55 @@ export const formatInstantDate = (isoInstant: string): string => {
   return `${year}年${month}月${day}日(${weekday})`;
 };
 
+const pad2 = (n: number): string => String(n).padStart(2, "0");
+
+/** HTTP Date ヘッダー等の日時文字列を JST の `YYYY-MM-DD` に読む。読めなければ null */
+export const parseHttpDateToJstDate = (httpDate: string): string | null => {
+  const timestampMs = Date.parse(httpDate);
+  if (Number.isNaN(timestampMs)) {
+    return null;
+  }
+  const jst = new Date(timestampMs + JST_OFFSET_MS);
+  return `${jst.getUTCFullYear()}-${pad2(jst.getUTCMonth() + 1)}-${pad2(jst.getUTCDate())}`;
+};
+
+const INITIAL_REMINDER_OFFSET_DAYS = 3;
+const MS_PER_DAY = 24 * 60 * 60 * 1000;
+
+const daysInUtcMonth = (year: number, month: number): number =>
+  new Date(Date.UTC(year, month, 0)).getUTCDate();
+
+const toIsoUtc = (timestampMs: number): string => {
+  const d = new Date(timestampMs);
+  return `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
+};
+
+/**
+ * 初回セットアップ 5 問目の日割り初期値用に、今日と給料日から初回サイクルの日数と次回精算目安日を計算する
+ * （要件 §5.9・§6、ui-design §6.1・§7.2）。
+ */
+export const estimateFirstCyclePeriod = (
+  todayIso: string,
+  payday: number,
+): { readonly days: number; readonly targetDate: string } => {
+  const { year, month, day } = parseIsoParts(todayIso);
+  const todayMs = Date.UTC(year, month - 1, day);
+  const thisMonthPaydayDay = Math.min(payday, daysInUtcMonth(year, month));
+  const thisMonthPaydayMs = Date.UTC(year, month - 1, thisMonthPaydayDay);
+  const nextMonthYear = month === 12 ? year + 1 : year;
+  const nextMonthNumber = month === 12 ? 1 : month + 1;
+  const nextMonthPaydayDay = Math.min(payday, daysInUtcMonth(nextMonthYear, nextMonthNumber));
+  const nextPaydayMs =
+    thisMonthPaydayMs > todayMs
+      ? thisMonthPaydayMs
+      : Date.UTC(nextMonthYear, nextMonthNumber - 1, nextMonthPaydayDay);
+  const targetMs = nextPaydayMs + INITIAL_REMINDER_OFFSET_DAYS * MS_PER_DAY;
+  return {
+    days: Math.round((targetMs - todayMs) / MS_PER_DAY),
+    targetDate: toIsoUtc(targetMs),
+  };
+};
+
 /**
  * 給料日の入力を、毎月の日（1〜31）に読む。前後の空白・全角数字・末尾の「日」を受け付ける（例：`"25日"` → 25）。
  * 読めないか範囲の外なら null

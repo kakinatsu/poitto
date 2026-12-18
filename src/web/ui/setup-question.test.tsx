@@ -4,57 +4,144 @@ import { SetupQuestion } from "./setup-question";
 
 afterEach(cleanup);
 
-describe("SetupQuestion（初回セットアップ 4 問の表示部品）", () => {
+const baseProps = () => ({
+  kind: "payday" as const,
+  number: 1,
+  total: 6,
+  value: "25",
+  proration: null,
+  places: { main: "0", debit: "0", suica: "0", paypay: "0", cash: "0" },
+  placeErrors: { main: null, debit: null, suica: null, paypay: null, cash: null },
+  cards: [],
+  canAddCard: true,
+  maxCards: 10,
+  fieldError: null,
+  bannerError: null,
+  submitting: false,
+  onChange: vi.fn(),
+  onChangePlace: vi.fn(),
+  onAddCard: vi.fn(),
+  onRemoveCard: vi.fn(),
+  onChangeCardName: vi.fn(),
+  onChangeCardUnpaid: vi.fn(),
+  onBack: vi.fn(),
+  onNext: vi.fn(),
+});
+
+describe("SetupQuestion（初回セットアップ 6 問の表示部品）", () => {
   it("1 問目では戻るボタンを出さず、次へで onNext を呼ぶ", () => {
-    const onNext = vi.fn();
-    render(
-      <SetupQuestion
-        kind="payday"
-        number={1}
-        total={4}
-        value="25"
-        budgetText=""
-        fieldError={null}
-        bannerError={null}
-        submitting={false}
-        onChange={vi.fn()}
-        onBack={vi.fn()}
-        onNext={onNext}
-      />,
-    );
+    const props = baseProps();
+    render(<SetupQuestion {...props} />);
 
     expect(screen.getByRole("heading", { name: "給料日は毎月何日ですか？" })).toBeDefined();
     expect(screen.queryByRole("button", { name: "戻る" })).toBeNull();
-    expect(screen.getByText("Step 1 / 4")).toBeDefined();
+    expect(screen.getByText("Step 1 / 6")).toBeDefined();
+    expect(screen.getByText("はじめに 6 つだけ質問します（1 / 6）")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "次へ" }));
-    expect(onNext).toHaveBeenCalledTimes(1);
+    expect(props.onNext).toHaveBeenCalledTimes(1);
   });
 
-  it("4 問目では 3 問目の金額注記・戻るボタン・エラー・送信中表示を出す", () => {
-    const onBack = vi.fn();
+  it("5 問目では日割り計算の根拠または調整案内を出す", () => {
+    const props = baseProps();
     render(
       <SetupQuestion
-        kind="balance"
-        number={4}
-        total={4}
-        value="50000"
-        budgetText="50000"
-        fieldError="0 円以上 1 億円以下の整数で入れてください"
+        {...props}
+        kind="firstCycleOther"
+        number={5}
+        value="22800"
+        proration={{
+          days: 18,
+          targetDate: "2026-12-28",
+          cycleAmount: 38_000,
+          amount: 22_800,
+        }}
+      />,
+    );
+    expect(screen.getByText(/月の途中から始めるので、日割りしています/)).toBeDefined();
+    expect(screen.getByText(/12\/28.*18 日分.*38,000円.*22,800円/)).toBeDefined();
+
+    cleanup();
+    render(<SetupQuestion {...props} kind="firstCycleOther" number={5} value="38000" />);
+    expect(screen.getByText(/日割りした額に調整してください/)).toBeDefined();
+  });
+
+  it("6 問目では 5 つの場所・カードの追加削除・上限・エラー・送信中表示を扱う", () => {
+    const props = baseProps();
+    const longCardName = "あ".repeat(50);
+    render(
+      <SetupQuestion
+        {...props}
+        kind="balances"
+        number={6}
+        places={{
+          main: "100000000",
+          debit: "20000",
+          suica: "0",
+          paypay: "0",
+          cash: "3000",
+        }}
+        placeErrors={{
+          main: "メイン口座エラー",
+          debit: null,
+          suica: null,
+          paypay: null,
+          cash: null,
+        }}
+        cards={[
+          {
+            key: "card-1",
+            name: longCardName,
+            unpaidText: "40000",
+            nameError: null,
+            unpaidError: "未払いエラー",
+          },
+        ]}
+        canAddCard={false}
         bannerError="保存に失敗しました"
-        submitting={true}
-        onChange={vi.fn()}
-        onBack={onBack}
-        onNext={vi.fn()}
+        submitting={false}
       />,
     );
 
-    expect(screen.getByText(/前の質問の 50,000円 で始めます/)).toBeDefined();
-    expect(
-      screen
-        .getAllByRole("alert")
-        .map((el) => el.textContent)
-        .join(" "),
-    ).toContain("保存に失敗しました");
+    expect(screen.getByRole("textbox", { name: "メイン口座" })).toBeDefined();
+    expect(screen.getByRole("textbox", { name: "デビット口座" })).toBeDefined();
+    expect(screen.getByRole("textbox", { name: "Suica" })).toBeDefined();
+    expect(screen.getByRole("textbox", { name: "PayPay" })).toBeDefined();
+    expect(screen.getByRole("textbox", { name: "現金" })).toBeDefined();
+    expect(screen.getByText(/次回請求額.*未確定の利用額/)).toBeDefined();
+    expect(screen.getByDisplayValue(longCardName)).toBeDefined();
+    expect(screen.getByText("カードは最大 10 枚まで登録できます。")).toBeDefined();
+    expect(screen.getByRole("button", { name: "カードを追加" }).hasAttribute("disabled")).toBe(
+      true,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "カード 1 を削除" }));
+    expect(props.onRemoveCard).toHaveBeenCalledWith("card-1");
+
+    fireEvent.change(screen.getByRole("textbox", { name: "メイン口座" }), {
+      target: { value: "50000" },
+    });
+    expect(props.onChangePlace).toHaveBeenCalledWith("main", "50000");
+
+    fireEvent.change(screen.getByRole("textbox", { name: "カード名" }), {
+      target: { value: "別カード" },
+    });
+    expect(props.onChangeCardName).toHaveBeenCalledWith("card-1", "別カード");
+
+    fireEvent.change(screen.getByRole("textbox", { name: "未払い合計" }), {
+      target: { value: "10000" },
+    });
+    expect(props.onChangeCardUnpaid).toHaveBeenCalledWith("card-1", "10000");
+
+    const alerts = screen
+      .getAllByRole("alert")
+      .map((el) => el.textContent)
+      .join(" ");
+    expect(alerts).toContain("保存に失敗しました");
+    expect(alerts).toContain("メイン口座エラー");
+    expect(alerts).toContain("未払いエラー");
+
+    cleanup();
+    render(<SetupQuestion {...props} kind="balances" number={6} submitting={true} />);
     expect(screen.getByRole("button", { name: "戻る" }).hasAttribute("disabled")).toBe(true);
     expect(screen.getByRole("button", { name: "登録しています…" }).hasAttribute("disabled")).toBe(
       true,

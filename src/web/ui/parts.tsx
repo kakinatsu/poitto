@@ -125,8 +125,8 @@ export const TextField = ({
         <input
           id={inputId}
           className={`min-h-11 w-full min-w-0 rounded-control border bg-surface px-3 py-2 text-base text-text disabled:bg-surface-subtle disabled:opacity-50 ${
-            error !== null ? "border-danger" : "border-border-strong"
-          }`}
+            inputMode === "numeric" ? "tabular-nums " : ""
+          }${error !== null ? "border-danger" : "border-border-strong"}`}
           value={value}
           placeholder={placeholder}
           inputMode={inputMode}
