@@ -75,7 +75,7 @@ type MockDraft = {
           )[];
         };
         readonly needsUnrecordedConfirmation: boolean;
-        readonly annualChargesToday: readonly {
+        readonly chargesToday: readonly {
           readonly recurringCostId: number;
           readonly name: string;
         }[];
@@ -175,7 +175,7 @@ const readyPreview = {
     ],
   },
   needsUnrecordedConfirmation: false,
-  annualChargesToday: [],
+  chargesToday: [],
 };
 
 describe("SettlementWizardScreen（画面操作とエラー表示パターンの結合確認）", () => {

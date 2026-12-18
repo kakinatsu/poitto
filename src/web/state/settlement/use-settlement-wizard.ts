@@ -88,8 +88,8 @@ export type CompleteConfirmState = {
   readonly lowVariableWarnings: readonly LowVariableItem[];
   readonly samePayPeriod: boolean;
   readonly unrecordedAmount: number | null;
-  /** 今日が更新月の引き落とし日に当たる年払いの項目名（Issue #122。画面だけの確認） */
-  readonly annualChargeNames: readonly string[];
+  /** 今日が引き落とし日に当たる定期支出の項目名（Issue #122。画面だけの確認） */
+  readonly chargeTodayNames: readonly string[];
 };
 
 const INPUT_AMOUNT_ERROR = "0 円以上 1 億円以下の整数で入れてください（例：250,000）。";
@@ -174,8 +174,8 @@ export const useSettlementWizard = (
   const [dirtyStep, setDirtyStep] = useState<InputStep | null>(null);
 
   const [acknowledged, setAcknowledged] = useState<SettlementAcknowledged>(NO_ACK);
-  // 年払いの引き落とし日当日の確認は、サーバーへ送らない画面だけの同意（Issue #122）
-  const [annualChargeConfirmed, setAnnualChargeConfirmed] = useState(false);
+  // 定期支出の引き落とし日当日の確認は、サーバーへ送らない画面だけの同意（Issue #122）
+  const [chargeTodayConfirmed, setChargeTodayConfirmed] = useState(false);
   const [startConfirmOpen, setStartConfirmOpen] = useState(false);
   const [completeConfirm, setCompleteConfirm] = useState<CompleteConfirmState | null>(null);
   const [completeBlockingErrors, setCompleteBlockingErrors] = useState<
@@ -223,7 +223,7 @@ export const useSettlementWizard = (
   const markEdited = (step: InputStep, options?: { readonly resetLowVariable?: boolean }) => {
     setDirtyStep(step);
     clearBanners();
-    setAnnualChargeConfirmed(false);
+    setChargeTodayConfirmed(false);
     setAcknowledged((current) => ({
       ...current,
       unrecorded: false,
@@ -255,7 +255,7 @@ export const useSettlementWizard = (
           lowVariableWarnings: action.lowVariableWarnings,
           samePayPeriod: action.samePayPeriod,
           unrecordedAmount: action.unrecordedAmount,
-          annualChargeNames: [],
+          chargeTodayNames: [],
         });
         break;
       case "transition":
@@ -566,7 +566,7 @@ export const useSettlementWizard = (
   /**
    * 「精算を確定する」。送る前に、画面で確かめることがあればダイアログを出す（ui-design §6.6 Step 4）。
    * - 見込みが記録漏れの確認を求めていて未同意（判定はサーバーの needsUnrecordedConfirmation）
-   * - 今日が年払いの引き落とし日に当たる項目があり、まだ確かめていない（判定はサーバーの annualChargesToday）
+   * - 今日が引き落とし日に当たる定期支出があり、まだ確かめていない（判定はサーバーの chargesToday）
    */
   const requestComplete = async () => {
     if (busy || draft === null || draft.preview.kind !== "ready") {
@@ -574,15 +574,15 @@ export const useSettlementWizard = (
     }
     const { preview } = draft;
     const askUnrecorded = preview.needsUnrecordedConfirmation && !acknowledged.unrecorded;
-    const annualChargeNames = annualChargeConfirmed
+    const chargeTodayNames = chargeTodayConfirmed
       ? []
-      : preview.annualChargesToday.map((item) => item.name);
-    if (askUnrecorded || annualChargeNames.length > 0) {
+      : preview.chargesToday.map((item) => item.name);
+    if (askUnrecorded || chargeTodayNames.length > 0) {
       setCompleteConfirm({
         lowVariableWarnings: [],
         samePayPeriod: false,
         unrecordedAmount: askUnrecorded ? preview.result.unrecordedAmount : null,
-        annualChargeNames,
+        chargeTodayNames,
       });
       return;
     }
@@ -600,8 +600,8 @@ export const useSettlementWizard = (
       unrecorded: completeConfirm.unrecordedAmount !== null,
     });
     setAcknowledged(nextAck);
-    if (completeConfirm.annualChargeNames.length > 0) {
-      setAnnualChargeConfirmed(true);
+    if (completeConfirm.chargeTodayNames.length > 0) {
+      setChargeTodayConfirmed(true);
     }
     setCompleteConfirm(null);
     void submitComplete(nextAck);
@@ -734,7 +734,7 @@ export const useSettlementWizard = (
     setCompleteBlockingErrors(null);
     // 取り消した精算の同意は引き継がない。下書きを確かめ直してから確定させる
     setAcknowledged(NO_ACK);
-    setAnnualChargeConfirmed(false);
+    setChargeTodayConfirmed(false);
     hydrateFromDraft(result.value, clampDraftStep(result.value.currentStep));
     setStatusNotice("直近の精算を取り消して下書きに戻しました。");
     setBusy(false);

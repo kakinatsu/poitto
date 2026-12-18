@@ -1446,7 +1446,7 @@ no additional properties
 
   **One of:**
   - `object`, no additional properties
-    - **`annualChargesToday` (required)**: `array`
+    - **`chargesToday` (required)**: `array`
 
       **Items:**
 
@@ -1670,7 +1670,7 @@ no additional properties
 
   **One of:**
   - `object`, no additional properties
-    - **`annualChargesToday` (required)**: `array`
+    - **`chargesToday` (required)**: `array`
 
       **Items:**
 
@@ -1900,7 +1900,7 @@ no additional properties
 
   **One of:**
   - `object`, no additional properties
-    - **`annualChargesToday` (required)**: `array`
+    - **`chargesToday` (required)**: `array`
 
       **Items:**
 
@@ -2175,7 +2175,7 @@ no additional properties
 
   **One of:**
   - `object`, no additional properties
-    - **`annualChargesToday` (required)**: `array`
+    - **`chargesToday` (required)**: `array`
 
       **Items:**
 

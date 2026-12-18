@@ -37,7 +37,7 @@ const readyPreview = (needsUnrecordedConfirmation: boolean) => ({
   kind: "ready" as const,
   result: readyResult,
   needsUnrecordedConfirmation,
-  annualChargesToday: [],
+  chargesToday: [],
 });
 
 const baseDraft = (overrides?: Partial<SettlementDraftResponse>): SettlementDraftResponse => ({
@@ -267,7 +267,7 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
       lowVariableWarnings: [],
       samePayPeriod: false,
       unrecordedAmount: 2000,
-      annualChargeNames: [],
+      chargeTodayNames: [],
     });
     expect(bodiesOf(fetchMock, "/complete")).toEqual([]);
 
@@ -331,12 +331,12 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
     ]);
   });
 
-  it("今日が年払いの引き落とし日なら、記録漏れの確認と同じダイアログで確かめさせ、同意は記録漏れだけ送る（Issue #122）", async () => {
+  it("今日が定期支出の引き落とし日なら、記録漏れの確認と同じダイアログで確かめさせ、同意は記録漏れだけ送る（Issue #122）", async () => {
     const annualDraft = (needsUnrecordedConfirmation: boolean) =>
       readyDraft(needsUnrecordedConfirmation, {
         preview: {
           ...readyPreview(needsUnrecordedConfirmation),
-          annualChargesToday: [{ recurringCostId: 3, name: "年払いクラウド" }],
+          chargesToday: [{ recurringCostId: 3, name: "年払いクラウド" }],
         },
       });
     const fetchMock = vi.fn<typeof fetch>((input) => {
@@ -355,20 +355,20 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
       lowVariableWarnings: [],
       samePayPeriod: false,
       unrecordedAmount: 2000,
-      annualChargeNames: ["年払いクラウド"],
+      chargeTodayNames: ["年払いクラウド"],
     });
     await act(async () => {
       result.current.confirmCompleteDialog();
     });
     await waitFor(() => expect(result.current.completeConfirm?.samePayPeriod).toBe(true));
-    // サーバーには年払いの同意を送らない（契約に無い）
+    // サーバーには引き落とし日当日の同意を送らない（契約に無い）
     expect(bodiesOf(fetchMock, "/complete")).toEqual([
       { acknowledged: { lowVariable: false, samePayPeriod: false, unrecorded: true } },
     ]);
-    // サーバーから来た確認には、年払いを重ねて出さない
-    expect(result.current.completeConfirm?.annualChargeNames).toEqual([]);
+    // サーバーから来た確認には、引き落とし日当日の確認を重ねて出さない
+    expect(result.current.completeConfirm?.chargeTodayNames).toEqual([]);
 
-    // いったん確かめたら、もう一度押しても年払いは聞かない。Step 1〜3 を編集したら聞き直す
+    // いったん確かめたら、もう一度押しても引き落とし日当日は聞かない。Step 1〜3 を編集したら聞き直す
     act(() => result.current.cancelCompleteDialog());
     await act(() => result.current.nextStep());
     expect(bodiesOf(fetchMock, "/complete")).toHaveLength(2);
@@ -378,7 +378,7 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
     act(() => result.current.setBalanceText("cash", "0"));
     await act(() => result.current.goToStep(4));
     await act(() => result.current.nextStep());
-    expect(result.current.completeConfirm?.annualChargeNames).toEqual(["年払いクラウド"]);
+    expect(result.current.completeConfirm?.chargeTodayNames).toEqual(["年払いクラウド"]);
   });
 
   it("SettlementNotReady の修正が要る理由は、確認の理由より優先して、各ステップへの一括リストにする", async () => {
@@ -482,7 +482,7 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
       lowVariableWarnings: [{ recurringCostId: 2, name: "電気代", amount: 0, previous: 6000 }],
       samePayPeriod: true,
       unrecordedAmount: -1500,
-      annualChargeNames: [],
+      chargeTodayNames: [],
     });
 
     // 「戻って直す」なら送らない

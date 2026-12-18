@@ -35,7 +35,7 @@ export type DraftNotFound = { readonly type: "DraftNotFound" };
 
 export type OutflowOutOfRange = { readonly type: "OutflowOutOfRange" };
 
-export type AnnualChargeToday = {
+export type ChargeToday = {
   readonly recurringCostId: RecurringCostId;
   readonly name: NonEmptyText;
 };
@@ -43,24 +43,32 @@ export type AnnualChargeToday = {
 export type DraftPreview = {
   readonly result: SettlementResult;
   readonly needsUnrecordedConfirmation: boolean;
-  readonly annualChargesToday: readonly AnnualChargeToday[];
+  readonly chargesToday: readonly ChargeToday[];
 };
 
 /**
- * 今日が更新月の引き落とし日（その月にない日は月末日）に当たる、年払いの行（Issue #122）。
+ * 今日が引き落とし日（その月にない日は月末日）に当たる、定期支出の行（Issue #122）。
+ * 毎月の項目は毎月、年払い積立は更新月だけが対象。毎月の項目のうち、今回の金額が 0 円の行
+ * （今月は発生しない不定期など）は引き落としがないので除く。
  * 精算の計算は、今日の引き落としを済んだものとして扱う。画面はこれを見て、
  * 銀行アプリの残高に反映済みかを確定の前に確かめさせる
  */
-export const annualChargesToday = (
+export const chargesToday = (
   lines: readonly CostLine[],
   today: PlainDate,
-): readonly AnnualChargeToday[] => {
+): readonly ChargeToday[] => {
   const month = PlainMonth.of(today);
+  const chargedToday = (line: CostLine): boolean => {
+    if (line.source === "adhoc" || dayIn(month, line.source.chargeDay) !== today) {
+      return false;
+    }
+    if (line.source.kind === "annual_reserve") {
+      return line.source.renewalMonth === month.month;
+    }
+    return line.state === "confirmed" && line.amount > 0;
+  };
   return lines.flatMap((line) =>
-    line.source !== "adhoc" &&
-    line.source.kind === "annual_reserve" &&
-    line.source.renewalMonth === month.month &&
-    dayIn(month, line.source.chargeDay) === today
+    line.source !== "adhoc" && chargedToday(line)
       ? [{ recurringCostId: line.source.id, name: line.name }]
       : [],
   );
@@ -205,7 +213,7 @@ export const buildDraft = (
         return {
           result,
           needsUnrecordedConfirmation: needsUnrecordedConfirmation(result.unrecordedAmount),
-          annualChargesToday: annualChargesToday(refreshedLines, today),
+          chargesToday: chargesToday(refreshedLines, today),
         };
       });
 

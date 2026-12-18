@@ -206,7 +206,7 @@ describe("精算下書きの API（ローカル D1）", () => {
     expect((await call("PUT", `${root}/steps/4`, {})).status).toBe(400);
   });
 
-  it("今日が更新月の引き落とし日に当たる年払いの行を、見込みの annualChargesToday に並べる（Issue #122）", async () => {
+  it("今日が引き落とし日に当たる定期支出の行を、見込みの chargesToday に並べる（Issue #122）", async () => {
     const { call, clock } = await setup();
     const annual = (name: string, chargeDay: number, renewalMonth: number) => ({
       id: null,
@@ -224,11 +224,14 @@ describe("精算下書きの API（ローカル D1）", () => {
           annual("10日の年払い", 10, 12),
           annual("31日の年払い", 31, 12),
           annual("1月更新の年払い", 10, 1),
+          { ...fixed(null, "10日の定額", 3_000), chargeDay: 10 },
+          { ...fixed(null, "11日の定額", 3_000), chargeDay: 11 },
         ],
       }),
     );
-    const [onTenth, onLastDay] = masters.recurringCosts;
-    if (!onTenth || !onLastDay) throw new Error("マスタがありません");
+    const [onTenth, onLastDay, , fixedTenth, fixedEleventh] = masters.recurringCosts;
+    if (!onTenth || !onLastDay || !fixedTenth || !fixedEleventh)
+      throw new Error("マスタがありません");
     view(await call("POST", root, {}));
     view(
       await call("PUT", `${root}/steps/1`, {
@@ -238,14 +241,17 @@ describe("精算下書きの API（ローカル D1）", () => {
       }),
     );
     const charges = (draft: SettlementDraftResponse) =>
-      draft.preview.kind === "ready" ? draft.preview.annualChargesToday : null;
+      draft.preview.kind === "ready" ? draft.preview.chargesToday : null;
 
-    // 12 月 10 日：10 日指定の 12 月更新だけ（1 月更新は月が違う）
+    // 12 月 10 日：10 日指定の 12 月更新の年払いと、10 日指定の毎月定額（1 月更新は月が違う）
     expect(charges(view(await call("PUT", `${root}/steps/3`, balances())))).toEqual([
       { recurringCostId: onTenth.id, name: "10日の年払い" },
+      { recurringCostId: fixedTenth.id, name: "10日の定額" },
     ]);
     clock.set(jst("2026-12-11T08:00"));
-    expect(charges(view(await call("GET", root)))).toEqual([]);
+    expect(charges(view(await call("GET", root)))).toEqual([
+      { recurringCostId: fixedEleventh.id, name: "11日の定額" },
+    ]);
     // 31 日指定は、その月の月末日（12 月は 31 日）
     clock.set(jst("2026-12-31T23:59"));
     expect(charges(view(await call("GET", root)))).toEqual([

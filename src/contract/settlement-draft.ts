@@ -21,10 +21,10 @@ export const SettlementPreview = z.discriminatedUnion("kind", [
     result: SettlementResult,
     needsUnrecordedConfirmation: z.boolean(),
     /**
-     * 今日（JST）が更新月の引き落とし日に当たる年払いの行。計算は「当日の分はもう引き落とされた」として扱うので、
+     * 今日（JST）が引き落とし日に当たる定期支出の行（毎月の項目で今回 0 円の行は除く。年払い積立は更新月だけ）。計算は「当日の分はもう引き落とされた」として扱うので、
      * 画面は確定の前に、銀行アプリの残高に反映済みかを確かめさせる（サーバーでは同意を検証しない。Issue #122）
      */
-    annualChargesToday: z.array(z.strictObject({ recurringCostId: entityId, name })),
+    chargesToday: z.array(z.strictObject({ recurringCostId: entityId, name })),
   }),
   z.strictObject({ kind: z.literal("not_ready"), errors: z.array(CompletionError).min(1) }),
 ]);

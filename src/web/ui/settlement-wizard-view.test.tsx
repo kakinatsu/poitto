@@ -338,7 +338,7 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
           lowVariableWarnings: [],
           samePayPeriod: false,
           unrecordedAmount: 8000,
-          annualChargeNames: [],
+          chargeTodayNames: [],
         }}
       />,
     );
@@ -367,7 +367,7 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
           lowVariableWarnings: [{ recurringCostId: 1, name: "電気代", amount: 0, previous: 6200 }],
           samePayPeriod: true,
           unrecordedAmount: -1500,
-          annualChargeNames: [],
+          chargeTodayNames: [],
         }}
       />,
     );
@@ -380,7 +380,7 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
     expect(within(dialog).getByText("記録漏れ：-1,500円")).toBeDefined();
   });
 
-  it("年払いの引き落とし日当日のダイアログに、反映を確かめる案内と項目名を出す（Issue #122）", () => {
+  it("定期支出の引き落とし日当日のダイアログに、反映を確かめる案内と項目名を出す（Issue #122）", () => {
     const props = baseWizardProps();
     const { rerender } = render(
       <SettlementWizardView
@@ -390,16 +390,16 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
           lowVariableWarnings: [],
           samePayPeriod: false,
           unrecordedAmount: null,
-          annualChargeNames: ["年払いクラウド", "車検"],
+          chargeTodayNames: ["年払いクラウド", "車検"],
         }}
       />,
     );
-    const dialog = screen.getByRole("dialog", { name: "今日は年払いの引き落とし日です" });
+    const dialog = screen.getByRole("dialog", { name: "今日は定期支出の引き落とし日です" });
     expect(
       within(dialog).getByText(/銀行アプリの残高に反映されているか確かめてください/),
     ).toBeDefined();
-    expect(within(dialog).getByText("今日が引き落とし日の年払い：年払いクラウド")).toBeDefined();
-    expect(within(dialog).getByText("今日が引き落とし日の年払い：車検")).toBeDefined();
+    expect(within(dialog).getByText("今日が引き落とし日：年払いクラウド")).toBeDefined();
+    expect(within(dialog).getByText("今日が引き落とし日：車検")).toBeDefined();
 
     rerender(
       <SettlementWizardView
@@ -409,7 +409,7 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
           lowVariableWarnings: [],
           samePayPeriod: false,
           unrecordedAmount: 8000,
-          annualChargeNames: ["年払いクラウド"],
+          chargeTodayNames: ["年払いクラウド"],
         }}
       />,
     );
@@ -418,7 +418,7 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
     expect(
       within(both).getByText(/銀行アプリの残高に反映されているか確かめてください/),
     ).toBeDefined();
-    expect(within(both).getByText("今日が引き落とし日の年払い：年払いクラウド")).toBeDefined();
+    expect(within(both).getByText("今日が引き落とし日：年払いクラウド")).toBeDefined();
   });
 
   it("開始時・取り消し・破棄の確認ダイアログを扱う", () => {

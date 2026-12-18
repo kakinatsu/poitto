@@ -112,13 +112,12 @@ describe("SettlementPreview（ステップ 4 の見込み）", () => {
       kind: "ready",
       result,
       needsUnrecordedConfirmation: true,
-      annualChargesToday: [{ recurringCostId: 3, name: "年払いクラウド" }],
+      chargesToday: [{ recurringCostId: 3, name: "年払いクラウド" }],
     };
     expect(SettlementPreview.parse(ready)).toEqual(ready);
     expect(SettlementPreview.safeParse({ kind: "ready", result }).success).toBe(false);
     expect(
-      SettlementPreview.safeParse({ ...ready, annualChargesToday: [{ recurringCostId: 3 }] })
-        .success,
+      SettlementPreview.safeParse({ ...ready, chargesToday: [{ recurringCostId: 3 }] }).success,
     ).toBe(false);
     expect(
       SettlementPreview.safeParse({ kind: "ready", result, needsUnrecordedConfirmation: true })

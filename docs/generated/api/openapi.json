@@ -5378,7 +5378,7 @@
                             "needsUnrecordedConfirmation": {
                               "type": "boolean"
                             },
-                            "annualChargesToday": {
+                            "chargesToday": {
                               "type": "array",
                               "items": {
                                 "type": "object",
@@ -5406,7 +5406,7 @@
                             "kind",
                             "result",
                             "needsUnrecordedConfirmation",
-                            "annualChargesToday"
+                            "chargesToday"
                           ],
                           "additionalProperties": false
                         },
@@ -6383,7 +6383,7 @@
                             "needsUnrecordedConfirmation": {
                               "type": "boolean"
                             },
-                            "annualChargesToday": {
+                            "chargesToday": {
                               "type": "array",
                               "items": {
                                 "type": "object",
@@ -6411,7 +6411,7 @@
                             "kind",
                             "result",
                             "needsUnrecordedConfirmation",
-                            "annualChargesToday"
+                            "chargesToday"
                           ],
                           "additionalProperties": false
                         },
@@ -7375,7 +7375,7 @@
                             "needsUnrecordedConfirmation": {
                               "type": "boolean"
                             },
-                            "annualChargesToday": {
+                            "chargesToday": {
                               "type": "array",
                               "items": {
                                 "type": "object",
@@ -7403,7 +7403,7 @@
                             "kind",
                             "result",
                             "needsUnrecordedConfirmation",
-                            "annualChargesToday"
+                            "chargesToday"
                           ],
                           "additionalProperties": false
                         },
@@ -8380,7 +8380,7 @@
                             "needsUnrecordedConfirmation": {
                               "type": "boolean"
                             },
-                            "annualChargesToday": {
+                            "chargesToday": {
                               "type": "array",
                               "items": {
                                 "type": "object",
@@ -8408,7 +8408,7 @@
                             "kind",
                             "result",
                             "needsUnrecordedConfirmation",
-                            "annualChargesToday"
+                            "chargesToday"
                           ],
                           "additionalProperties": false
                         },
