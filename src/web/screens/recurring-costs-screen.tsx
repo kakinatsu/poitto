@@ -68,6 +68,7 @@ export const RecurringCostsScreen = ({ mode, onNavigate, onNotSetUp }: Props) =>
       onCloseEditor={costs.closeEditor}
       onChangeName={costs.setEditorName}
       onChangeCostGroup={costs.setEditorCostGroup}
+      onChangeChargeDayText={costs.setEditorChargeDayText}
       onChangeKind={costs.setEditorKind}
       onChangeAmountText={costs.setEditorAmountText}
       onChangeAnnualAmountText={costs.setEditorAnnualAmountText}

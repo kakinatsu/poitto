@@ -4,18 +4,23 @@ import { Badge, Banner } from "./feedback";
 import { Button, Card, Note, TextField } from "./parts";
 import { FocusShell, StickyActionBar } from "./shell";
 
+/** category-settings-view.tsx（#104 で更新対象）が参照しているため型定義を残す */
 export type PaymentKindOption = "debit" | "external";
 
 type Row = {
   readonly name: string;
-  readonly paymentKind: PaymentKindOption;
+  readonly budgetBoxId: number;
   readonly selected: boolean;
+};
+
+type BudgetBoxChoice = {
+  readonly id: number;
+  readonly name: string;
 };
 
 type Props = {
   readonly rows: readonly Row[];
-  /** 外部払いの表示名（例：Suica） */
-  readonly externalLabel: string;
+  readonly budgetBoxes: readonly BudgetBoxChoice[];
   readonly alreadyRegisteredCount: number;
   readonly newName: string;
   readonly addError: string | null;
@@ -23,7 +28,7 @@ type Props = {
   readonly bannerReload: boolean;
   readonly submitting: boolean;
   readonly onToggle: (index: number) => void;
-  readonly onPaymentKind: (index: number, kind: PaymentKindOption) => void;
+  readonly onBudgetBox: (index: number, budgetBoxId: number) => void;
   readonly onNewName: (name: string) => void;
   readonly onAdd: () => void;
   readonly onSubmit: () => void;
@@ -33,10 +38,7 @@ type Props = {
 };
 
 export const CategorySetupView = (props: Props) => {
-  const paymentOptions = [
-    { value: "debit", label: "デビット" },
-    { value: "external", label: props.externalLabel },
-  ] as const;
+  const boxOptions = props.budgetBoxes.map((box) => ({ value: box.id, label: box.name }));
 
   if (props.alreadyRegisteredCount > 0) {
     return (
@@ -91,7 +93,7 @@ export const CategorySetupView = (props: Props) => {
           支出を記録するときに選ぶ分類です。使わないものはチェックを外してください。迷ったら、このまま進んで大丈夫です。
         </Note>
         <Note>
-          それぞれのデフォルト支払方法を選ぶと、記録するときにその払い方が最初から選ばれます。
+          それぞれ属する予算の枠を選びます。記録した支出は、選んだ枠の残りから引かれます。
         </Note>
         {/* 保存と一覧の読み直しが終わるまで、入力を止める */}
         <fieldset disabled={props.submitting} className="contents">
@@ -111,11 +113,11 @@ export const CategorySetupView = (props: Props) => {
                   </span>
                 </label>
                 <ChipGroup
-                  legend={`${row.name}のデフォルト支払方法`}
-                  options={paymentOptions}
-                  value={row.paymentKind}
+                  legend={`${row.name}の属する枠`}
+                  options={boxOptions}
+                  value={row.budgetBoxId}
                   disabled={props.submitting}
-                  onChange={(kind) => props.onPaymentKind(index, kind)}
+                  onChange={(budgetBoxId) => props.onBudgetBox(index, budgetBoxId)}
                 />
               </li>
             ))}

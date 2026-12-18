@@ -77,7 +77,7 @@ describe("useGeneralSettings（基本設定・配分ルールの状態管理）"
 
     // 正常値に直して保存（比率 33.33% = 3333bp）
     act(() => result.current.setReminderOffsetDaysText("5日後"));
-    act(() => result.current.setDailyCapAmountText(""));
+    act(() => result.current.setDefaultSalaryText("280,000"));
     act(() => result.current.setSweepRatioText("33.33%"));
     act(() => result.current.setShortcutDefaultCategoryId(null));
     await act(async () => {
@@ -88,7 +88,7 @@ describe("useGeneralSettings（基本設定・配分ルールの状態管理）"
     expect(JSON.parse(String(putCall?.[1]?.body))).toEqual({
       payday: 25,
       reminderOffsetDays: 5,
-      defaultSalary: 250_000,
+      defaultSalary: 280_000,
       pushEnabled: true,
       shortcutDefaultCategoryId: null,
       sweepRule: { kind: "ratio", label: "奨学金", ratioBp: 3333 },

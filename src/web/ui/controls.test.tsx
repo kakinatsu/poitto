@@ -51,6 +51,31 @@ describe("controls（ChipGroup / SegmentedToggle / SwitchRow / AccordionSection�
     expect(onChange).toHaveBeenCalledWith("top_up");
   });
 
+  it("SegmentedToggle は数値 ID と 50 文字ラベルの折り返しを扱う", () => {
+    const longLabel = "あ".repeat(50);
+    const onChange = vi.fn();
+    render(
+      <SegmentedToggle
+        label="属する予算の枠"
+        options={[
+          { value: 1, label: "昼ごはん" },
+          { value: 2, label: longLabel },
+        ]}
+        value={null}
+        onChange={onChange}
+      />,
+    );
+
+    const first = screen.getByRole("button", { name: "昼ごはん" });
+    const second = screen.getByRole("button", { name: longLabel });
+    expect(first.getAttribute("aria-pressed")).toBe("false");
+    expect(second.getAttribute("aria-pressed")).toBe("false");
+    expect(second.className).toContain("break-words");
+
+    fireEvent.click(second);
+    expect(onChange).toHaveBeenCalledWith(2);
+  });
+
   it("SwitchRow は role=switch・aria-checked・テキスト表示を切り替える", () => {
     const onChange = vi.fn();
     render(

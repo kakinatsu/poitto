@@ -6,6 +6,7 @@ afterEach(cleanup);
 
 const baseProps = {
   amountText: "",
+  pointsText: "",
   categories: [
     { id: 1, name: "食費" },
     { id: 2, name: "日用品" },
@@ -16,11 +17,13 @@ const baseProps = {
   cycleStartedOn: "2026-11-25",
   memo: "",
   amountError: null,
+  pointsError: null,
   occurredOnError: null,
   memoError: null,
   bannerError: null,
   submitting: false,
   onAmount: vi.fn(),
+  onPoints: vi.fn(),
   onCategory: vi.fn(),
   onOccurredOn: vi.fn(),
   onMemo: vi.fn(),
@@ -29,8 +32,9 @@ const baseProps = {
 };
 
 describe("ExpenseFormView（ui-design §6.3 クイック記録シート）", () => {
-  it("金額・カテゴリ・送信と、1 行折りたたみ詳細の展開・編集でコールバックを呼ぶ", () => {
+  it("支払い方法は表示せず、金額・カテゴリ・折りたたみ詳細（発生日・メモ・ポイント）でコールバックを呼ぶ", () => {
     const onAmount = vi.fn();
+    const onPoints = vi.fn();
     const onCategory = vi.fn();
     const onOccurredOn = vi.fn();
     const onMemo = vi.fn();
@@ -40,6 +44,7 @@ describe("ExpenseFormView（ui-design §6.3 クイック記録シート）", () 
       <ExpenseFormView
         {...baseProps}
         onAmount={onAmount}
+        onPoints={onPoints}
         onCategory={onCategory}
         onOccurredOn={onOccurredOn}
         onMemo={onMemo}
@@ -47,14 +52,16 @@ describe("ExpenseFormView（ui-design §6.3 クイック記録シート）", () 
       />,
     );
 
+    expect(screen.queryByText(/支払い方法/)).toBeNull();
     const summaryButton = screen.getByRole("button", { name: /今日 ・ メモなし/ });
     expect(summaryButton.getAttribute("aria-expanded")).toBe("false");
     expect(screen.queryByLabelText("発生日")).toBeNull();
+    expect(screen.queryByLabelText("使ったポイント（任意）")).toBeNull();
 
     fireEvent.change(screen.getByRole("textbox", { name: "金額" }), {
-      target: { value: "1200" },
+      target: { value: "1000" },
     });
-    expect(onAmount).toHaveBeenCalledWith("1200");
+    expect(onAmount).toHaveBeenCalledWith("1000");
 
     fireEvent.click(screen.getByRole("button", { name: "日用品" }));
     expect(onCategory).toHaveBeenCalledWith(2);
@@ -70,8 +77,27 @@ describe("ExpenseFormView（ui-design §6.3 クイック記録シート）", () 
     });
     expect(onMemo).toHaveBeenCalledWith("スーパー");
 
+    fireEvent.change(screen.getByRole("textbox", { name: "使ったポイント（任意）" }), {
+      target: { value: "200" },
+    });
+    expect(onPoints).toHaveBeenCalledWith("200");
+    expect(screen.getByText(/金額にはポイントを引いた額を入れます/)).toBeDefined();
+
     fireEvent.click(screen.getByRole("button", { name: "記録する" }));
     expect(onSubmit).toHaveBeenCalledOnce();
+  });
+
+  it("ポイント入力時は折りたたみ見出しにポイントを含め、pointsError をアラート表示する", () => {
+    render(
+      <ExpenseFormView
+        {...baseProps}
+        pointsText="200"
+        pointsError="ポイントは 0 以上 1 億以下の整数で入れてください"
+      />,
+    );
+
+    expect(screen.getByRole("button", { name: /今日 ・ メモなし ・ ポイント 200/ })).toBeDefined();
+    expect(screen.getByRole("alert").textContent).toContain("ポイントは 0 以上 1 億以下");
   });
 
   it("カテゴリ 0 件時は先にカテゴリを登録するボタンのみ出す", () => {

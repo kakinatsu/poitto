@@ -27,23 +27,12 @@ const pathForTab = (tab: NavTab): string => {
 export const DashboardScreen = ({ dashboard, categories, onRecorded, onNavigate }: Props) => {
   const [sheetOpen, setSheetOpen] = useState(false);
 
-  const periodBox = dashboard.boxes.find((box) => box.kind === "period");
-  const spendableRemaining = periodBox?.cycleRemaining ?? dashboard.boxes[0]?.cycleRemaining ?? 0;
-
   return (
     <DashboardView
       cycleStartedOn={dashboard.cycleStartedOn}
       settlementTargetDate={dashboard.settlementTargetDate}
-      spendableRemaining={spendableRemaining}
-      pace={
-        dashboard.settlementDue
-          ? { kind: "settlement_due", perDay: 0 }
-          : { kind: "on_track", daysLeft: 0, perDay: 0 }
-      }
-      debitBalance={0}
-      external={{ label: "その他", total: 0 }}
-      categoryLimits={[]}
-      dailyCap={null}
+      boxes={dashboard.boxes}
+      settlementDue={dashboard.settlementDue}
       onNavigateTab={(tab) => onNavigate(pathForTab(tab))}
       onOpenQuickRecord={() => setSheetOpen(true)}
       onOpenSettlement={() => onNavigate("/settlement/wizard")}
