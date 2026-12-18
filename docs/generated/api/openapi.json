@@ -5377,12 +5377,36 @@
                             },
                             "needsUnrecordedConfirmation": {
                               "type": "boolean"
+                            },
+                            "chargesToday": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "recurringCostId": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 50
+                                  }
+                                },
+                                "required": [
+                                  "recurringCostId",
+                                  "name"
+                                ],
+                                "additionalProperties": false
+                              }
                             }
                           },
                           "required": [
                             "kind",
                             "result",
-                            "needsUnrecordedConfirmation"
+                            "needsUnrecordedConfirmation",
+                            "chargesToday"
                           ],
                           "additionalProperties": false
                         },
@@ -6358,12 +6382,36 @@
                             },
                             "needsUnrecordedConfirmation": {
                               "type": "boolean"
+                            },
+                            "chargesToday": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "recurringCostId": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 50
+                                  }
+                                },
+                                "required": [
+                                  "recurringCostId",
+                                  "name"
+                                ],
+                                "additionalProperties": false
+                              }
                             }
                           },
                           "required": [
                             "kind",
                             "result",
-                            "needsUnrecordedConfirmation"
+                            "needsUnrecordedConfirmation",
+                            "chargesToday"
                           ],
                           "additionalProperties": false
                         },
@@ -7326,12 +7374,36 @@
                             },
                             "needsUnrecordedConfirmation": {
                               "type": "boolean"
+                            },
+                            "chargesToday": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "recurringCostId": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 50
+                                  }
+                                },
+                                "required": [
+                                  "recurringCostId",
+                                  "name"
+                                ],
+                                "additionalProperties": false
+                              }
                             }
                           },
                           "required": [
                             "kind",
                             "result",
-                            "needsUnrecordedConfirmation"
+                            "needsUnrecordedConfirmation",
+                            "chargesToday"
                           ],
                           "additionalProperties": false
                         },
@@ -8307,12 +8379,36 @@
                             },
                             "needsUnrecordedConfirmation": {
                               "type": "boolean"
+                            },
+                            "chargesToday": {
+                              "type": "array",
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "recurringCostId": {
+                                    "type": "integer",
+                                    "minimum": 1,
+                                    "maximum": 9007199254740991
+                                  },
+                                  "name": {
+                                    "type": "string",
+                                    "minLength": 1,
+                                    "maxLength": 50
+                                  }
+                                },
+                                "required": [
+                                  "recurringCostId",
+                                  "name"
+                                ],
+                                "additionalProperties": false
+                              }
                             }
                           },
                           "required": [
                             "kind",
                             "result",
-                            "needsUnrecordedConfirmation"
+                            "needsUnrecordedConfirmation",
+                            "chargesToday"
                           ],
                           "additionalProperties": false
                         },
