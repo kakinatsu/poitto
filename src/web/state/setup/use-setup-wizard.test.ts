@@ -158,8 +158,8 @@ describe("useSetupWizard（初回セットアップ 6 問の状態管理）", ()
       lunchDailyAmount: 600,
       otherCycleAmount: 38_000,
       firstCycleOtherAmount: 9_400,
-      // 画面に見せた 600 × 平日 11 日の、平日の数を送る
-      firstCycleLunchWeekdays: 11,
+      // 画面に見せた 600 × 平日 11 日の額を、そのまま送る
+      firstCycleLunchAmount: 6_600,
       balances: {
         main: 30_000,
         debit: 20_000,
@@ -208,7 +208,7 @@ describe("useSetupWizard（初回セットアップ 6 問の状態管理）", ()
     expect(JSON.parse(String(init?.body))).toMatchObject({
       otherCycleAmount: 50_000,
       firstCycleOtherAmount: 18_000,
-      firstCycleLunchWeekdays: 11,
+      firstCycleLunchAmount: 6_600,
       balances: { main: 0, debit: 0, suica: 0, paypay: 0, cash: 0, cards: [] },
     });
   });
@@ -380,10 +380,10 @@ describe("useSetupWizard（初回セットアップ 6 問の状態管理）", ()
       });
       await goNext(result);
       const [, init] = setUpCalls(fetchMock)[0] ?? [];
-      // 昼ごはんの額は見せていないので null を送り、サーバーに平日の数を決めてもらう
+      // 昼ごはんの額は見せていないので null を送り、サーバーに決めてもらう
       expect(JSON.parse(String(init?.body))).toMatchObject({
         firstCycleOtherAmount: 25_000,
-        firstCycleLunchWeekdays: null,
+        firstCycleLunchAmount: null,
       });
       expect(onDone).toHaveBeenCalledTimes(1);
     },

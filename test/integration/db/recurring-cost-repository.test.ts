@@ -45,7 +45,7 @@ const initialized = async () => {
     lunchDailyAmount: Yen.zero,
     otherCycleAmount: Yen.zero,
     firstCycleOtherAmount: Yen.zero,
-    firstCycleLunchWeekdays: null,
+    firstCycleLunchAmount: null,
     balances: {
       main: Yen.zero,
       debit: Yen.zero,

@@ -42,7 +42,7 @@ const setup = async (start = "2026-12-10T08:00") => {
         lunchDailyAmount: 0,
         otherCycleAmount: 30000,
         firstCycleOtherAmount: 30000,
-        firstCycleLunchWeekdays: null,
+        firstCycleLunchAmount: null,
         balances: {
           main: 100000,
           debit: 20000,

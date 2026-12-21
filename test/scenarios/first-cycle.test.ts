@@ -35,7 +35,7 @@ it("GET /api/setup/first-cycle は、セットアップの前後どちらでも�
     lunchDailyAmount: 600,
     otherCycleAmount: 30000,
     firstCycleOtherAmount: 18000,
-    firstCycleLunchWeekdays: 11,
+    firstCycleLunchAmount: 6600,
     balances: { main: 0, debit: 20000, suica: 0, paypay: 0, cash: 0, cards: [] },
   });
   expect(setUp.status).toBe(201);

@@ -22,11 +22,10 @@ export const SetUpRequest = z.strictObject({
   /** 初回サイクルの「それ以外」の額（利用者が使うつもりの額として宣言した額） */
   firstCycleOtherAmount: nonNegativeInputAmount,
   /**
-   * 初回サイクルの「昼ごはん」の額を決める平日の数。画面が「1 日の額 × 平日の数」を見せて、利用者が合意した数。
-   * サーバーは lunchDailyAmount × この数を初回サイクルの額にする。
+   * 初回サイクルの「昼ごはん」の額。画面が見せて利用者が合意した額（1 日の額 × その時点の平日の数）。
    * null は、画面が額を見せられなかったときで、サーバーが登録の時点の平日の数で決める
    */
-  firstCycleLunchWeekdays: z.number().int().min(0).nullable(),
+  firstCycleLunchAmount: nonNegativeInputAmount.nullable(),
   /** 今の 5 つの場所の残高とカードの未払い */
   balances: SetupBalances,
 });

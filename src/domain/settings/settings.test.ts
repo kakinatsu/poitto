@@ -18,7 +18,7 @@ const answers: SetUpAnswers = {
   lunchDailyAmount: yen(600),
   otherCycleAmount: yen(38_000),
   firstCycleOtherAmount: yen(20_000),
-  firstCycleLunchWeekdays: null,
+  firstCycleLunchAmount: null,
   balances: {
     main: yen(30_000),
     debit: yen(20_000),
@@ -77,31 +77,11 @@ describe("initialSetup（要件 §5.9）", () => {
     expect(setup.budgetBoxes.other.cycleAmount).toBe(38_000);
   });
 
-  it("合意した平日の数があれば、登録の時点の数で数え直さずに、1 日の額 × その数にする", () => {
-    // 12/10 の平日の数（12 日）なら 7,200 円になるが、画面で見て合意した 11 日分（6,600 円）にする
-    const setup = initialSetup({ ...answers, firstCycleLunchWeekdays: 11 }, now).unwrap();
+  it("昼ごはんの額に合意した額があれば、平日の数で数え直さずにその額にする", () => {
+    // 12/10 の平日の数なら 7,200 円になるが、画面で見て合意した 6,600 円（前日に見た 11 日分）を使う
+    const setup = initialSetup({ ...answers, firstCycleLunchAmount: yen(6_600) }, now).unwrap();
     expect(setup.cycle.lunchCycleAmount).toBe(6_600);
     expect(setup.budgetBoxes.lunch.dailyAmount).toBe(600);
-    expect(
-      initialSetup({ ...answers, firstCycleLunchWeekdays: 0 }, now).unwrap().cycle,
-    ).toMatchObject({ lunchCycleAmount: 0 });
-  });
-
-  it("1 日の額が大きく、積が入力の上限（1 億円）を超えても登録でき、合計の上限（1 兆円）を超えたら AboveTotalLimit", () => {
-    // 8,400,000 × 12 = 100,800,000 円。入力の上限は超えるが、合計の上限の内側
-    const big = { ...answers, lunchDailyAmount: yen(8_400_000) };
-    expect(initialSetup({ ...big, firstCycleLunchWeekdays: 12 }, now).unwrap().cycle).toMatchObject(
-      { lunchCycleAmount: 100_800_000 },
-    );
-    expect(
-      initialSetup({ ...big, firstCycleLunchWeekdays: null }, now).unwrap().cycle,
-    ).toMatchObject({ lunchCycleAmount: 100_800_000 });
-    expect(
-      initialSetup(
-        { ...answers, lunchDailyAmount: yen(100_000_000), firstCycleLunchWeekdays: 10_001 },
-        now,
-      ),
-    ).toEqual(Result.err({ type: "AboveTotalLimit" }));
   });
 
   it("目安日が暦の上限を超えるときは CalendarOutOfRange、金額合計が 1兆円を超えるときは AboveTotalLimit", () => {

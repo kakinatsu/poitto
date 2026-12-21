@@ -39,10 +39,10 @@ export type SetUpAnswers = {
   readonly otherCycleAmount: BoundedYen;
   readonly firstCycleOtherAmount: BoundedYen;
   /**
-   * 初回サイクルの昼ごはんの額を決める平日の数。利用者が画面で「1 日の額 × 平日の数」を見て合意した数（0 以上の整数）。
+   * 初回サイクルの昼ごはんの額。利用者が画面で見て合意した額（1 日の額 × その時点の平日の数）。
    * null は、画面が平日の数を受け取れず額を見せなかったときで、登録の時点の平日の数で決める
    */
-  readonly firstCycleLunchWeekdays: number | null;
+  readonly firstCycleLunchAmount: BoundedYen | null;
   readonly balances: SetUpBalances;
 };
 
@@ -70,7 +70,7 @@ const aboveLimit = (): InitialSetupError => ({ type: "AboveTotalLimit" });
 /**
  * 初回セットアップで作る設定・予算の枠・カード・初回サイクル（要件 §5.9、schema §3.1・§3.2・§3.5・§4.1・§4.2）。
  * 答えを求めない設定は既定値にする。初回サイクルの「それ以外」の額は、最後の問いで利用者が宣言した額にする。
- * 昼ごはんの額は「1 日の額 × 平日の数」で、平日の数は利用者が画面で見て合意した数があればそれ、なければ登録の時点の数にする。
+ * 昼ごはんの額は、利用者が画面で見て合意した額があればそれにし、なければ登録の時点の平日の数で決める。
  */
 export const initialSetup = (
   answers: SetUpAnswers,
@@ -81,12 +81,11 @@ export const initialSetup = (
     const target = yield* settlementTargetDate(start, answers.payday, OffsetDays.initial).mapError(
       (): InitialSetupError => ({ type: "CalendarOutOfRange" }),
     );
-    // 画面で見せて合意した平日の数があれば、それで数える。登録の時点の数では数え直さない
-    const weekdays =
-      answers.firstCycleLunchWeekdays ?? weekdaysBetween(DateRange.fromUntil(start, target));
-    const lunchCycleAmount = yield* Yen.timesBounded(answers.lunchDailyAmount, weekdays).mapError(
-      aboveLimit,
-    );
+    const weekdays = weekdaysBetween(DateRange.fromUntil(start, target));
+    const lunchCycleAmount =
+      answers.firstCycleLunchAmount !== null
+        ? answers.firstCycleLunchAmount
+        : yield* Yen.timesBounded(answers.lunchDailyAmount, weekdays).mapError(aboveLimit);
     const { main, debit, suica, paypay, cash, cards } = answers.balances;
     const assets = yield* Yen.sumBounded([main, debit, suica, paypay, cash]).mapError(aboveLimit);
     const cardsUnpaid = yield* Yen.sumBounded(cards.map((card) => card.unpaid)).mapError(

@@ -51,7 +51,8 @@ export const setupRoutes = (deps: SetUpDeps) =>
           lunchDailyAmount: toAmount(body.lunchDailyAmount),
           otherCycleAmount: toAmount(body.otherCycleAmount),
           firstCycleOtherAmount: toAmount(body.firstCycleOtherAmount),
-          firstCycleLunchWeekdays: body.firstCycleLunchWeekdays,
+          firstCycleLunchAmount:
+            body.firstCycleLunchAmount === null ? null : toAmount(body.firstCycleLunchAmount),
           balances: {
             main: toAmount(body.balances.main),
             debit: toAmount(body.balances.debit),
