@@ -1512,18 +1512,6 @@
                     "minimum": 0,
                     "maximum": 100000000
                   },
-                  "firstCycleLunchAmount": {
-                    "anyOf": [
-                      {
-                        "type": "integer",
-                        "minimum": 0,
-                        "maximum": 100000000
-                      },
-                      {
-                        "type": "null"
-                      }
-                    ]
-                  },
                   "balances": {
                     "type": "object",
                     "properties": {
@@ -1594,7 +1582,6 @@
                   "lunchDailyAmount",
                   "otherCycleAmount",
                   "firstCycleOtherAmount",
-                  "firstCycleLunchAmount",
                   "balances"
                 ],
                 "additionalProperties": false

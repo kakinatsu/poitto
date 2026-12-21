@@ -28,25 +28,18 @@ it("GET /api/setup/first-cycle は、セットアップの前後どちらでも�
     body: { today: "2026-12-10", settlementTargetDate: "2026-12-28", days: 18, weekdays: 12 },
   });
 
-  // 画面に見せた昼ごはんの額（前日に見た 600 円 × 平日 11 日）で保存する。今日の平日の数（12 日）で数え直さない
-  const setUp = await call("POST", "/api/setup", {
-    payday: 25,
-    defaultSalary: 50000,
-    lunchDailyAmount: 600,
-    otherCycleAmount: 30000,
-    firstCycleOtherAmount: 18000,
-    firstCycleLunchAmount: 6600,
-    balances: { main: 0, debit: 20000, suica: 0, paypay: 0, cash: 0, cards: [] },
-  });
-  expect(setUp.status).toBe(201);
-  expect(setUp.body).toMatchObject({
-    cycle: {
-      boxes: [
-        { kind: "weekday", dailyAmount: 600, cycleAmount: 6600 },
-        { kind: "period", cycleAmount: 18000 },
-      ],
-    },
-  });
+  expect(
+    (
+      await call("POST", "/api/setup", {
+        payday: 25,
+        defaultSalary: 50000,
+        lunchDailyAmount: 0,
+        otherCycleAmount: 30000,
+        firstCycleOtherAmount: 18000,
+        balances: { main: 0, debit: 20000, suica: 0, paypay: 0, cash: 0, cards: [] },
+      })
+    ).status,
+  ).toBe(201);
   expect(await call("GET", "/api/setup/first-cycle?payday=31")).toEqual({
     status: 200,
     body: { today: "2026-12-10", settlementTargetDate: "2027-01-03", days: 24, weekdays: 16 },

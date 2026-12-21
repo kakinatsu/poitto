@@ -308,7 +308,6 @@ no additional properties
   - **`paypay` (required)**: `integer`, minimum: `0`, maximum: `100000000`
   - **`suica` (required)**: `integer`, minimum: `0`, maximum: `100000000`
 - **`defaultSalary` (required)**: `integer`, minimum: `0`, maximum: `100000000`
-- **`firstCycleLunchAmount` (required)**: `integer | null`, minimum: `0`, maximum: `100000000`
 - **`firstCycleOtherAmount` (required)**: `integer`, minimum: `0`, maximum: `100000000`
 - **`lunchDailyAmount` (required)**: `integer`, minimum: `0`, maximum: `100000000`
 - **`otherCycleAmount` (required)**: `integer`, minimum: `0`, maximum: `100000000`

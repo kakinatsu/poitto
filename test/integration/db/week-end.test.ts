@@ -23,7 +23,6 @@ const prepare = async (expenses: readonly (readonly [string, number])[]) => {
     lunchDailyAmount: Yen.zero,
     otherCycleAmount: Yen.input.nonNegative(50_000).unwrap(),
     firstCycleOtherAmount: Yen.input.nonNegative(50_000).unwrap(),
-    firstCycleLunchAmount: null,
     balances: {
       main: Yen.zero,
       debit: Yen.zero,

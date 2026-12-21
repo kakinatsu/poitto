@@ -19,13 +19,8 @@ export const SetUpRequest = z.strictObject({
   lunchDailyAmount: nonNegativeInputAmount,
   /** 「それ以外」の 1 サイクルあたりの額（2 回目のサイクルから使う） */
   otherCycleAmount: nonNegativeInputAmount,
-  /** 初回サイクルの「それ以外」の額（利用者が使うつもりの額として宣言した額） */
+  /** 初回サイクルの「それ以外」の額 */
   firstCycleOtherAmount: nonNegativeInputAmount,
-  /**
-   * 初回サイクルの「昼ごはん」の額。画面が見せて利用者が合意した額（1 日の額 × その時点の平日の数）。
-   * null は、画面が額を見せられなかったときで、サーバーが登録の時点の平日の数で決める
-   */
-  firstCycleLunchAmount: nonNegativeInputAmount.nullable(),
   /** 今の 5 つの場所の残高とカードの未払い */
   balances: SetupBalances,
 });

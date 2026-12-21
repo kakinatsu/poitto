@@ -21,7 +21,6 @@ const answers: SetUpAnswers = {
   lunchDailyAmount: yen(600),
   otherCycleAmount: yen(30_000),
   firstCycleOtherAmount: yen(20_000),
-  firstCycleLunchAmount: null,
   balances: {
     main: yen(100_000),
     debit: yen(20_000),
