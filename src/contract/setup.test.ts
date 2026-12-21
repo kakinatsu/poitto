@@ -10,6 +10,7 @@ const valid = {
   lunchDailyAmount: 600,
   otherCycleAmount: 30_000,
   firstCycleOtherAmount: 20_000,
+  firstCycleLunchAmount: null,
   balances: {
     main: 100_000,
     debit: 20_000,
@@ -48,6 +49,7 @@ describe("SetUpRequest（POST /api/setup、要件 §5.9）", () => {
         lunchDailyAmount: 0,
         otherCycleAmount: 0,
         firstCycleOtherAmount: 0,
+        firstCycleLunchAmount: null,
         balances: { main: 0, debit: 0, suica: 0, paypay: 0, cash: 0, cards: [] },
       }).success,
     ).toBe(true);

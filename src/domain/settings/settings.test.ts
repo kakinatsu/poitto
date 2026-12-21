@@ -18,6 +18,7 @@ const answers: SetUpAnswers = {
   lunchDailyAmount: yen(600),
   otherCycleAmount: yen(38_000),
   firstCycleOtherAmount: yen(20_000),
+  firstCycleLunchAmount: null,
   balances: {
     main: yen(30_000),
     debit: yen(20_000),
@@ -74,6 +75,13 @@ describe("initialSetup（要件 §5.9）", () => {
     expect(setup.cycle.openingNetBalance).toBe(126_000);
     expect(setup.cycle.otherCycleAmount).toBe(20_000);
     expect(setup.budgetBoxes.other.cycleAmount).toBe(38_000);
+  });
+
+  it("昼ごはんの額に合意した額があれば、平日の数で数え直さずにその額にする", () => {
+    // 12/10 の平日の数なら 7,200 円になるが、画面で見て合意した 6,600 円（前日に見た 11 日分）を使う
+    const setup = initialSetup({ ...answers, firstCycleLunchAmount: yen(6_600) }, now).unwrap();
+    expect(setup.cycle.lunchCycleAmount).toBe(6_600);
+    expect(setup.budgetBoxes.lunch.dailyAmount).toBe(600);
   });
 
   it("目安日が暦の上限を超えるときは CalendarOutOfRange、金額合計が 1兆円を超えるときは AboveTotalLimit", () => {

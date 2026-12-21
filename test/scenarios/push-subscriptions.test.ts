@@ -30,6 +30,7 @@ it("HTTP 購読操作と設定の変更を次の通知判定に反映する", as
         lunchDailyAmount: 0,
         otherCycleAmount: 200,
         firstCycleOtherAmount: 200,
+        firstCycleLunchAmount: null,
         balances: {
           main: 0,
           debit: 300,
@@ -86,6 +87,7 @@ it("暦の上限で次の給料日が範囲外なら送らない", async () => {
         lunchDailyAmount: 0,
         otherCycleAmount: 200,
         firstCycleOtherAmount: 200,
+        firstCycleLunchAmount: null,
         balances: {
           main: 0,
           debit: 300,

@@ -22,6 +22,7 @@ const setUpBody = {
   lunchDailyAmount: 600,
   otherCycleAmount: 30_000,
   firstCycleOtherAmount: 20_000,
+  firstCycleLunchAmount: null,
   balances: {
     main: 100_000,
     debit: 20_000,
