@@ -33,16 +33,31 @@ const makeSetUpOkResponse = () => ({
   },
 });
 
+/** GET /api/setup/first-cycle の応答。端末の暦で計算した値（12/10 なら 18 日）と違う値にして、画面が API の値を使うことを確かめる */
+const firstCycleBody = { today: "2026-12-11", settlementTargetDate: "2026-12-28", days: 17 };
+
+const isFirstCycle = (input: Parameters<typeof fetch>[0]): boolean =>
+  String(input).includes("/api/setup/first-cycle");
+
+/** first-cycle には firstCycleBody を返し、それ以外（POST /api/setup）は setUp に任せる */
+const routedFetch = (setUp: () => Promise<Response>) =>
+  vi.fn<typeof fetch>((input) =>
+    isFirstCycle(input) ? Promise.resolve(Response.json(firstCycleBody)) : setUp(),
+  );
+
+const setUpCalls = (fetchMock: ReturnType<typeof routedFetch>) =>
+  fetchMock.mock.calls.filter(([input]) => !isFirstCycle(input));
+
 describe("useSetupWizard（初回セットアップ 6 問の状態管理）", () => {
-  it("today があるとき 5 問目を日割り初期表示し、6 問目の 5 場所とカードを含めて POST /api/setup を送る", async () => {
-    const fetchMock = vi.fn<typeof fetch>(() =>
+  it("5 問目を API の日数で日割り初期表示し、6 問目の 5 場所とカードを含めて POST /api/setup を送る", async () => {
+    const fetchMock = routedFetch(() =>
       Promise.resolve(Response.json(makeSetUpOkResponse(), { status: 201 })),
     );
     vi.stubGlobal("fetch", fetchMock);
     const onDone = vi.fn<() => Promise<void>>(() => Promise.resolve());
     const onAlreadySetUp = vi.fn<() => Promise<void>>(() => Promise.resolve());
 
-    const { result } = renderHook(() => useSetupWizard(onDone, onAlreadySetUp, "2026-12-10"));
+    const { result } = renderHook(() => useSetupWizard(onDone, onAlreadySetUp));
     expect(result.current.step).toBe("payday");
     expect(result.current.number).toBe(1);
     expect(result.current.total).toBe(6);
@@ -66,18 +81,22 @@ describe("useSetupWizard（初回セットアップ 6 問の状態管理）", ()
     expect(result.current.step).toBe("other");
 
     act(() => result.current.change("38,000"));
+    expect(fetchMock).not.toHaveBeenCalled();
     await act(async () => {
       await result.current.next();
     });
     expect(result.current.step).toBe("firstCycleOther");
-    // 2026-12-10〜2026-12-28 前日 = 18日 → floor(38000 * 18 / 30) = 22800
+    // 4 問目から進むときに、1 問目の給料日で初回サイクルを問い合わせる
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+    expect(String(fetchMock.mock.calls[0]?.[0])).toContain("/api/setup/first-cycle?payday=25");
+    // API の 17 日 → floor(38000 * 17 / 30) = 21533
     expect(result.current.proration).toEqual({
-      days: 18,
+      days: 17,
       targetDate: "2026-12-28",
       cycleAmount: 38_000,
-      amount: 22_800,
+      amount: 21_533,
     });
-    expect(result.current.value).toBe("22800");
+    expect(result.current.value).toBe("21533");
 
     await act(async () => {
       await result.current.next();
@@ -108,14 +127,14 @@ describe("useSetupWizard（初回セットアップ 6 問の状態管理）", ()
     await act(async () => {
       await result.current.next();
     });
-    expect(fetchMock).toHaveBeenCalledTimes(1);
-    const [, init] = fetchMock.mock.calls[0] ?? [];
+    expect(setUpCalls(fetchMock)).toHaveLength(1);
+    const [, init] = setUpCalls(fetchMock)[0] ?? [];
     expect(JSON.parse(String(init?.body))).toEqual({
       payday: 25,
       defaultSalary: 250_000,
       lunchDailyAmount: 600,
       otherCycleAmount: 38_000,
-      firstCycleOtherAmount: 22_800,
+      firstCycleOtherAmount: 21_533,
       balances: {
         main: 30_000,
         debit: 20_000,
@@ -129,14 +148,14 @@ describe("useSetupWizard（初回セットアップ 6 問の状態管理）", ()
     expect(onAlreadySetUp).not.toHaveBeenCalled();
   });
 
-  it("today が null なら 5 問目は 4 問目の額を初期表示し、上書きや戻る操作・4 問目の変更を正しく扱う", async () => {
-    const fetchMock = vi.fn<typeof fetch>(() =>
+  it("5 問目の初期値は 4 問目の変更に追従し、上書きしたあとは戻って再訪しても保つ", async () => {
+    const fetchMock = routedFetch(() =>
       Promise.resolve(Response.json(makeSetUpOkResponse(), { status: 201 })),
     );
     vi.stubGlobal("fetch", fetchMock);
     const onDone = vi.fn<() => Promise<void>>(() => Promise.resolve());
 
-    const { result } = renderHook(() => useSetupWizard(onDone, () => Promise.resolve(), null));
+    const { result } = renderHook(() => useSetupWizard(onDone, () => Promise.resolve()));
 
     act(() => result.current.change("25"));
     await act(async () => {
@@ -155,8 +174,8 @@ describe("useSetupWizard（初回セットアップ 6 問の状態管理）", ()
       await result.current.next();
     });
     expect(result.current.step).toBe("firstCycleOther");
-    expect(result.current.proration).toBeNull();
-    expect(result.current.value).toBe("40000");
+    // floor(40000 * 17 / 30) = 22666
+    expect(result.current.value).toBe("22666");
 
     // 5 問目を触る前に 4 問目を直すと、5 問目の初期値も追従する
     act(() => result.current.back());
@@ -165,7 +184,8 @@ describe("useSetupWizard（初回セットアップ 6 問の状態管理）", ()
     await act(async () => {
       await result.current.next();
     });
-    expect(result.current.value).toBe("50000");
+    // floor(50000 * 17 / 30) = 28333
+    expect(result.current.value).toBe("28333");
 
     // 5 問目を上書きしたあとは、戻って再訪しても上書き値を保つ
     act(() => result.current.change("18000"));
@@ -182,7 +202,7 @@ describe("useSetupWizard（初回セットアップ 6 問の状態管理）", ()
     await act(async () => {
       await result.current.next();
     });
-    const [, init] = fetchMock.mock.calls[0] ?? [];
+    const [, init] = setUpCalls(fetchMock)[0] ?? [];
     expect(JSON.parse(String(init?.body))).toMatchObject({
       otherCycleAmount: 50_000,
       firstCycleOtherAmount: 18_000,
@@ -191,7 +211,7 @@ describe("useSetupWizard（初回セットアップ 6 問の状態管理）", ()
   });
 
   it("1〜5 問目の検証、6 問目の残高・カード重複・10 枚上限・削除を検証する", async () => {
-    const fetchMock = vi.fn<typeof fetch>(() =>
+    const fetchMock = routedFetch(() =>
       Promise.resolve(Response.json(makeSetUpOkResponse(), { status: 201 })),
     );
     vi.stubGlobal("fetch", fetchMock);
@@ -199,7 +219,6 @@ describe("useSetupWizard（初回セットアップ 6 問の状態管理）", ()
       useSetupWizard(
         () => Promise.resolve(),
         () => Promise.resolve(),
-        "2026-12-10",
       ),
     );
 
@@ -248,7 +267,7 @@ describe("useSetupWizard（初回セットアップ 6 問の状態管理）", ()
     await act(async () => {
       await result.current.next();
     });
-    expect(fetchMock).not.toHaveBeenCalled();
+    expect(setUpCalls(fetchMock)).toHaveLength(0);
     expect(result.current.placeErrors.main).toContain("1 億円以下");
     expect(result.current.cards[0]?.nameError).toContain("1〜50 文字");
     expect(result.current.cards[1]?.nameError).toContain("同じ名前");
@@ -275,7 +294,7 @@ describe("useSetupWizard（初回セットアップ 6 問の状態管理）", ()
     let mode: "invalid" | "already" | "offline" | "ok" = "invalid";
     vi.stubGlobal(
       "fetch",
-      vi.fn<typeof fetch>(() => {
+      routedFetch(() => {
         if (mode === "invalid") {
           return Promise.resolve(
             Response.json(
@@ -298,7 +317,7 @@ describe("useSetupWizard（初回セットアップ 6 問の状態管理）", ()
 
     const onDone = vi.fn<() => Promise<void>>(() => Promise.resolve());
     const onAlreadySetUp = vi.fn<() => Promise<void>>(() => Promise.resolve());
-    const { result } = renderHook(() => useSetupWizard(onDone, onAlreadySetUp, "2026-12-10"));
+    const { result } = renderHook(() => useSetupWizard(onDone, onAlreadySetUp));
 
     for (const answer of ["25", "250000", "600", "38000"]) {
       act(() => result.current.change(answer));
@@ -335,5 +354,56 @@ describe("useSetupWizard（初回セットアップ 6 問の状態管理）", ()
     });
     expect(result.current.unavailableError).toBeNull();
     expect(onDone).toHaveBeenCalledTimes(1);
+  });
+
+  it("初回サイクルを受け取れないと 5 問目に進まず、再試行で問い合わせ直して進む", async () => {
+    let firstCycle: "offline" | "internal" | "ok" = "offline";
+    const fetchMock = vi.fn<typeof fetch>((input) => {
+      if (!isFirstCycle(input)) {
+        return Promise.resolve(Response.json(makeSetUpOkResponse(), { status: 201 }));
+      }
+      switch (firstCycle) {
+        case "offline":
+          return Promise.reject(new Error("network down"));
+        case "internal":
+          return Promise.resolve(
+            Response.json({ error: { type: "InternalError" } }, { status: 500 }),
+          );
+        case "ok":
+          return Promise.resolve(Response.json(firstCycleBody));
+      }
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const onDone = vi.fn<() => Promise<void>>(() => Promise.resolve());
+    const { result } = renderHook(() => useSetupWizard(onDone, () => Promise.resolve()));
+
+    for (const answer of ["25", "250000", "600", "38000"]) {
+      act(() => result.current.change(answer));
+      await act(async () => {
+        await result.current.next();
+      });
+    }
+    expect(result.current.step).toBe("other");
+    expect(result.current.proration).toBeNull();
+    expect(result.current.submitting).toBe(false);
+    expect(result.current.unavailableError).toContain("サーバーとやりとりできませんでした");
+
+    firstCycle = "internal";
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(result.current.step).toBe("other");
+    expect(result.current.unavailableError).toContain("サーバーで問題が起きました");
+
+    firstCycle = "ok";
+    await act(async () => {
+      await result.current.retry();
+    });
+    expect(result.current.unavailableError).toBeNull();
+    expect(result.current.step).toBe("firstCycleOther");
+    expect(result.current.value).toBe("21533");
+    // 再試行は初回サイクルの問い合わせだけをやり直し、セットアップはまだ送らない
+    expect(fetchMock.mock.calls.filter(([input]) => !isFirstCycle(input))).toHaveLength(0);
+    expect(onDone).not.toHaveBeenCalled();
   });
 });

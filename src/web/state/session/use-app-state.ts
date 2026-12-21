@@ -2,7 +2,6 @@
 import useSWR from "swr";
 import { type Category, ListCategoriesResponse } from "../../../contract/category";
 import { GetDashboardResponse } from "../../../contract/dashboard";
-import { parseHttpDateToJstDate } from "../../format/date";
 import { api } from "../api-client";
 import { call } from "../call";
 import { failureMessage } from "../error-message";
@@ -14,8 +13,8 @@ export type ActiveCategory = Category;
 export type AppState =
   | { readonly kind: "loading" }
   | { readonly kind: "unavailable"; readonly message: string }
-  /** 初回セットアップがまだ。ほかの画面は使えない（要件 §5.9）。today は 409 応答の Date ヘッダー由来の JST 暦日 */
-  | { readonly kind: "not_set_up"; readonly today: string | null }
+  /** 初回セットアップがまだ。ほかの画面は使えない（要件 §5.9） */
+  | { readonly kind: "not_set_up" }
   | {
       readonly kind: "ready";
       readonly dashboard: DashboardData;
@@ -24,17 +23,9 @@ export type AppState =
     };
 
 const load = async (): Promise<AppState> => {
-  const header: { date: string | null } = { date: null };
-  const dashboard = await call(async () => {
-    const res = await api.dashboard.$get();
-    header.date = res.headers.get("date");
-    return res;
-  }, GetDashboardResponse);
+  const dashboard = await call(() => api.dashboard.$get(), GetDashboardResponse);
   if (dashboard.kind === "failed" && dashboard.error.type === "NotSetUp") {
-    return {
-      kind: "not_set_up",
-      today: header.date === null ? null : parseHttpDateToJstDate(header.date),
-    };
+    return { kind: "not_set_up" };
   }
   if (dashboard.kind !== "ok") {
     return { kind: "unavailable", message: failureMessage(dashboard) ?? "" };

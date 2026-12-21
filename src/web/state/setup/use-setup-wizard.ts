@@ -2,9 +2,9 @@
 import { useRef, useState } from "react";
 import { INPUT_AMOUNT_LIMIT } from "../../../contract/amount";
 import { ACTIVE_CARDS_MAX } from "../../../contract/card";
-import { SetUpResponse } from "../../../contract/setup";
+import { GetFirstCycleResponse, SetUpResponse } from "../../../contract/setup";
 import { NAME_MAX_LENGTH } from "../../../contract/text";
-import { estimateFirstCyclePeriod, parseDayOfMonth } from "../../format/date";
+import { parseDayOfMonth } from "../../format/date";
 import { parseYen } from "../../format/yen";
 import { api } from "../api-client";
 import { call } from "../call";
@@ -66,14 +66,17 @@ const readStep = (step: SingleValueStep, text: string): number | null =>
 const errorFor = (step: SingleValueStep): string =>
   step === "payday" ? "1〜31 の数で入れてください（例：25）。" : AMOUNT_ERROR;
 
+/** 通信できずに止まった操作。再試行で、これをやり直す */
+type PendingRetry = "firstCycle" | "submit";
+
 /**
  * 5 問目（初回サイクルの昼ごはん以外の額）は、利用者が触るまで 4 問目の額を日割りした額を初期表示する（ui-design §6.1・§7.2）。
- * サーバーから今日の日付が取得できなかった場合は 4 問目の額をそのまま初期表示する
+ * 日割りの日数と目安日は、4 問目から進むときに GET /api/setup/first-cycle で受け取る。
+ * 受け取れなければ 5 問目に進まず、再試行を促す（ui-design §5.2）
  */
 export const useSetupWizard = (
   onDone: () => Promise<void>,
   onAlreadySetUp: () => Promise<void>,
-  today: string | null = null,
 ) => {
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<Answers>({
@@ -96,29 +99,28 @@ export const useSetupWizard = (
   const [fieldError, setFieldError] = useState<string | null>(null);
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [unavailableError, setUnavailableError] = useState<string | null>(null);
+  const [pendingRetry, setPendingRetry] = useState<PendingRetry>("submit");
+  const [firstCycle, setFirstCycle] = useState<GetFirstCycleResponse | null>(null);
   const [submitting, setSubmitting] = useState(false);
   const cardKeySeq = useRef(0);
 
   const step = SETUP_STEPS[index] ?? "payday";
 
-  const parsedPayday = parseDayOfMonth(answers.payday);
   const parsedOther = readAmount(answers.other);
+  // 5 問目に進むときは、必ず firstCycle を受け取っている。4 問目までは null
   const proration: FirstCycleProration | null =
-    today !== null && parsedPayday !== null && parsedOther !== null
-      ? (() => {
-          const { days, targetDate } = estimateFirstCyclePeriod(today, parsedPayday);
-          return {
-            days,
-            targetDate,
-            cycleAmount: parsedOther,
-            amount: Math.min(INPUT_AMOUNT_LIMIT, Math.floor((parsedOther * days) / 30)),
-          };
-        })()
+    firstCycle !== null && parsedOther !== null
+      ? {
+          days: firstCycle.days,
+          targetDate: firstCycle.settlementTargetDate,
+          cycleAmount: parsedOther,
+          amount: Math.min(INPUT_AMOUNT_LIMIT, Math.floor((parsedOther * firstCycle.days) / 30)),
+        }
       : null;
 
   const answerOf = (s: SingleValueStep): string => {
-    if (s === "firstCycleOther" && !firstCycleOtherTouched) {
-      return proration !== null ? String(proration.amount) : answers.other;
+    if (s === "firstCycleOther" && !firstCycleOtherTouched && proration !== null) {
+      return String(proration.amount);
     }
     return answers[s];
   };
@@ -333,6 +335,7 @@ export const useSetupWizard = (
         return;
       case "unavailable":
         setSubmitting(false);
+        setPendingRetry("submit");
         setUnavailableError(action.message);
         return;
       case "blocking_list":
@@ -343,6 +346,30 @@ export const useSetupWizard = (
     }
   };
 
+  /** 4 問目から 5 問目へ進む。日割りに使う初回サイクルの日数と目安日を、サーバーから受け取ってから進む */
+  const enterFirstCycleOther = async () => {
+    const payday = parseDayOfMonth(answers.payday);
+    if (payday === null) {
+      setBannerError("入力に読めない値があります。前の質問に戻って確かめてください。");
+      return;
+    }
+    setSubmitting(true);
+    setUnavailableError(null);
+    const result = await call(
+      () => api.setup["first-cycle"].$get({ query: { payday: String(payday) } }),
+      GetFirstCycleResponse,
+    );
+    setSubmitting(false);
+    if (result.kind === "ok") {
+      setFirstCycle(result.value);
+      setIndex((current) => current + 1);
+      return;
+    }
+    // ここで起きるのは、通信できない・ログインの期限切れ・サーバーの失敗で、どれも再試行を促す（ui-design §5.2 の 5）
+    setPendingRetry("firstCycle");
+    setUnavailableError(failureMessage(result) ?? "");
+  };
+
   const next = async () => {
     if (step !== "balances") {
       if (readStep(step, answerOf(step)) === null) {
@@ -351,6 +378,10 @@ export const useSetupWizard = (
       }
       setFieldError(null);
       setBannerError(null);
+      if (step === "other") {
+        await enterFirstCycleOther();
+        return;
+      }
       setIndex((current) => current + 1);
       return;
     }
@@ -359,6 +390,10 @@ export const useSetupWizard = (
 
   const retry = async () => {
     setUnavailableError(null);
+    if (pendingRetry === "firstCycle") {
+      await enterFirstCycleOther();
+      return;
+    }
     await submit();
   };
 

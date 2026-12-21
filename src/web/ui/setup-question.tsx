@@ -109,10 +109,8 @@ type Props = {
   readonly onNext: () => void;
 };
 
-const renderProrationNote = (proration: SetupProrationView | null): string =>
-  proration === null
-    ? "月の途中から始める場合は、次の精算までの日数に合わせて日割りした額に調整してください（例：4 問目の額 × 残り日数 ÷ 30）。"
-    : `月の途中から始めるので、日割りしています（今日から次回精算目安日 ${formatShortDate(proration.targetDate)} の前日までの ${proration.days} 日分：${formatYen(proration.cycleAmount)} × ${proration.days} ÷ 30 ＝ ${formatYen(proration.amount)}）。`;
+const renderProrationNote = (proration: SetupProrationView): string =>
+  `月の途中から始めるので、日割りしています（今日から次回精算目安日 ${formatShortDate(proration.targetDate)} の前日までの ${proration.days} 日分：${formatYen(proration.cycleAmount)} × ${proration.days} ÷ 30 ＝ ${formatYen(proration.amount)}）。`;
 
 const renderSingleField = (props: Props) => {
   switch (props.kind) {
@@ -309,7 +307,7 @@ export const SetupQuestion = (props: Props) => {
               renderSingleField(props)
             )}
           </fieldset>
-          {props.kind === "firstCycleOther" ? (
+          {props.kind === "firstCycleOther" && props.proration !== null ? (
             <Note>{renderProrationNote(props.proration)}</Note>
           ) : null}
           <Note>分からないとき：{copy.unknown}</Note>

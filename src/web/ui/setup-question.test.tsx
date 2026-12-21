@@ -41,7 +41,7 @@ describe("SetupQuestion（初回セットアップ 6 問の表示部品）", () 
     expect(props.onNext).toHaveBeenCalledTimes(1);
   });
 
-  it("5 問目では日割り計算の根拠または調整案内を出す", () => {
+  it("5 問目では日割り計算の根拠を出す", () => {
     const props = baseProps();
     render(
       <SetupQuestion
@@ -59,10 +59,6 @@ describe("SetupQuestion（初回セットアップ 6 問の表示部品）", () 
     );
     expect(screen.getByText(/月の途中から始めるので、日割りしています/)).toBeDefined();
     expect(screen.getByText(/12\/28.*18 日分.*38,000円.*22,800円/)).toBeDefined();
-
-    cleanup();
-    render(<SetupQuestion {...props} kind="firstCycleOther" number={5} value="38000" />);
-    expect(screen.getByText(/日割りした額に調整してください/)).toBeDefined();
   });
 
   it("6 問目では 5 つの場所・カードの追加削除・上限・エラー・送信中表示を扱う", () => {

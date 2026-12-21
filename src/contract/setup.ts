@@ -2,7 +2,7 @@ import { z } from "zod";
 import { nonNegativeInputAmount, signedAmount } from "./amount";
 import { SetupBalances } from "./balances";
 import { BudgetBox, CycleBudgetBox } from "./budget-box";
-import { dayOfMonth, instant } from "./calendar";
+import { dayOfMonth, instant, plainDate } from "./calendar";
 import { Card } from "./card";
 import { entityId } from "./id";
 import { GetSettingsResponse } from "./settings";
@@ -38,3 +38,30 @@ export const SetUpResponse = z.strictObject({
   }),
 });
 export type SetUpResponse = z.infer<typeof SetUpResponse>;
+
+/**
+ * GET /api/setup/first-cycle のクエリ。給料日（1〜31）を 10 進の数字で送る。
+ * "01"・"1e1"・" 1" のような、Number() なら数値になる書き方は拒む
+ */
+export const GetFirstCycleQuery = z.strictObject({
+  payday: z
+    .string()
+    .regex(/^[1-9][0-9]?$/)
+    .transform(Number)
+    .pipe(dayOfMonth),
+});
+export type GetFirstCycleQuery = z.infer<typeof GetFirstCycleQuery>;
+
+/**
+ * GET /api/setup/first-cycle。今セットアップしたときの初回サイクル（要件 §5.9、domain-design §7.1）。
+ * 初回セットアップ 5 問目の日割りの初期値を、画面が作るために使う
+ */
+export const GetFirstCycleResponse = z.strictObject({
+  /** サーバーの時計による JST の今日。初回サイクルの開始日 */
+  today: plainDate,
+  /** 初回サイクルの次回精算目安日 */
+  settlementTargetDate: plainDate,
+  /** 初回サイクルの日数：今日から次回精算目安日の前日まで */
+  days: z.number().int().min(1),
+});
+export type GetFirstCycleResponse = z.infer<typeof GetFirstCycleResponse>;

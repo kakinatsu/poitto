@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SetUpRequest, SetUpResponse } from "./setup";
+import { GetFirstCycleQuery, GetFirstCycleResponse, SetUpRequest, SetUpResponse } from "./setup";
 
 const omit = (obj: Readonly<Record<string, unknown>>, key: string): Record<string, unknown> =>
   Object.fromEntries(Object.entries(obj).filter(([k]) => k !== key));
@@ -89,5 +89,47 @@ describe("SetUpResponse", () => {
     expect(SetUpResponse.safeParse({ ...response, settings: {} }).success).toBe(false);
     expect(SetUpResponse.safeParse({ ...response, budgetBoxes: [{}] }).success).toBe(false);
     expect(SetUpResponse.safeParse({ ...response, cards: [{}] }).success).toBe(false);
+  });
+});
+
+describe("GetFirstCycleQuery（GET /api/setup/first-cycle）", () => {
+  it.each([
+    ["1", 1],
+    ["25", 25],
+    ["31", 31],
+  ])("給料日 %s を数にする", (payday, expected) => {
+    expect(GetFirstCycleQuery.parse({ payday })).toEqual({ payday: expected });
+  });
+
+  it.each([
+    {},
+    { payday: "" },
+    { payday: "0" },
+    { payday: "32" },
+    { payday: "01" },
+    { payday: "1e1" },
+    { payday: " 5" },
+    { payday: "2.5" },
+    { payday: "25", today: "2026-12-10" },
+  ])("不正な指定 %j を拒む", (query) => {
+    expect(GetFirstCycleQuery.safeParse(query).success).toBe(false);
+  });
+});
+
+describe("GetFirstCycleResponse", () => {
+  const response = { today: "2026-12-10", settlementTargetDate: "2026-12-28", days: 18 };
+
+  it("今日・目安日・日数を受け付ける", () => {
+    expect(GetFirstCycleResponse.parse(response)).toEqual(response);
+  });
+
+  it.each([
+    { ...response, today: "2026-02-30" },
+    { ...response, settlementTargetDate: "2026/12/28" },
+    { ...response, days: 0 },
+    { ...response, days: 1.5 },
+    { ...response, extra: 1 },
+  ])("不正な応答 %j を拒む", (value) => {
+    expect(GetFirstCycleResponse.safeParse(value).success).toBe(false);
   });
 });

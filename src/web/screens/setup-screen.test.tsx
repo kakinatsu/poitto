@@ -8,9 +8,19 @@ afterEach(() => {
 });
 
 describe("SetupScreen（初回セットアップ画面の結合確認）", () => {
-  it("6 問に答えて送信でき、通信エラー時は UnavailableView から再試行できる", async () => {
+  it("5 問目は API が返した日数で日割りし、初回サイクルの取得と送信の失敗は UnavailableView から再試行できる", async () => {
+    let firstCycleFailOnce = true;
     let failOnce = true;
-    const fetchMock = vi.fn<typeof fetch>(() => {
+    const fetchMock = vi.fn<typeof fetch>((input) => {
+      if (String(input).includes("/api/setup/first-cycle")) {
+        if (firstCycleFailOnce) {
+          firstCycleFailOnce = false;
+          return Promise.reject(new Error("network down"));
+        }
+        return Promise.resolve(
+          Response.json({ today: "2026-12-11", settlementTargetDate: "2026-12-28", days: 17 }),
+        );
+      }
       if (failOnce) {
         failOnce = false;
         return Promise.resolve(
@@ -51,7 +61,7 @@ describe("SetupScreen（初回セットアップ画面の結合確認）", () =>
 
     const onDone = vi.fn<() => Promise<void>>(() => Promise.resolve());
     const onAlreadySetUp = vi.fn<() => Promise<void>>(() => Promise.resolve());
-    render(<SetupScreen today="2026-12-10" onDone={onDone} onAlreadySetUp={onAlreadySetUp} />);
+    render(<SetupScreen onDone={onDone} onAlreadySetUp={onAlreadySetUp} />);
 
     fireEvent.change(screen.getByRole("textbox", { name: "毎月の給料日" }), {
       target: { value: "25" },
@@ -73,9 +83,16 @@ describe("SetupScreen（初回セットアップ画面の結合確認）", () =>
     });
     fireEvent.click(screen.getByRole("button", { name: "次へ" }));
 
-    expect(
-      screen.getByRole("textbox", { name: "初回サイクルの昼ごはん以外の額" }).getAttribute("value"),
-    ).toBe("22800");
+    // 初回サイクルを受け取れないと 5 問目に進まず、再試行を促す（ui-design §5.2 の 5）
+    expect(await screen.findByText(/サーバーとやりとりできませんでした/)).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "もう一度読み込む" }));
+
+    // API の 17 日 → floor(38000 × 17 ÷ 30) = 21,533
+    const firstCycleOther = await screen.findByRole("textbox", {
+      name: "初回サイクルの昼ごはん以外の額",
+    });
+    expect(firstCycleOther.getAttribute("value")).toBe("21533");
+    expect(screen.getByText(/次回精算目安日 12\/28 の前日までの 17 日分/)).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "次へ" }));
 
     fireEvent.change(screen.getByRole("textbox", { name: "メイン口座" }), {
