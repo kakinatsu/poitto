@@ -24,7 +24,7 @@ const baseProps = () => ({
   onAddCard: vi.fn(),
   onRemoveCard: vi.fn(),
   onChangeCardName: vi.fn(),
-  onChangeCardUnpaid: vi.fn(),
+  onChangeCardAmount: vi.fn(),
   onBack: vi.fn(),
   onNext: vi.fn(),
 });
@@ -42,7 +42,7 @@ describe("SetupQuestion（初回セットアップ 6 問の表示部品）", () 
     expect(props.onNext).toHaveBeenCalledTimes(1);
   });
 
-  it("最後の問いでは、参考の額の根拠・昼ごはんの自動の額・合計・正味残高を並べ、超えたら知らせる", () => {
+  it("最後の問いでは、参考の額の根拠・昼ごはんの 1 日の額・合計の目安・使えるお金の内訳を並べ、超えたら知らせる", () => {
     const props = baseProps();
     render(
       <SetupQuestion
@@ -52,8 +52,11 @@ describe("SetupQuestion（初回セットアップ 6 問の表示部品）", () 
         value="22800"
         proration={{ days: 18, targetDate: "2026-12-28", cycleAmount: 38_000, amount: 22_800 }}
         declaration={{
-          lunch: { dailyAmount: 600, weekdays: 12, amount: 7_200 },
+          lunchDailyAmount: 600,
+          lunchEstimate: 7_200,
           total: 30_000,
+          assetsTotal: 65_000,
+          cardsUnpaid: 40_000,
           netBalance: 25_000,
           exceedsNetBalance: true,
         }}
@@ -65,14 +68,18 @@ describe("SetupQuestion（初回セットアップ 6 問の表示部品）", () 
     expect(
       screen.getByText(/参考：日数で割った額.*12\/28.*18 日分.*38,000円.*22,800円/),
     ).toBeDefined();
-    expect(screen.getByText("600円 × 平日 12 日 ＝ 7,200円")).toBeDefined();
-    expect(screen.getByText("30,000円")).toBeDefined();
+    expect(screen.getByText("平日 1 日 600円")).toBeDefined();
+    expect(screen.getByText("合計")).toBeDefined();
+    expect(screen.getByText("約 30,000円")).toBeDefined();
+    expect(screen.getByText("65,000円")).toBeDefined();
+    expect(screen.getByText("− 40,000円")).toBeDefined();
+    expect(screen.getByText("使えるお金")).toBeDefined();
     expect(screen.getByText("25,000円")).toBeDefined();
-    expect(screen.getByRole("alert").textContent).toContain("今の正味残高を超えています");
+    expect(screen.getByRole("alert").textContent).toContain("使えるお金を超えています");
     expect(screen.getByRole("button", { name: "登録して次へ" })).toBeDefined();
   });
 
-  it("参考の額を受け取れなかったときは、根拠の代わりに案内を出し、昼ごはんは登録のときに決まると示す", () => {
+  it("参考の額を受け取れなかったときは、根拠の代わりに案内を出し、合計は昼ごはんを除くと示す", () => {
     const props = baseProps();
     render(
       <SetupQuestion
@@ -80,12 +87,21 @@ describe("SetupQuestion（初回セットアップ 6 問の表示部品）", () 
         kind="firstCycleOther"
         number={6}
         value=""
-        declaration={{ lunch: null, total: null, netBalance: 25_000, exceedsNetBalance: false }}
+        declaration={{
+          lunchDailyAmount: 600,
+          lunchEstimate: null,
+          total: null,
+          assetsTotal: 25_000,
+          cardsUnpaid: 0,
+          netBalance: 25_000,
+          exceedsNetBalance: false,
+        }}
       />,
     );
     expect(screen.getByText(/参考の額を出せませんでした/)).toBeDefined();
-    expect(screen.getByText("登録のときに決まります")).toBeDefined();
+    expect(screen.getByText("平日 1 日 600円")).toBeDefined();
     expect(screen.getByText("合計（昼ごはんを除く）")).toBeDefined();
+    expect(screen.getByText("―")).toBeDefined();
     expect(screen.queryByRole("alert")).toBeNull();
   });
 
@@ -115,9 +131,11 @@ describe("SetupQuestion（初回セットアップ 6 問の表示部品）", () 
           {
             key: "card-1",
             name: longCardName,
-            unpaidText: "40000",
+            billedText: "30000",
+            pendingText: "10000",
             nameError: null,
-            unpaidError: "未払いエラー",
+            billedError: "請求額エラー",
+            pendingError: "利用額エラー",
           },
         ]}
         canAddCard={false}
@@ -151,10 +169,14 @@ describe("SetupQuestion（初回セットアップ 6 問の表示部品）", () 
     });
     expect(props.onChangeCardName).toHaveBeenCalledWith("card-1", "別カード");
 
-    fireEvent.change(screen.getByRole("textbox", { name: "未払い合計" }), {
-      target: { value: "10000" },
+    fireEvent.change(screen.getByRole("textbox", { name: "次回請求額" }), {
+      target: { value: "31000" },
     });
-    expect(props.onChangeCardUnpaid).toHaveBeenCalledWith("card-1", "10000");
+    expect(props.onChangeCardAmount).toHaveBeenCalledWith("card-1", "billed", "31000");
+    fireEvent.change(screen.getByRole("textbox", { name: "未確定の利用額" }), {
+      target: { value: "12000" },
+    });
+    expect(props.onChangeCardAmount).toHaveBeenCalledWith("card-1", "pending", "12000");
 
     const alerts = screen
       .getAllByRole("alert")
@@ -162,7 +184,8 @@ describe("SetupQuestion（初回セットアップ 6 問の表示部品）", () 
       .join(" ");
     expect(alerts).toContain("保存に失敗しました");
     expect(alerts).toContain("メイン口座エラー");
-    expect(alerts).toContain("未払いエラー");
+    expect(alerts).toContain("請求額エラー");
+    expect(alerts).toContain("利用額エラー");
 
     cleanup();
     render(<SetupQuestion {...props} kind="balances" number={5} submitting={true} />);

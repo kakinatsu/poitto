@@ -38,7 +38,7 @@ export const SetupScreen = ({
       onAddCard={wizard.addCard}
       onRemoveCard={wizard.removeCard}
       onChangeCardName={wizard.changeCardName}
-      onChangeCardUnpaid={wizard.changeCardUnpaid}
+      onChangeCardAmount={wizard.changeCardAmount}
       onBack={wizard.back}
       onNext={() => void wizard.next()}
     />

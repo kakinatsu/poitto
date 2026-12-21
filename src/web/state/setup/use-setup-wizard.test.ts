@@ -79,7 +79,7 @@ const answerFirstFour = async (result: Wizard, other = "38000") => {
 };
 
 describe("useSetupWizard（初回セットアップ 6 問の状態管理）", () => {
-  it("残高を聞いてから、使うつもりの額を API の日数で日割りして初期表示し、正味残高と並べて POST /api/setup を送る", async () => {
+  it("残高を聞いてから、使うつもりの額を API の日数で日割りして初期表示し、使えるお金と並べて POST /api/setup を送る", async () => {
     const fetchMock = okFetch();
     vi.stubGlobal("fetch", fetchMock);
     const onDone = vi.fn<() => Promise<void>>(() => Promise.resolve());
@@ -119,7 +119,9 @@ describe("useSetupWizard（初回セットアップ 6 問の状態管理）", ()
     const cardKey = result.current.cards[0]?.key ?? "";
     act(() => {
       result.current.changeCardName(cardKey, " メインカード ");
-      result.current.changeCardUnpaid(cardKey, "40,000");
+      // カード会社のアプリの 2 つの額をそのまま入れ、足し算はアプリがする
+      result.current.changeCardAmount(cardKey, "billed", "30,000");
+      result.current.changeCardAmount(cardKey, "pending", "10,000");
     });
     expect(fetchMock).not.toHaveBeenCalled();
 
@@ -137,10 +139,13 @@ describe("useSetupWizard（初回セットアップ 6 問の状態管理）", ()
       amount: 21_533,
     });
     expect(result.current.value).toBe("21533");
-    // 昼ごはん 600 × 平日 11 = 6,600。正味残高 56,000 − 40,000 = 16,000。合計 28,133 は超える
+    // 昼ごはんの目安 600 × 平日 11 = 6,600。使えるお金 56,000 − 40,000 = 16,000。合計の目安 28,133 は超える
     expect(result.current.declaration).toEqual({
-      lunch: { dailyAmount: 600, weekdays: 11, amount: 6_600 },
+      lunchDailyAmount: 600,
+      lunchEstimate: 6_600,
       total: 28_133,
+      assetsTotal: 56_000,
+      cardsUnpaid: 40_000,
       netBalance: 16_000,
       exceedsNetBalance: true,
     });
@@ -242,7 +247,9 @@ describe("useSetupWizard（初回セットアップ 6 問の状態管理）", ()
       result.current.changeCardName(k1 ?? "", "   ");
       result.current.changeCardName(k2 ?? "", "楽天カード");
       result.current.changeCardName(k3 ?? "", "楽天カード");
-      result.current.changeCardUnpaid(k3 ?? "", "abc");
+      result.current.changeCardAmount(k3 ?? "", "billed", "abc");
+      result.current.changeCardAmount(k2 ?? "", "billed", "100000000");
+      result.current.changeCardAmount(k2 ?? "", "pending", "1");
     });
 
     await goNext(result);
@@ -252,7 +259,17 @@ describe("useSetupWizard（初回セットアップ 6 問の状態管理）", ()
     expect(result.current.cards[0]?.nameError).toContain("1〜50 文字");
     expect(result.current.cards[1]?.nameError).toContain("同じ名前");
     expect(result.current.cards[2]?.nameError).toContain("同じ名前");
-    expect(result.current.cards[2]?.unpaidError).toContain("1 億円以下");
+    expect(result.current.cards[2]?.billedError).toContain("1 億円以下");
+    expect(result.current.cards[2]?.pendingError).toBeNull();
+    // 1 枚の未払いは合わせて 1 億円まで。超えたときは未確定の利用額の欄で知らせる
+    expect(result.current.cards[1]?.billedError).toBeNull();
+    expect(result.current.cards[1]?.pendingError).toContain("合計が 1 億円を超えています");
+    // どちらの欄を直しても、合計の知らせは消える
+    act(() => result.current.changeCardAmount(k2 ?? "", "billed", "99999999"));
+    expect(result.current.cards[1]?.pendingError).toBeNull();
+    act(() => result.current.changeCardAmount(k3 ?? "", "pending", "5"));
+    expect(result.current.cards[2]?.billedError).toContain("1 億円以下");
+    expect(result.current.cards[2]?.pendingError).toBeNull();
 
     // 重複の片方を削除すると兄弟の重複エラーも消え、上限 10 枚を超えない
     act(() => {
@@ -363,13 +380,16 @@ describe("useSetupWizard（初回セットアップ 6 問の状態管理）", ()
       expect(result.current.proration).toBeNull();
       expect(result.current.value).toBe("");
       expect(result.current.declaration).toEqual({
-        lunch: null,
+        lunchDailyAmount: 600,
+        lunchEstimate: null,
         total: null,
+        assetsTotal: 20_000,
+        cardsUnpaid: 0,
         netBalance: 20_000,
         exceedsNetBalance: false,
       });
 
-      // 昼ごはんの額が分からないので、それ以外だけで正味残高と比べる
+      // 昼ごはんの目安が分からないので、それ以外だけで使えるお金と比べる
       act(() => result.current.change("25000"));
       expect(result.current.declaration).toMatchObject({
         total: 25_000,

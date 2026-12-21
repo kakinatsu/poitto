@@ -12,7 +12,7 @@ import { classifyFailure, failureMessage } from "../error-message";
 
 /**
  * 質問の順（要件 §5.9）。残高を先に聞き、最後に初回サイクルで使うつもりの額を聞く。
- * 使うつもりの額を、今ある正味残高と並べて決められるようにするため
+ * 使うつもりの額を、今使えるお金（残高の合計 − カードの未払い）と並べて決められるようにするため
  */
 export const SETUP_STEPS = [
   "payday",
@@ -31,12 +31,19 @@ export type BalancePlaceKey = "main" | "debit" | "suica" | "paypay" | "cash";
 export type PlaceAmounts = Readonly<Record<BalancePlaceKey, string>>;
 export type PlaceErrors = Readonly<Record<BalancePlaceKey, string | null>>;
 
+/** カードの未払いは、カード会社のアプリに出る 2 つの額を別々に入れ、足し算はアプリがする */
+export type CardAmountField = "billed" | "pending";
+
 export type SetupCardDraft = {
   readonly key: string;
   readonly name: string;
-  readonly unpaidText: string;
+  /** 次回請求額 */
+  readonly billedText: string;
+  /** 未確定の利用額 */
+  readonly pendingText: string;
   readonly nameError: string | null;
-  readonly unpaidError: string | null;
+  readonly billedError: string | null;
+  readonly pendingError: string | null;
 };
 
 export type FirstCycleProration = {
@@ -46,22 +53,24 @@ export type FirstCycleProration = {
   readonly amount: number;
 };
 
-/** 昼ごはんの枠の初回の額。サーバーが登録のときに同じ数え方（1 日の額 × 平日の数）で決める。画面では編集しない */
-export type FirstCycleLunch = {
-  readonly dailyAmount: number;
-  readonly weekdays: number;
-  readonly amount: number;
-};
-
-/** 最後の問いで、使うつもりの額と並べて見せる値 */
+/**
+ * 最後の問いで、使うつもりの額と並べて見せる値。どれも表示のための目安で、保存はしない。
+ * 昼ごはんの初回の額は、2 回目以降のサイクルと同じく、登録したときにサーバーが平日の数から決める
+ */
 export type FirstCycleDeclaration = {
-  /** 参考の額を受け取れなかったときは null */
-  readonly lunch: FirstCycleLunch | null;
-  /** 昼ごはん（分かれば）と、入力中のそれ以外の合計。それ以外が読めないときは null */
+  /** 3 問目の昼ごはんの 1 日の額 */
+  readonly lunchDailyAmount: number;
+  /** 昼ごはんの目安（1 日の額 × 次の精算目安日の前日までの平日の数）。平日の数を受け取れなかったときは null */
+  readonly lunchEstimate: number | null;
+  /** 昼ごはんの目安（分かれば）と、入力中のそれ以外の合計の目安。それ以外が読めないときは null */
   readonly total: number | null;
-  /** 残高の問いで入れた正味残高（5 つの場所 − カードの未払い） */
+  /** 5 つの場所の残高の合計 */
+  readonly assetsTotal: number;
+  /** カードの未払いの合計 */
+  readonly cardsUnpaid: number;
+  /** 使えるお金（正味残高）＝ 残高の合計 − カードの未払い */
   readonly netBalance: number;
-  /** 合計が正味残高を超える。知らせるだけで、止めない */
+  /** 合計の目安が、使えるお金を超える。知らせるだけで、止めない */
   readonly exceedsNetBalance: boolean;
 };
 
@@ -73,6 +82,7 @@ type ParsedBalances = {
 const PLACE_KEYS: readonly BalancePlaceKey[] = ["main", "debit", "suica", "paypay", "cash"];
 const AMOUNT_ERROR = "0 円以上 1 億円以下の整数で入れてください（例：50,000）。";
 const DUPLICATE_CARD_ERROR = "同じ名前のカードがあります。別の名前にしてください。";
+const CARD_TOTAL_ERROR = "次回請求額と未確定の利用額の合計が 1 億円を超えています。";
 
 const EMPTY_PLACE_ERRORS: PlaceErrors = {
   main: null,
@@ -151,26 +161,22 @@ export const useSetupWizard = (
   };
 
   const parsedLunch = readAmount(answers.lunch);
-  const lunch: FirstCycleLunch | null =
-    firstCycle !== null && parsedLunch !== null
-      ? {
-          dailyAmount: parsedLunch,
-          weekdays: firstCycle.weekdays,
-          amount: parsedLunch * firstCycle.weekdays,
-        }
-      : null;
   const declaration: FirstCycleDeclaration | null =
-    balances === null
+    balances === null || parsedLunch === null
       ? null
       : (() => {
-          const netBalance =
-            PLACE_KEYS.reduce((sum, key) => sum + balances.parsedPlaces[key], 0) -
-            balances.parsedCards.reduce((sum, card) => sum + card.unpaid, 0);
+          const assetsTotal = PLACE_KEYS.reduce((sum, key) => sum + balances.parsedPlaces[key], 0);
+          const cardsUnpaid = balances.parsedCards.reduce((sum, card) => sum + card.unpaid, 0);
+          const netBalance = assetsTotal - cardsUnpaid;
+          const lunchEstimate = firstCycle === null ? null : parsedLunch * firstCycle.weekdays;
           const other = readAmount(answerOf("firstCycleOther"));
-          const total = other === null ? null : other + (lunch?.amount ?? 0);
+          const total = other === null ? null : other + (lunchEstimate ?? 0);
           return {
-            lunch,
+            lunchDailyAmount: parsedLunch,
+            lunchEstimate,
             total,
+            assetsTotal,
+            cardsUnpaid,
             netBalance,
             exceedsNetBalance: total !== null && total > netBalance,
           };
@@ -205,9 +211,11 @@ export const useSetupWizard = (
         {
           key: `card-${cardKeySeq.current}`,
           name: "",
-          unpaidText: "0",
+          billedText: "0",
+          pendingText: "0",
           nameError: null,
-          unpaidError: null,
+          billedError: null,
+          pendingError: null,
         },
       ];
     });
@@ -237,9 +245,17 @@ export const useSetupWizard = (
     setBannerError(null);
   };
 
-  const changeCardUnpaid = (key: string, unpaidText: string) => {
+  const changeCardAmount = (key: string, field: CardAmountField, text: string) => {
     setCards((current) =>
-      current.map((card) => (card.key === key ? { ...card, unpaidText, unpaidError: null } : card)),
+      current.map((card) => {
+        if (card.key !== key) {
+          return card;
+        }
+        // 合計が上限を超えたときの知らせは未確定の利用額の欄に出すので、どちらを直しても消す
+        return field === "billed"
+          ? { ...card, billedText: text, billedError: null, pendingError: null }
+          : { ...card, pendingText: text, pendingError: null };
+      }),
     );
     setBannerError(null);
   };
@@ -290,14 +306,27 @@ export const useSetupWizard = (
           : (nameCounts.get(trimmed) ?? 0) > 1
             ? DUPLICATE_CARD_ERROR
             : null;
-      const unpaid = readAmount(card.unpaidText);
-      const unpaidError = unpaid === null ? AMOUNT_ERROR : null;
-      if (nameError !== null || unpaidError !== null) {
+      const billed = readAmount(card.billedText);
+      const pending = readAmount(card.pendingText);
+      const billedError = billed === null ? AMOUNT_ERROR : null;
+      const pendingError =
+        pending === null
+          ? AMOUNT_ERROR
+          : billed !== null && billed + pending > INPUT_AMOUNT_LIMIT
+            ? CARD_TOTAL_ERROR
+            : null;
+      if (
+        nameError !== null ||
+        billedError !== null ||
+        pendingError !== null ||
+        billed === null ||
+        pending === null
+      ) {
         hasError = true;
-      } else if (unpaid !== null) {
-        parsedCards.push({ name: trimmed, unpaid });
+      } else {
+        parsedCards.push({ name: trimmed, unpaid: billed + pending });
       }
-      return { ...card, nameError, unpaidError };
+      return { ...card, nameError, billedError, pendingError };
     });
 
     if (hasError) {
@@ -462,7 +491,7 @@ export const useSetupWizard = (
     addCard,
     removeCard,
     changeCardName,
-    changeCardUnpaid,
+    changeCardAmount,
     back,
     next,
     retry,

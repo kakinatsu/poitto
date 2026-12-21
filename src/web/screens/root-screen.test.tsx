@@ -169,7 +169,7 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "カード名" }), {
       target: { value: "楽天カード" },
     });
-    fireEvent.change(screen.getByRole("textbox", { name: "未払い合計" }), {
+    fireEvent.change(screen.getByRole("textbox", { name: "次回請求額" }), {
       target: { value: "40000" },
     });
     fireEvent.click(screen.getByRole("button", { name: "次へ" }));

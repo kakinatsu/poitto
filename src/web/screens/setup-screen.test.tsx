@@ -8,7 +8,7 @@ afterEach(() => {
 });
 
 describe("SetupScreen（初回セットアップ画面の結合確認）", () => {
-  it("残高のあとに、使うつもりの額を API の日数で日割りして正味残高と並べ、送信の失敗は UnavailableView から再試行できる", async () => {
+  it("残高のあとに、使うつもりの額を API の日数で日割りして使えるお金の内訳と並べ、送信の失敗は UnavailableView から再試行できる", async () => {
     let failOnce = true;
     const fetchMock = vi.fn<typeof fetch>((input) => {
       if (String(input).includes("/api/setup/first-cycle")) {
@@ -93,21 +93,26 @@ describe("SetupScreen（初回セットアップ画面の結合確認）", () =>
     fireEvent.change(screen.getByRole("textbox", { name: "カード名" }), {
       target: { value: "楽天カード" },
     });
-    fireEvent.change(screen.getByRole("textbox", { name: "未払い合計" }), {
-      target: { value: "40000" },
+    fireEvent.change(screen.getByRole("textbox", { name: "次回請求額" }), {
+      target: { value: "30000" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "未確定の利用額" }), {
+      target: { value: "10000" },
     });
     fireEvent.click(screen.getByRole("button", { name: "次へ" }));
 
-    // API の 17 日 → floor(38000 × 17 ÷ 30) = 21,533。昼ごはん 600 × 11 = 6,600。正味残高 50,000 − 40,000 = 10,000
+    // API の 17 日 → floor(38000 × 17 ÷ 30) = 21,533。昼ごはんの目安 600 × 11 = 6,600。使えるお金 50,000 − (30,000 + 10,000) = 10,000
     const firstCycleOther = await screen.findByRole("textbox", {
       name: "初回サイクルの昼ごはん以外の額",
     });
     expect(firstCycleOther.getAttribute("value")).toBe("21533");
     expect(screen.getByText(/次回精算目安日 12\/28 の前日までの 17 日分/)).toBeDefined();
-    expect(screen.getByText("600円 × 平日 11 日 ＝ 6,600円")).toBeDefined();
-    expect(screen.getByText("28,133円")).toBeDefined();
+    expect(screen.getByText("平日 1 日 600円")).toBeDefined();
+    expect(screen.getByText("約 28,133円")).toBeDefined();
+    expect(screen.getByText("50,000円")).toBeDefined();
+    expect(screen.getByText("− 40,000円")).toBeDefined();
     expect(screen.getByText("10,000円")).toBeDefined();
-    expect(screen.getByText(/今の正味残高を超えています/)).toBeDefined();
+    expect(screen.getByText(/使えるお金を超えています/)).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "登録して次へ" }));
 
     expect(await screen.findByText(/サーバーで問題が起きました/)).toBeDefined();

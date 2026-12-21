@@ -22,10 +22,14 @@ export type SetupPlaceErrors = Readonly<Record<SetupBalancePlace, string | null>
 export type SetupCardRowView = {
   readonly key: string;
   readonly name: string;
-  readonly unpaidText: string;
+  readonly billedText: string;
+  readonly pendingText: string;
   readonly nameError: string | null;
-  readonly unpaidError: string | null;
+  readonly billedError: string | null;
+  readonly pendingError: string | null;
 };
+
+export type SetupCardAmountField = "billed" | "pending";
 
 export type SetupProrationView = {
   readonly days: number;
@@ -35,12 +39,11 @@ export type SetupProrationView = {
 };
 
 export type SetupDeclarationView = {
-  readonly lunch: {
-    readonly dailyAmount: number;
-    readonly weekdays: number;
-    readonly amount: number;
-  } | null;
+  readonly lunchDailyAmount: number;
+  readonly lunchEstimate: number | null;
   readonly total: number | null;
+  readonly assetsTotal: number;
+  readonly cardsUnpaid: number;
   readonly netBalance: number;
   readonly exceedsNetBalance: boolean;
 };
@@ -90,7 +93,7 @@ const COPY = {
       "初回だけ、給料日から始まらない半端な期間になるので、この期間に使うつもりの額を決めます。2 回目以降は 4 問目の額になります。",
   },
   balances: {
-    title: "今の残高と、カードの未払い合計を入れてください",
+    title: "今の残高と、カードの未払いを入れてください",
     unknown:
       "残高は銀行アプリや電子マネーの画面に表示されている今の残高を入れます。多少のずれがあっても、次の精算で記録漏れとして調整されます。",
   },
@@ -116,7 +119,7 @@ type Props = {
   readonly onAddCard: () => void;
   readonly onRemoveCard: (key: string) => void;
   readonly onChangeCardName: (key: string, name: string) => void;
-  readonly onChangeCardUnpaid: (key: string, value: string) => void;
+  readonly onChangeCardAmount: (key: string, field: SetupCardAmountField, value: string) => void;
   readonly onBack: () => void;
   readonly onNext: () => void;
 };
@@ -126,33 +129,38 @@ const renderProrationNote = (proration: SetupProrationView | null): string =>
     ? "参考の額を出せませんでした。次の精算目安日までに、昼ごはん以外に使うつもりの額を入れてください。"
     : `参考：日数で割った額です（今日から次回精算目安日 ${formatShortDate(proration.targetDate)} の前日までの ${proration.days} 日分：${formatYen(proration.cycleAmount)} × ${proration.days} ÷ 30 ＝ ${formatYen(proration.amount)}）。`;
 
-/** 最後の問いで、使うつもりの額を、昼ごはんの自動の額と正味残高に並べて見せる */
+const SummaryRow = ({ label, value }: { readonly label: string; readonly value: string }) => (
+  <div className="flex min-w-0 flex-wrap justify-between gap-2">
+    <dt>{label}</dt>
+    <dd className="font-bold">{value}</dd>
+  </div>
+);
+
+/**
+ * 最後の問いで、使うつもりの額を、昼ごはんと使えるお金に並べて見せる。
+ * 昼ごはんの初回の額は登録のときにサーバーが平日の数から決めるので、ここでは 1 日の額と目安だけを見せる
+ */
 const DeclarationSummary = ({ declaration }: { readonly declaration: SetupDeclarationView }) => (
   <div className="flex min-w-0 flex-col gap-2 rounded-control border border-border bg-surface-subtle p-3 text-sm text-text">
     <dl className="flex min-w-0 flex-col gap-1">
-      <div className="flex min-w-0 flex-wrap justify-between gap-2">
-        <dt>昼ごはん（自動）</dt>
-        <dd className="font-bold">
-          {declaration.lunch === null
-            ? "登録のときに決まります"
-            : `${formatYen(declaration.lunch.dailyAmount)} × 平日 ${declaration.lunch.weekdays} 日 ＝ ${formatYen(declaration.lunch.amount)}`}
-        </dd>
-      </div>
-      <div className="flex min-w-0 flex-wrap justify-between gap-2">
-        <dt>{declaration.lunch === null ? "合計（昼ごはんを除く）" : "合計"}</dt>
-        <dd className="font-bold">
-          {declaration.total === null ? "―" : formatYen(declaration.total)}
-        </dd>
-      </div>
-      <div className="flex min-w-0 flex-wrap justify-between gap-2">
-        <dt>今の正味残高（残高 − カードの未払い）</dt>
-        <dd className="font-bold">{formatYen(declaration.netBalance)}</dd>
-      </div>
+      <SummaryRow
+        label="昼ごはん（自動）"
+        value={`平日 1 日 ${formatYen(declaration.lunchDailyAmount)}`}
+      />
+      <SummaryRow
+        label={declaration.lunchEstimate === null ? "合計（昼ごはんを除く）" : "合計"}
+        value={declaration.total === null ? "―" : `約 ${formatYen(declaration.total)}`}
+      />
+    </dl>
+    <dl className="flex min-w-0 flex-col gap-1 border-t border-border pt-2">
+      <SummaryRow label="残高の合計" value={formatYen(declaration.assetsTotal)} />
+      <SummaryRow label="カードの未払い" value={`− ${formatYen(declaration.cardsUnpaid)}`} />
+      <SummaryRow label="使えるお金" value={formatYen(declaration.netBalance)} />
     </dl>
     {declaration.exceedsNetBalance ? (
       <Banner
         tone="warning"
-        message="使うつもりの額が、今の正味残高を超えています。このまま登録もできます。"
+        message="使うつもりの額が、使えるお金を超えています。このまま登録もできます。"
       />
     ) : null}
     <Note>家賃などの引き落としも、この残高から出ます。</Note>
@@ -298,7 +306,7 @@ export const SetupQuestion = (props: Props) => {
                 <div className="flex min-w-0 flex-col gap-3 border-t border-border pt-3">
                   <h3 className="font-bold text-sm text-text">クレジットカード</h3>
                   <Note>
-                    カードを使っている場合は追加してください。カード会社のアプリの「次回請求額」と「未確定の利用額」の合計を入れます。
+                    カードを使っている場合は追加してください。カード会社のアプリに出ている「次回請求額」と「未確定の利用額」を、それぞれそのまま入れます。足し算はアプリがします。
                   </Note>
                   {props.cards.length > 0 ? (
                     <ul className="flex min-w-0 flex-col gap-3">
@@ -330,12 +338,24 @@ export const SetupQuestion = (props: Props) => {
                             onChange={(name) => props.onChangeCardName(card.key, name)}
                           />
                           <YenField
-                            label="未払い合計"
-                            placeholder="例：40,000"
-                            value={card.unpaidText}
-                            error={card.unpaidError}
+                            label="次回請求額"
+                            placeholder="例：30,000"
+                            value={card.billedText}
+                            error={card.billedError}
                             disabled={props.submitting}
-                            onChange={(value) => props.onChangeCardUnpaid(card.key, value)}
+                            onChange={(value) =>
+                              props.onChangeCardAmount(card.key, "billed", value)
+                            }
+                          />
+                          <YenField
+                            label="未確定の利用額"
+                            placeholder="例：10,000"
+                            value={card.pendingText}
+                            error={card.pendingError}
+                            disabled={props.submitting}
+                            onChange={(value) =>
+                              props.onChangeCardAmount(card.key, "pending", value)
+                            }
                           />
                         </li>
                       ))}
