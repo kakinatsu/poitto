@@ -99,6 +99,8 @@ type Props = {
   readonly fieldError: string | null;
   readonly bannerError: string | null;
   readonly submitting: boolean;
+  /** 4 問目から 5 問目へ進むために、初回サイクルの期間を読み込んでいる */
+  readonly loadingPeriod?: boolean;
   readonly onChange: (value: string) => void;
   readonly onChangePlace: (place: SetupBalancePlace, value: string) => void;
   readonly onAddCard: () => void;
@@ -109,10 +111,8 @@ type Props = {
   readonly onNext: () => void;
 };
 
-const renderProrationNote = (proration: SetupProrationView | null): string =>
-  proration === null
-    ? "月の途中から始める場合は、次の精算までの日数に合わせて日割りした額に調整してください（例：4 問目の額 × 残り日数 ÷ 30）。"
-    : `月の途中から始めるので、日割りしています（今日から次回精算目安日 ${formatShortDate(proration.targetDate)} の前日までの ${proration.days} 日分：${formatYen(proration.cycleAmount)} × ${proration.days} ÷ 30 ＝ ${formatYen(proration.amount)}）。`;
+const renderProrationNote = (proration: SetupProrationView): string =>
+  `月の途中から始めるので、日割りしています（今日から次回精算目安日 ${formatShortDate(proration.targetDate)} の前日までの ${proration.days} 日分：${formatYen(proration.cycleAmount)} × ${proration.days} ÷ 30 ＝ ${formatYen(proration.amount)}）。`;
 
 const renderSingleField = (props: Props) => {
   switch (props.kind) {
@@ -192,6 +192,7 @@ const renderSingleField = (props: Props) => {
 export const SetupQuestion = (props: Props) => {
   const copy = COPY[props.kind];
   const isLast = props.number === props.total;
+  const busy = props.submitting || props.loadingPeriod === true;
 
   return (
     <FocusShell
@@ -203,12 +204,20 @@ export const SetupQuestion = (props: Props) => {
             ? {
                 secondaryLabel: "戻る",
                 onSecondary: props.onBack,
-                secondaryDisabled: props.submitting,
+                secondaryDisabled: busy,
               }
             : {})}
-          primaryLabel={props.submitting ? "登録しています…" : isLast ? "登録して次へ" : "次へ"}
+          primaryLabel={
+            props.submitting
+              ? "登録しています…"
+              : props.loadingPeriod
+                ? "読み込んでいます…"
+                : isLast
+                  ? "登録して次へ"
+                  : "次へ"
+          }
           onPrimary={props.onNext}
-          primaryDisabled={props.submitting}
+          primaryDisabled={busy}
         />
       }
     >
@@ -309,7 +318,7 @@ export const SetupQuestion = (props: Props) => {
               renderSingleField(props)
             )}
           </fieldset>
-          {props.kind === "firstCycleOther" ? (
+          {props.kind === "firstCycleOther" && props.proration !== null ? (
             <Note>{renderProrationNote(props.proration)}</Note>
           ) : null}
           <Note>分からないとき：{copy.unknown}</Note>

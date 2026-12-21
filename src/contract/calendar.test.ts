@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   dayOfMonth,
+  dayOfMonthParam,
   instant,
   month,
   offsetDays,
@@ -50,6 +51,15 @@ describe("instant（応答の時刻）", () => {
 });
 
 describe("暦の整数と年月", () => {
+  it("dayOfMonthParam は 1〜31 の 10 進の文字列だけを数値にする", () => {
+    expect(dayOfMonthParam.parse("1")).toBe(1);
+    expect(dayOfMonthParam.parse("9")).toBe(9);
+    expect(dayOfMonthParam.parse("10")).toBe(10);
+    expect(dayOfMonthParam.parse("31")).toBe(31);
+    for (const s of ["0", "32", "99", "01", "025", "2.5e1", " 25", "25 ", "25日", "", "a1", "1a"]) {
+      expect(dayOfMonthParam.safeParse(s).success, s).toBe(false);
+    }
+  });
   it("dayOfMonth は 1〜31", () => {
     expect(dayOfMonth.safeParse(1).success).toBe(true);
     expect(dayOfMonth.safeParse(31).success).toBe(true);

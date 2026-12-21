@@ -3,15 +3,13 @@ import { SetupQuestion } from "../ui/setup-question";
 import { UnavailableView } from "../ui/status-view";
 
 export const SetupScreen = ({
-  today = null,
   onDone,
   onAlreadySetUp,
 }: {
-  readonly today?: string | null;
   readonly onDone: () => Promise<void>;
   readonly onAlreadySetUp: () => Promise<void>;
 }) => {
-  const wizard = useSetupWizard(onDone, onAlreadySetUp, today);
+  const wizard = useSetupWizard(onDone, onAlreadySetUp);
 
   if (wizard.unavailableError !== null) {
     return (
@@ -34,6 +32,7 @@ export const SetupScreen = ({
       fieldError={wizard.fieldError}
       bannerError={wizard.bannerError}
       submitting={wizard.submitting}
+      loadingPeriod={wizard.loadingPeriod}
       onChange={wizard.change}
       onChangePlace={wizard.changePlace}
       onAddCard={wizard.addCard}

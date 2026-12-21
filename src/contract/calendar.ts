@@ -17,6 +17,16 @@ export const instant = z.iso.datetime();
 /** 給料日（毎月の日）。その月に無い日は月末として扱う（要件 §5.4） */
 export const dayOfMonth = z.number().int().min(1).max(31);
 
+/**
+ * クエリの給料日（例：?payday=25）。先頭が 0 でない 1〜2 桁の 10 進の数字だけを受け付け、数値にする。
+ * "025"・"2.5e1"・" 25" のような、Number() なら数値になる書き方を拒むため、正規表現で先に絞る
+ */
+export const dayOfMonthParam = z
+  .string()
+  .regex(/^[1-9][0-9]?$/)
+  .transform(Number)
+  .pipe(dayOfMonth);
+
 /** 給料日から精算目安日までの日数 N（要件 §5.4、schema §3.1） */
 export const offsetDays = z.number().int().min(0).max(27);
 

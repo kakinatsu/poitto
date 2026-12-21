@@ -8,9 +8,22 @@ afterEach(() => {
 });
 
 describe("SetupScreen（初回セットアップ画面の結合確認）", () => {
-  it("6 問に答えて送信でき、通信エラー時は UnavailableView から再試行できる", async () => {
+  it("5 問目の初期値は API の期間から作り、期間の読み込みと送信の失敗はどちらも UnavailableView から再試行できる", async () => {
+    let failPeriodOnce = true;
     let failOnce = true;
-    const fetchMock = vi.fn<typeof fetch>(() => {
+    const fetchMock = vi.fn<typeof fetch>((input) => {
+      const url = input instanceof Request ? input.url : String(input);
+      if (url.includes("/api/setup/first-cycle")) {
+        if (failPeriodOnce) {
+          failPeriodOnce = false;
+          return Promise.resolve(
+            Response.json({ error: { type: "InternalError" } }, { status: 500 }),
+          );
+        }
+        return Promise.resolve(
+          Response.json({ today: "2026-12-10", settlementTargetDate: "2026-12-28", days: 18 }),
+        );
+      }
       if (failOnce) {
         failOnce = false;
         return Promise.resolve(
@@ -51,7 +64,7 @@ describe("SetupScreen（初回セットアップ画面の結合確認）", () =>
 
     const onDone = vi.fn<() => Promise<void>>(() => Promise.resolve());
     const onAlreadySetUp = vi.fn<() => Promise<void>>(() => Promise.resolve());
-    render(<SetupScreen today="2026-12-10" onDone={onDone} onAlreadySetUp={onAlreadySetUp} />);
+    render(<SetupScreen onDone={onDone} onAlreadySetUp={onAlreadySetUp} />);
 
     fireEvent.change(screen.getByRole("textbox", { name: "毎月の給料日" }), {
       target: { value: "25" },
@@ -73,9 +86,20 @@ describe("SetupScreen（初回セットアップ画面の結合確認）", () =>
     });
     fireEvent.click(screen.getByRole("button", { name: "次へ" }));
 
-    expect(
-      screen.getByRole("textbox", { name: "初回サイクルの昼ごはん以外の額" }).getAttribute("value"),
-    ).toBe("22800");
+    expect(await screen.findByText(/サーバーで問題が起きました/)).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "もう一度読み込む" }));
+
+    const firstCycleOther = await screen.findByRole("textbox", {
+      name: "初回サイクルの昼ごはん以外の額",
+    });
+    // 18 日分：floor(38,000 × 18 ÷ 30) ＝ 22,800
+    expect(firstCycleOther.getAttribute("value")).toBe("22800");
+    expect(screen.getByText(/月の途中から始めるので、日割りしています/)).toBeDefined();
+    const periodUrls = fetchMock.mock.calls
+      .map(([input]) => (input instanceof Request ? input.url : String(input)))
+      .filter((url) => url.includes("/api/setup/first-cycle"));
+    expect(periodUrls).toHaveLength(2);
+    expect(periodUrls.every((url) => url.endsWith("/api/setup/first-cycle?payday=25"))).toBe(true);
     fireEvent.click(screen.getByRole("button", { name: "次へ" }));
 
     fireEvent.change(screen.getByRole("textbox", { name: "メイン口座" }), {

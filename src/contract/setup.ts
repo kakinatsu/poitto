@@ -2,7 +2,7 @@ import { z } from "zod";
 import { nonNegativeInputAmount, signedAmount } from "./amount";
 import { SetupBalances } from "./balances";
 import { BudgetBox, CycleBudgetBox } from "./budget-box";
-import { dayOfMonth, instant } from "./calendar";
+import { dayOfMonth, dayOfMonthParam, instant, plainDate } from "./calendar";
 import { Card } from "./card";
 import { entityId } from "./id";
 import { GetSettingsResponse } from "./settings";
@@ -38,3 +38,21 @@ export const SetUpResponse = z.strictObject({
   }),
 });
 export type SetUpResponse = z.infer<typeof SetUpResponse>;
+
+/**
+ * GET /api/setup/first-cycle。初回セットアップの 5 問目の初期値（日割り）に使う、初回サイクルの期間の見込み
+ * （要件 §5.9、ui-design §6.1）。給料日は 1 問目の答え
+ */
+export const FirstCycleQuery = z.strictObject({ payday: dayOfMonthParam });
+export type FirstCycleQuery = z.infer<typeof FirstCycleQuery>;
+
+/**
+ * 今日（サーバーの時計による JST の暦日）に始めた場合の、初回サイクルの精算目安日と日数。
+ * 日数は、今日から精算目安日の前日までの日数。POST /api/setup が作る初回サイクルと同じ計算で求める
+ */
+export const FirstCycleResponse = z.strictObject({
+  today: plainDate,
+  settlementTargetDate: plainDate,
+  days: z.number().int().min(1),
+});
+export type FirstCycleResponse = z.infer<typeof FirstCycleResponse>;

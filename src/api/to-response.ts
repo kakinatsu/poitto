@@ -10,7 +10,7 @@ import type { DashboardBox, GetDashboardResponse } from "../contract/dashboard";
 import type { Expense as ExpenseResponse, RecordExpenseResponse } from "../contract/expense";
 import type { RecurringCost as RecurringCostResponse } from "../contract/recurring-cost";
 import type { GetSettingsResponse } from "../contract/settings";
-import type { SetUpResponse } from "../contract/setup";
+import type { FirstCycleResponse, SetUpResponse } from "../contract/setup";
 import type { BudgetBox, CycleBudgetBox } from "../domain/budget/budget-box";
 import type { BoxView } from "../domain/budget/dashboard";
 import type { Instant } from "../domain/calendar/instant";
@@ -28,6 +28,7 @@ import type { SweepRule } from "../domain/settlement/sweep-rule";
 import type { Dashboard } from "../usecase/dashboard/get-dashboard";
 import type { RecordedExpenseWithBox } from "../usecase/expense/record-expense";
 import type { SetUpResult } from "../usecase/ports";
+import type { FirstCyclePreview } from "../usecase/setup/preview-first-cycle";
 
 const instant = (i: Instant): string => new Date(i).toISOString();
 const date = (d: PlainDate): string => PlainDate.toIsoString(d);
@@ -105,6 +106,12 @@ export const setUpResponse = (result: SetUpResult): SetUpResponse => ({
     openingNetBalance: result.cycle.openingNetBalance,
     boxes: result.cycle.boxes.map(cycleBudgetBoxResponse),
   },
+});
+
+export const firstCycleResponse = (preview: FirstCyclePreview): FirstCycleResponse => ({
+  today: date(preview.today),
+  settlementTargetDate: date(preview.settlementTargetDate),
+  days: preview.days,
 });
 
 export const categoryResponse = (c: Category): CategoryResponse => ({

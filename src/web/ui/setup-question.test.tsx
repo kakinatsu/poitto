@@ -41,7 +41,7 @@ describe("SetupQuestion（初回セットアップ 6 問の表示部品）", () 
     expect(props.onNext).toHaveBeenCalledTimes(1);
   });
 
-  it("5 問目では日割り計算の根拠または調整案内を出す", () => {
+  it("5 問目では日割り計算の根拠を出し、期間が無ければ出さない", () => {
     const props = baseProps();
     render(
       <SetupQuestion
@@ -62,7 +62,15 @@ describe("SetupQuestion（初回セットアップ 6 問の表示部品）", () 
 
     cleanup();
     render(<SetupQuestion {...props} kind="firstCycleOther" number={5} value="38000" />);
-    expect(screen.getByText(/日割りした額に調整してください/)).toBeDefined();
+    expect(screen.queryByText(/日割り/)).toBeNull();
+  });
+
+  it("期間の読み込み中は「次へ」と「戻る」を止め、読み込み中と表示する", () => {
+    const props = baseProps();
+    render(<SetupQuestion {...props} kind="other" number={4} value="38000" loadingPeriod={true} />);
+    const next = screen.getByRole("button", { name: "読み込んでいます…" });
+    expect(next.hasAttribute("disabled")).toBe(true);
+    expect(screen.getByRole("button", { name: "戻る" }).hasAttribute("disabled")).toBe(true);
   });
 
   it("6 問目では 5 つの場所・カードの追加削除・上限・エラー・送信中表示を扱う", () => {

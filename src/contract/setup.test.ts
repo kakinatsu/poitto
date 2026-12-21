@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { SetUpRequest, SetUpResponse } from "./setup";
+import { FirstCycleQuery, FirstCycleResponse, SetUpRequest, SetUpResponse } from "./setup";
 
 const omit = (obj: Readonly<Record<string, unknown>>, key: string): Record<string, unknown> =>
   Object.fromEntries(Object.entries(obj).filter(([k]) => k !== key));
@@ -89,5 +89,38 @@ describe("SetUpResponse", () => {
     expect(SetUpResponse.safeParse({ ...response, settings: {} }).success).toBe(false);
     expect(SetUpResponse.safeParse({ ...response, budgetBoxes: [{}] }).success).toBe(false);
     expect(SetUpResponse.safeParse({ ...response, cards: [{}] }).success).toBe(false);
+  });
+});
+
+describe("FirstCycleQuery（GET /api/setup/first-cycle）", () => {
+  it("給料日を数値にする", () => {
+    expect(FirstCycleQuery.parse({ payday: "25" })).toEqual({ payday: 25 });
+  });
+  it("給料日が無い・範囲の外・知らないキーを拒む", () => {
+    expect(FirstCycleQuery.safeParse({}).success).toBe(false);
+    expect(FirstCycleQuery.safeParse({ payday: "32" }).success).toBe(false);
+    expect(FirstCycleQuery.safeParse({ payday: "25", today: "2026-12-10" }).success).toBe(false);
+  });
+});
+
+describe("FirstCycleResponse", () => {
+  const response = { today: "2026-12-10", settlementTargetDate: "2026-12-28", days: 18 };
+  it("今日・精算目安日・日数を返す", () => {
+    expect(FirstCycleResponse.parse(response)).toEqual(response);
+    expect(FirstCycleResponse.parse({ ...response, days: 1 })).toEqual({ ...response, days: 1 });
+  });
+  it.each([
+    ["today", "2026-02-30"],
+    ["today", undefined],
+    ["settlementTargetDate", "2026/12/28"],
+    ["settlementTargetDate", undefined],
+    ["days", 0],
+    ["days", 1.5],
+    ["days", undefined],
+  ])("%s が %j なら拒む", (key, value) => {
+    expect(FirstCycleResponse.safeParse({ ...response, [key]: value }).success).toBe(false);
+  });
+  it("知らないキーを拒む", () => {
+    expect(FirstCycleResponse.safeParse({ ...response, extra: 1 }).success).toBe(false);
   });
 });

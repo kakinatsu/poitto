@@ -13,6 +13,7 @@
 - [GET /api/statement](#scalar-operation-get-apistatement)
 - [POST /api/push-subscriptions](#scalar-operation-post-apipush-subscriptions)
 - [DELETE /api/push-subscriptions](#scalar-operation-delete-apipush-subscriptions)
+- [GET /api/setup/first-cycle](#scalar-operation-get-apisetupfirst-cycle)
 - [POST /api/setup](#scalar-operation-post-apisetup)
 - [GET /api/budget-boxes](#scalar-operation-get-apibudget-boxes)
 - [PUT /api/budget-boxes](#scalar-operation-put-apibudget-boxes)
@@ -219,6 +220,46 @@ no additional properties
 #### Responses
 
 ##### 204 削除した
+
+##### 500 想定外の失敗（type は InternalError）
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`error` (required)**: [ApiError](#scalar-schema-apierror)
+
+##### 4XX 要求の不備・対象がない・競合など（種類と状態コードは domain-design §8）
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`error` (required)**: [ApiError](#scalar-schema-apierror)
+
+<a id="scalar-operation-get-apisetupfirst-cycle"></a>
+
+### 初回サイクルの期間の見込み（5 問目の日割りの初期値用）
+
+- **Method:** `GET`
+- **Path:** `/api/setup/first-cycle`
+- **Operation ID:** `getApiSetupFirstCycle`
+
+#### Query parameters
+
+- **`payday` (required)**: `string`, pattern: `^[1-9][0-9]?$`
+
+#### Responses
+
+##### 200 サーバーの時計による JST の今日と、初回サイクルの精算目安日・日数
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`days` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+- **`settlementTargetDate` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
+- **`today` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
 
 ##### 500 想定外の失敗（type は InternalError）
 

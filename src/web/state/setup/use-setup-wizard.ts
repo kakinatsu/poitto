@@ -2,9 +2,9 @@
 import { useRef, useState } from "react";
 import { INPUT_AMOUNT_LIMIT } from "../../../contract/amount";
 import { ACTIVE_CARDS_MAX } from "../../../contract/card";
-import { SetUpResponse } from "../../../contract/setup";
+import { FirstCycleResponse, SetUpResponse } from "../../../contract/setup";
 import { NAME_MAX_LENGTH } from "../../../contract/text";
-import { estimateFirstCyclePeriod, parseDayOfMonth } from "../../format/date";
+import { parseDayOfMonth } from "../../format/date";
 import { parseYen } from "../../format/yen";
 import { api } from "../api-client";
 import { call } from "../call";
@@ -66,14 +66,21 @@ const readStep = (step: SingleValueStep, text: string): number | null =>
 const errorFor = (step: SingleValueStep): string =>
   step === "payday" ? "1〜31 の数で入れてください（例：25）。" : AMOUNT_ERROR;
 
+/** GET /api/setup/first-cycle の応答と、そのときの給料日 */
+type FirstCyclePeriod = {
+  readonly payday: number;
+  readonly targetDate: string;
+  readonly days: number;
+};
+
 /**
  * 5 問目（初回サイクルの昼ごはん以外の額）は、利用者が触るまで 4 問目の額を日割りした額を初期表示する（ui-design §6.1・§7.2）。
- * サーバーから今日の日付が取得できなかった場合は 4 問目の額をそのまま初期表示する
+ * 日割りの日数は、4 問目から 5 問目へ進むときに GET /api/setup/first-cycle で受け取る（今日はサーバーの時計で決まる）。
+ * 受け取れないときは 5 問目へ進まず、失敗の表示（ui-design §5.2）から読み直す
  */
 export const useSetupWizard = (
   onDone: () => Promise<void>,
   onAlreadySetUp: () => Promise<void>,
-  today: string | null = null,
 ) => {
   const [index, setIndex] = useState(0);
   const [answers, setAnswers] = useState<Answers>({
@@ -97,23 +104,25 @@ export const useSetupWizard = (
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [unavailableError, setUnavailableError] = useState<string | null>(null);
   const [submitting, setSubmitting] = useState(false);
+  const [period, setPeriod] = useState<FirstCyclePeriod | null>(null);
+  const [loadingPeriod, setLoadingPeriod] = useState(false);
+  /** 読み直し（UnavailableView の再試行）で、どの通信をやり直すか */
+  const failedRequest = useRef<"period" | "submit">("submit");
   const cardKeySeq = useRef(0);
 
   const step = SETUP_STEPS[index] ?? "payday";
 
   const parsedPayday = parseDayOfMonth(answers.payday);
   const parsedOther = readAmount(answers.other);
+  // 5 問目へは、今の給料日で期間を受け取ってからしか進めない。給料日を変えたら、次に 5 問目へ進むときに受け取り直す
   const proration: FirstCycleProration | null =
-    today !== null && parsedPayday !== null && parsedOther !== null
-      ? (() => {
-          const { days, targetDate } = estimateFirstCyclePeriod(today, parsedPayday);
-          return {
-            days,
-            targetDate,
-            cycleAmount: parsedOther,
-            amount: Math.min(INPUT_AMOUNT_LIMIT, Math.floor((parsedOther * days) / 30)),
-          };
-        })()
+    period !== null && period.payday === parsedPayday && parsedOther !== null
+      ? {
+          days: period.days,
+          targetDate: period.targetDate,
+          cycleAmount: parsedOther,
+          amount: Math.min(INPUT_AMOUNT_LIMIT, Math.floor((parsedOther * period.days) / 30)),
+        }
       : null;
 
   const answerOf = (s: SingleValueStep): string => {
@@ -261,6 +270,34 @@ export const useSetupWizard = (
     return { ok: true, parsedPlaces: parsedPlaceValues, parsedCards };
   };
 
+  /** 4 問目から 5 問目へ進む。日割りに使う期間をサーバーから受け取れたら進む */
+  const advanceToFirstCycleOther = async (payday: number) => {
+    setLoadingPeriod(true);
+    setBannerError(null);
+    setUnavailableError(null);
+    const result = await call(
+      () => api.setup["first-cycle"].$get({ query: { payday: String(payday) } }),
+      FirstCycleResponse,
+    );
+    setLoadingPeriod(false);
+    if (result.kind === "ok") {
+      setPeriod({
+        payday,
+        targetDate: result.value.settlementTargetDate,
+        days: result.value.days,
+      });
+      setIndex((current) => current + 1);
+      return;
+    }
+    const action = classifyFailure(result);
+    if (action.pattern === "unavailable") {
+      failedRequest.current = "period";
+      setUnavailableError(action.message);
+      return;
+    }
+    setBannerError(failureMessage(result));
+  };
+
   const submit = async () => {
     const payday = parseDayOfMonth(answers.payday);
     const defaultSalary = readAmount(answers.salary);
@@ -344,6 +381,9 @@ export const useSetupWizard = (
   };
 
   const next = async () => {
+    if (loadingPeriod) {
+      return;
+    }
     if (step !== "balances") {
       if (readStep(step, answerOf(step)) === null) {
         setFieldError(errorFor(step));
@@ -351,14 +391,23 @@ export const useSetupWizard = (
       }
       setFieldError(null);
       setBannerError(null);
+      if (step === "other" && parsedPayday !== null) {
+        await advanceToFirstCycleOther(parsedPayday);
+        return;
+      }
       setIndex((current) => current + 1);
       return;
     }
+    failedRequest.current = "submit";
     await submit();
   };
 
   const retry = async () => {
     setUnavailableError(null);
+    if (failedRequest.current === "period" && parsedPayday !== null) {
+      await advanceToFirstCycleOther(parsedPayday);
+      return;
+    }
     await submit();
   };
 
@@ -377,6 +426,7 @@ export const useSetupWizard = (
     bannerError,
     unavailableError,
     submitting,
+    loadingPeriod,
     change,
     changePlace,
     addCard,

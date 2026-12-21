@@ -35,6 +35,11 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
       "fetch",
       vi.fn<typeof fetch>((input, init) => {
         const url = requestUrl(input);
+        if (url.endsWith("/api/setup/first-cycle?payday=25")) {
+          return Promise.resolve(
+            Response.json({ today: "2026-12-10", settlementTargetDate: "2026-12-28", days: 18 }),
+          );
+        }
         if (url.endsWith("/api/setup") && init?.method === "POST") {
           setUpDone = true;
           return Promise.resolve(
@@ -68,12 +73,7 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
           );
         }
         if (!setUpDone) {
-          return Promise.resolve(
-            Response.json(
-              { error: { type: "NotSetUp" } },
-              { status: 409, headers: { Date: "Thu, 10 Dec 2026 03:00:00 GMT" } },
-            ),
-          );
+          return Promise.resolve(Response.json({ error: { type: "NotSetUp" } }, { status: 409 }));
         }
         if (url.endsWith("/api/categories") && init?.method === "PUT") {
           categories = [
@@ -155,7 +155,9 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
     fireEvent.click(screen.getByRole("button", { name: "次へ" }));
 
     expect(
-      screen.getByRole("textbox", { name: "初回サイクルの昼ごはん以外の額" }).getAttribute("value"),
+      (await screen.findByRole("textbox", { name: "初回サイクルの昼ごはん以外の額" })).getAttribute(
+        "value",
+      ),
     ).toBe("22800");
     fireEvent.click(screen.getByRole("button", { name: "次へ" }));
 
