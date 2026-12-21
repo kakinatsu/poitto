@@ -18,7 +18,6 @@ const valid = {
     cash: 5_000,
     cards: [{ name: "Aカード", unpaid: 12_000 }],
   },
-  firstCycleStartedOn: "2026-12-10",
 };
 
 describe("SetUpRequest（POST /api/setup、要件 §5.9）", () => {
@@ -38,8 +37,6 @@ describe("SetUpRequest（POST /api/setup、要件 §5.9）", () => {
     ["otherCycleAmount", 1.5],
     ["firstCycleOtherAmount", "20000"],
     ["balances", {}],
-    ["firstCycleStartedOn", "2026-02-30"],
-    ["firstCycleStartedOn", "1899-12-31"],
   ])("%s が %j なら拒む", (key, value) => {
     expect(SetUpRequest.safeParse({ ...valid, [key]: value }).success).toBe(false);
   });
@@ -52,7 +49,6 @@ describe("SetUpRequest（POST /api/setup、要件 §5.9）", () => {
         otherCycleAmount: 0,
         firstCycleOtherAmount: 0,
         balances: { main: 0, debit: 0, suica: 0, paypay: 0, cash: 0, cards: [] },
-        firstCycleStartedOn: "2026-12-10",
       }).success,
     ).toBe(true);
   });

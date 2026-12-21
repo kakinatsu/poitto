@@ -308,7 +308,6 @@ no additional properties
   - **`suica` (required)**: `integer`, minimum: `0`, maximum: `100000000`
 - **`defaultSalary` (required)**: `integer`, minimum: `0`, maximum: `100000000`
 - **`firstCycleOtherAmount` (required)**: `integer`, minimum: `0`, maximum: `100000000`
-- **`firstCycleStartedOn` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
 - **`lunchDailyAmount` (required)**: `integer`, minimum: `0`, maximum: `100000000`
 - **`otherCycleAmount` (required)**: `integer`, minimum: `0`, maximum: `100000000`
 - **`payday` (required)**: `integer`, minimum: `1`, maximum: `31`
@@ -2656,8 +2655,6 @@ no additional properties
   - **`type` (required)**: `string`, const: `"NotSetUp"`
 - `object`, no additional properties
   - **`type` (required)**: `string`, const: `"AlreadySetUp"`
-- `object`, no additional properties
-  - **`type` (required)**: `string`, const: `"FirstCycleChanged"`
 - `object`, no additional properties
   - **`type` (required)**: `string`, const: `"DefaultCategoryNotSet"`
 - `object`, no additional properties

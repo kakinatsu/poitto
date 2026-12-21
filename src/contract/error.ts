@@ -91,8 +91,6 @@ export const ApiError = z.discriminatedUnion("type", [
   z.strictObject({ type: z.literal("NotSetUp") }),
   /** 409 */
   z.strictObject({ type: z.literal("AlreadySetUp") }),
-  /** 409：初回セットアップで合意した開始日と、届いた日とで、初回サイクルの精算目安日が変わる */
-  z.strictObject({ type: z.literal("FirstCycleChanged") }),
   /** 422：ショートカットでカテゴリを省略したが、既定カテゴリが無い（schema §8 Q3） */
   z.strictObject({ type: z.literal("DefaultCategoryNotSet") }),
   /** 422 */

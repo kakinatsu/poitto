@@ -27,14 +27,12 @@ import type {
 import type { DraftNotFound, OutflowOutOfRange } from "../usecase/settlement/settlement-draft";
 import type { StepError } from "../usecase/settlement/settlement-step";
 import type { NotSetUp } from "../usecase/setup/require-setup";
-import type { FirstCycleChanged } from "../usecase/setup/set-up";
 
 export type Failure = { readonly status: ContentfulStatusCode; readonly body: ErrorResponse };
 
 export type UsecaseError =
   | NotSetUp
   | { readonly type: "AlreadySetUp" }
-  | FirstCycleChanged
   | CalendarOutOfRange
   | OutflowOutOfRange
   | OccurredOnError
@@ -137,7 +135,6 @@ export const toFailure = (err: UsecaseError): Failure => {
   switch (err.type) {
     case "NotSetUp":
     case "AlreadySetUp":
-    case "FirstCycleChanged":
     case "BudgetBoxesChanged":
     case "CategoriesChanged":
     case "RecurringCostsChanged":

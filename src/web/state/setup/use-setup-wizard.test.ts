@@ -143,7 +143,6 @@ describe("useSetupWizard（初回セットアップ 6 問の状態管理）", ()
         cash: 3_000,
         cards: [{ name: "メインカード", unpaid: 40_000 }],
       },
-      firstCycleStartedOn: "2026-12-11",
     });
     expect(onDone).toHaveBeenCalledTimes(1);
     expect(onAlreadySetUp).not.toHaveBeenCalled();
@@ -406,67 +405,5 @@ describe("useSetupWizard（初回セットアップ 6 問の状態管理）", ()
     // 再試行は初回サイクルの問い合わせだけをやり直し、セットアップはまだ送らない
     expect(fetchMock.mock.calls.filter(([input]) => !isFirstCycle(input))).toHaveLength(0);
     expect(onDone).not.toHaveBeenCalled();
-  });
-
-  it("登録が FirstCycleChanged で戻されたら、5 問目を今日の日付で作り直して確かめ直してもらう", async () => {
-    let cycle = firstCycleBody;
-    let setUpResult: "changed" | "ok" = "changed";
-    const fetchMock = vi.fn<typeof fetch>((input) => {
-      if (isFirstCycle(input)) {
-        return Promise.resolve(Response.json(cycle));
-      }
-      return Promise.resolve(
-        setUpResult === "changed"
-          ? Response.json({ error: { type: "FirstCycleChanged" } }, { status: 409 })
-          : Response.json(makeSetUpOkResponse(), { status: 201 }),
-      );
-    });
-    vi.stubGlobal("fetch", fetchMock);
-    const onDone = vi.fn<() => Promise<void>>(() => Promise.resolve());
-    const { result } = renderHook(() => useSetupWizard(onDone, () => Promise.resolve()));
-
-    for (const answer of ["25", "250000", "600", "38000"]) {
-      act(() => result.current.change(answer));
-      await act(async () => {
-        await result.current.next();
-      });
-    }
-    // 5 問目を手で書き換えてから、6 問目で登録する
-    act(() => result.current.change("20000"));
-    await act(async () => {
-      await result.current.next();
-    });
-    expect(result.current.step).toBe("balances");
-
-    // 登録が届くまでに給料日をまたぎ、目安日が 1/28 に変わった
-    cycle = { today: "2026-12-25", settlementTargetDate: "2027-01-28", days: 34 };
-    await act(async () => {
-      await result.current.next();
-    });
-    expect(result.current.step).toBe("firstCycleOther");
-    expect(result.current.bannerError).toContain("次の精算目安日が変わりました");
-    expect(result.current.submitting).toBe(false);
-    // 手で入れた額は前のサイクルの前提なので捨て、新しい日数で日割りし直す：floor(38000 × 34 ÷ 30) = 43066
-    expect(result.current.value).toBe("43066");
-    expect(onDone).not.toHaveBeenCalled();
-
-    setUpResult = "ok";
-    await act(async () => {
-      await result.current.next();
-    });
-    await act(async () => {
-      await result.current.next();
-    });
-    const posts = fetchMock.mock.calls.filter(([input]) => !isFirstCycle(input));
-    expect(posts).toHaveLength(2);
-    expect(JSON.parse(String(posts[0]?.[1]?.body))).toMatchObject({
-      firstCycleOtherAmount: 20_000,
-      firstCycleStartedOn: "2026-12-11",
-    });
-    expect(JSON.parse(String(posts[1]?.[1]?.body))).toMatchObject({
-      firstCycleOtherAmount: 43_066,
-      firstCycleStartedOn: "2026-12-25",
-    });
-    expect(onDone).toHaveBeenCalledTimes(1);
   });
 });
