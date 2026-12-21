@@ -27,11 +27,11 @@ export const pushSubscriptionRoutes = (deps: {
         schema: PushPublicKeyResponse,
       }),
       (c) => {
-        // 公開鍵は秘密ではないが、Secrets に登録された値なので、形を確かめたものだけを返す。
-        // 秘密鍵（VAPID_PRIVATE_KEY）はこのルートに渡さない
-        const parsed = PushPublicKeyResponse.safeParse({
-          publicKey: deps.vapidPublicKey?.trim() ?? null,
-        });
+        // 公開鍵は秘密ではないが、Secrets に登録された値なので、公開鍵の形を確かめたものだけを返す。
+        // 秘密鍵（VAPID_PRIVATE_KEY）はこのルートに渡さない。取り違えて秘密鍵（43 文字）を登録しても null になる。
+        // 空白は取り除かない。送信側（runtime/push-sender.ts）は値をそのまま使うので、ここで直すと
+        // 画面ではオンにできるのに配信だけが失敗する。null にして「準備がまだ」と見せ、登録の誤りに気づけるようにする
+        const parsed = PushPublicKeyResponse.safeParse({ publicKey: deps.vapidPublicKey ?? null });
         return c.json(parsed.success ? parsed.data : { publicKey: null }, 200);
       },
     )

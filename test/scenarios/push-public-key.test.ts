@@ -26,8 +26,8 @@ it("Access の JWT がなければ公開鍵を返さない", async () => {
   expect((await app.request(path)).status).toBe(401);
 });
 
-it("登録済みの公開鍵を、前後の空白を除いて返す。初回セットアップ前でも返す", async () => {
-  const { call } = await appWith(` ${PUBLIC_KEY}\n`);
+it("登録済みの公開鍵を返す。初回セットアップ前でも返す", async () => {
+  const { call } = await appWith(PUBLIC_KEY);
   expect(await call("GET", path)).toEqual({ status: 200, body: { publicKey: PUBLIC_KEY } });
 });
 
@@ -35,6 +35,9 @@ it.each([
   ["未登録", undefined],
   ["空", ""],
   ["base64url でない値", "not base64url!"],
+  // 送信側は値をそのまま使うので、空白を直して返すと、画面ではオンにできるのに配信だけが失敗する
+  ["前後に空白や改行を含む値", ` ${PUBLIC_KEY}\n`],
+  ["取り違えて登録した秘密鍵の長さ（43 文字）", "A".repeat(43)],
 ])("公開鍵が%sなら null を返す", async (_, value) => {
   const { call } = await appWith(value);
   expect(await call("GET", path)).toEqual({ status: 200, body: { publicKey: null } });

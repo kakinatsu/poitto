@@ -92,7 +92,17 @@ describe("PushPublicKeyResponse（GET /api/push-subscriptions/public-key）", ()
     expect(PushPublicKeyResponse.parse({ publicKey })).toEqual({ publicKey });
     expect(PushPublicKeyResponse.parse({ publicKey: null })).toEqual({ publicKey: null });
   });
-  it.each(["", "abc=", "a+b/c", " abc"])("base64url でない %j を拒む", (value) => {
+  it.each([
+    "",
+    "abc=",
+    "a+b/c",
+    `${publicKey}\n`,
+    ` ${publicKey}`,
+    `A${"A".repeat(86)}`,
+    `B${"A".repeat(85)}`,
+    `B${"A".repeat(87)}`,
+    "A".repeat(43),
+  ])("P-256 の公開鍵の形でない %j を拒む", (value) => {
     expect(PushPublicKeyResponse.safeParse({ publicKey: value }).success).toBe(false);
   });
   it("項目の省略と余分な項目を拒む", () => {

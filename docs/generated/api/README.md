@@ -173,7 +173,7 @@ no additional properties
 
 no additional properties
 
-- **`publicKey` (required)**: `string | null`, maxLength: `200`, pattern: `^[A-Za-z0-9_-]+$`
+- **`publicKey` (required)**: `string | null`, pattern: `^B[A-Za-z0-9_-]{86}$`
 
 ##### 500 想定外の失敗（type は InternalError）
 
