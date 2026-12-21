@@ -987,6 +987,47 @@
         ]
       }
     },
+    "/api/push-subscriptions/public-key": {
+      "get": {
+        "operationId": "getApiPushSubscriptionsPublicKey",
+        "summary": "端末で購読するときに使う VAPID の公開鍵を返す",
+        "responses": {
+          "200": {
+            "description": "公開鍵。未登録か形が正しくなければ null",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "publicKey": {
+                      "anyOf": [
+                        {
+                          "type": "string",
+                          "pattern": "^B[A-Za-z0-9_-]{86}$"
+                        },
+                        {
+                          "type": "null"
+                        }
+                      ]
+                    }
+                  },
+                  "required": [
+                    "publicKey"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/push-subscriptions": {
       "post": {
         "operationId": "postApiPushSubscriptions",

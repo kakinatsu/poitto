@@ -10,6 +10,7 @@ import { CategorySettingsScreen } from "./category-settings-screen";
 import { CategorySetupScreen } from "./category-setup-screen";
 import { DashboardScreen } from "./dashboard-screen";
 import { GeneralSettingsScreen } from "./general-settings-screen";
+import { NotificationSettingsScreen } from "./notification-settings-screen";
 import { QuickRecordScreen } from "./quick-record-screen";
 import { RecordsScreen } from "./records-screen";
 import { RecurringCostsScreen } from "./recurring-costs-screen";
@@ -18,6 +19,7 @@ import { SettlementDetailScreen } from "./settlement-detail-screen";
 import { SettlementHubScreen } from "./settlement-hub-screen";
 import { SettlementWizardScreen } from "./settlement-wizard-screen";
 import { SetupScreen } from "./setup-screen";
+import { StatementScreen } from "./statement-screen";
 
 type Props = {
   readonly path: string;
@@ -253,18 +255,17 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
       }
 
       if (path === "/settings/notifications") {
+        return <NotificationSettingsScreen onNavigate={onNavigate} onNotSetUp={handleNotSetUp} />;
+      }
+
+      if (path === "/statement") {
         return (
-          <FocusShell
-            title="通知・PWA 設定"
-            backLabel="設定"
-            onBack={() => onNavigate("/settings")}
-          >
-            <EmptyState
-              title="この画面は準備中です"
-              description="通知・PWA 設定は後続の段階で追加します。"
-              action={{ label: "設定へ戻る", onClick: () => onNavigate("/settings") }}
-            />
-          </FocusShell>
+          <StatementScreen
+            currentCycleId={state.dashboard.cycleId}
+            currentCycleStartedOn={state.dashboard.cycleStartedOn}
+            onNavigate={onNavigate}
+            onNotSetUp={handleNotSetUp}
+          />
         );
       }
 

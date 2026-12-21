@@ -44,7 +44,7 @@ export const RecordsScreen = ({ dashboard, onNavigate, onTab, refreshApp }: Prop
       settlementNotice={dashboard.settlementDue}
       onQuickRecord={() => setQuick(true)}
       topTrailing={
-        <Button variant="secondary" disabled>
+        <Button variant="secondary" onClick={() => onNavigate("/statement")}>
           Markdown 出力
         </Button>
       }

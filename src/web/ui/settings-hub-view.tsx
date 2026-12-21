@@ -1,7 +1,6 @@
 // 設定ハブ画面（/settings）の表示部品（要件 §5.4、ui-design §6.8）
 import { formatRatioPercent } from "../format/ratio";
 import { formatYen } from "../format/yen";
-import { Badge } from "./feedback";
 import { ChevronRightIcon } from "./icons";
 import { AppShell, type NavTab } from "./shell";
 
@@ -180,10 +179,7 @@ export const SettingsHubView = (props: Props) => (
           className="flex min-h-14 w-full min-w-0 items-center justify-between gap-3 rounded-card border border-border-strong bg-surface px-4 py-3 text-left"
         >
           <div className="flex min-w-0 flex-1 flex-col gap-0.5">
-            <div className="flex flex-wrap items-center gap-1.5">
-              <span className="font-bold text-sm text-text">通知・PWA 設定</span>
-              <Badge tone="neutral">準備中</Badge>
-            </div>
+            <span className="font-bold text-sm text-text">通知・PWA 設定</span>
             <span className="break-words text-muted text-xs">
               {props.pushEnabled ? "通知 オン" : "通知 オフ"}
             </span>

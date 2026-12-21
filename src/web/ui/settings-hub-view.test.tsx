@@ -40,7 +40,7 @@ describe("SettingsHubView（設定ハブの表示部品）", () => {
     expect(screen.getByText("使用中 2 枚・アーカイブ 1 枚")).toBeDefined();
     expect(screen.getByText("給料日 25日 ・ 全額貯金")).toBeDefined();
     expect(screen.queryByText(/月枠/)).toBeNull();
-    expect(screen.getByText("準備中")).toBeDefined();
+    expect(screen.queryByText("準備中")).toBeNull();
     expect(screen.getByText("通知 オフ")).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: /予算の枠/ }));
