@@ -24,7 +24,7 @@ const setUpDeps = async () => {
     lunchDailyAmount: yen(500),
     otherCycleAmount: yen(30_000),
     firstCycleOtherAmount: yen(20_000),
-    firstCycleLunchAmount: null,
+    firstCycleLunchWeekdays: null,
     balances: {
       main: Yen.zero,
       debit: Yen.zero,

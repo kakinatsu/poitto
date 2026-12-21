@@ -55,7 +55,7 @@ const setup = async () => {
     lunchDailyAmount: Yen.zero,
     otherCycleAmount: Yen.zero,
     firstCycleOtherAmount: Yen.zero,
-    firstCycleLunchAmount: null,
+    firstCycleLunchWeekdays: null,
     balances: emptyBalances,
   });
   return { deps, cycle: initial.unwrap().cycle };
@@ -252,7 +252,7 @@ describe("精算下書きの再開と割り込み", () => {
       lunchDailyAmount: Yen.zero,
       otherCycleAmount: Yen.zero,
       firstCycleOtherAmount: Yen.zero,
-      firstCycleLunchAmount: null,
+      firstCycleLunchWeekdays: null,
       balances: emptyBalances,
     });
     await deps.db.insert(recurringCosts).values({
@@ -428,7 +428,7 @@ describe("精算ユースケース・リポジトリの境界と年払い積立�
       lunchDailyAmount: Yen.zero,
       otherCycleAmount: Yen.zero,
       firstCycleOtherAmount: Yen.zero,
-      firstCycleLunchAmount: null,
+      firstCycleLunchWeekdays: null,
       balances: {
         ...emptyBalances,
         cards: [
@@ -456,7 +456,7 @@ describe("精算ユースケース・リポジトリの境界と年払い積立�
       lunchDailyAmount: Yen.zero,
       otherCycleAmount: nonNeg(50_000),
       firstCycleOtherAmount: nonNeg(20_000),
-      firstCycleLunchAmount: null,
+      firstCycleLunchWeekdays: null,
       balances: { ...emptyBalances, main: nonNeg(200_000), debit: nonNeg(20_000) },
     });
     await deps.db.insert(recurringCosts).values([

@@ -46,7 +46,7 @@ export type FirstCycleProration = {
   readonly amount: number;
 };
 
-/** 昼ごはんの枠の初回の額（1 日の額 × 平日の数）。画面では編集しない。見せた額を、登録でそのまま送る */
+/** 昼ごはんの枠の初回の額（1 日の額 × 平日の数）。画面では編集しない。見せた平日の数を、登録で送る */
 export type FirstCycleLunch = {
   readonly dailyAmount: number;
   readonly weekdays: number;
@@ -344,8 +344,8 @@ export const useSetupWizard = (
             lunchDailyAmount,
             otherCycleAmount,
             firstCycleOtherAmount,
-            // 画面に見せた昼ごはんの額に合意したものとして、その額で保存してもらう。見せていなければ null
-            firstCycleLunchAmount: lunch === null ? null : lunch.amount,
+            // 画面に見せた昼ごはんの額（1 日の額 × 平日の数）に合意したものとして、その平日の数を送る。見せていなければ null
+            firstCycleLunchWeekdays: lunch === null ? null : lunch.weekdays,
             balances: {
               main: validatedBalances.parsedPlaces.main,
               debit: validatedBalances.parsedPlaces.debit,

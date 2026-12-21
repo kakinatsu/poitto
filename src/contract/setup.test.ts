@@ -10,7 +10,7 @@ const valid = {
   lunchDailyAmount: 600,
   otherCycleAmount: 30_000,
   firstCycleOtherAmount: 20_000,
-  firstCycleLunchAmount: null,
+  firstCycleLunchWeekdays: null,
   balances: {
     main: 100_000,
     debit: 20_000,
@@ -37,6 +37,9 @@ describe("SetUpRequest（POST /api/setup、要件 §5.9）", () => {
     ["lunchDailyAmount", 100_000_001],
     ["otherCycleAmount", 1.5],
     ["firstCycleOtherAmount", "20000"],
+    ["firstCycleLunchWeekdays", -1],
+    ["firstCycleLunchWeekdays", 1.5],
+    ["firstCycleLunchWeekdays", "11"],
     ["balances", {}],
   ])("%s が %j なら拒む", (key, value) => {
     expect(SetUpRequest.safeParse({ ...valid, [key]: value }).success).toBe(false);
@@ -49,7 +52,7 @@ describe("SetUpRequest（POST /api/setup、要件 §5.9）", () => {
         lunchDailyAmount: 0,
         otherCycleAmount: 0,
         firstCycleOtherAmount: 0,
-        firstCycleLunchAmount: null,
+        firstCycleLunchWeekdays: null,
         balances: { main: 0, debit: 0, suica: 0, paypay: 0, cash: 0, cards: [] },
       }).success,
     ).toBe(true);
