@@ -27,3 +27,11 @@ export type CreatePushSubscriptionRequest = z.infer<typeof CreatePushSubscriptio
 /** DELETE /api/push-subscriptions。送信先の URL で購読を指定する */
 export const DeletePushSubscriptionRequest = z.strictObject({ endpoint });
 export type DeletePushSubscriptionRequest = z.infer<typeof DeletePushSubscriptionRequest>;
+
+/**
+ * GET /api/push-subscriptions/public-key。端末で購読するときに使う VAPID の公開鍵
+ * （ブラウザの pushManager.subscribe の applicationServerKey）。
+ * null は、Worker の Secrets に VAPID_PUBLIC_KEY が未登録か、base64url として読めない値であることを表す
+ */
+export const PushPublicKeyResponse = z.strictObject({ publicKey: base64urlKey.nullable() });
+export type PushPublicKeyResponse = z.infer<typeof PushPublicKeyResponse>;

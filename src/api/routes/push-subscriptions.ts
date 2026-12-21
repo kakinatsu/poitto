@@ -3,6 +3,7 @@ import { validator } from "hono-openapi";
 import {
   CreatePushSubscriptionRequest,
   DeletePushSubscriptionRequest,
+  PushPublicKeyResponse,
 } from "../../contract/push-subscription";
 import type { Clock, ReminderRepository, SetupRepository } from "../../usecase/ports";
 import { requireSetup } from "../../usecase/setup/require-setup";
@@ -14,8 +15,26 @@ export const pushSubscriptionRoutes = (deps: {
   readonly setup: SetupRepository;
   readonly clock: Clock;
   readonly reminders: ReminderRepository;
+  /** Worker の Secrets の VAPID_PUBLIC_KEY。未登録なら undefined */
+  readonly vapidPublicKey?: string;
 }) =>
   new Hono()
+    .get(
+      "/push-subscriptions/public-key",
+      documented("端末で購読するときに使う VAPID の公開鍵を返す", {
+        status: 200,
+        description: "公開鍵。未登録か形が正しくなければ null",
+        schema: PushPublicKeyResponse,
+      }),
+      (c) => {
+        // 公開鍵は秘密ではないが、Secrets に登録された値なので、形を確かめたものだけを返す。
+        // 秘密鍵（VAPID_PRIVATE_KEY）はこのルートに渡さない
+        const parsed = PushPublicKeyResponse.safeParse({
+          publicKey: deps.vapidPublicKey?.trim() ?? null,
+        });
+        return c.json(parsed.success ? parsed.data : { publicKey: null }, 200);
+      },
+    )
     .post(
       "/push-subscriptions",
       documented("プッシュ通知の購読を登録する", { status: 204, description: "登録した" }),

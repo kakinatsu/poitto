@@ -11,6 +11,7 @@
 
 - [POST /api/shortcut/expenses](#scalar-operation-post-apishortcutexpenses)
 - [GET /api/statement](#scalar-operation-get-apistatement)
+- [GET /api/push-subscriptions/public-key](#scalar-operation-get-apipush-subscriptionspublic-key)
 - [POST /api/push-subscriptions](#scalar-operation-post-apipush-subscriptions)
 - [DELETE /api/push-subscriptions](#scalar-operation-delete-apipush-subscriptions)
 - [POST /api/setup](#scalar-operation-post-apisetup)
@@ -139,6 +140,40 @@ no additional properties
 no additional properties
 
 - **`markdown` (required)**: `string`, minLength: `1`
+
+##### 500 想定外の失敗（type は InternalError）
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`error` (required)**: [ApiError](#scalar-schema-apierror)
+
+##### 4XX 要求の不備・対象がない・競合など（種類と状態コードは domain-design §8）
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`error` (required)**: [ApiError](#scalar-schema-apierror)
+
+<a id="scalar-operation-get-apipush-subscriptionspublic-key"></a>
+
+### 端末で購読するときに使う VAPID の公開鍵を返す
+
+- **Method:** `GET`
+- **Path:** `/api/push-subscriptions/public-key`
+- **Operation ID:** `getApiPushSubscriptionsPublicKey`
+
+#### Responses
+
+##### 200 公開鍵。未登録か形が正しくなければ null
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`publicKey` (required)**: `string | null`, maxLength: `200`, pattern: `^[A-Za-z0-9_-]+$`
 
 ##### 500 想定外の失敗（type は InternalError）
 

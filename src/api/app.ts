@@ -51,6 +51,8 @@ export type ApiDeps = {
   /** null は Secrets の設定漏れ。Access が必要なリクエストを 401 で拒む */
   readonly access: AccessAuthConfig | null;
   readonly shortcutToken?: string;
+  /** Web Push の VAPID の公開鍵（Worker の Secrets）。画面が端末を購読するときに使う */
+  readonly vapidPublicKey?: string;
 };
 
 const apiPath = "/api";
