@@ -5,11 +5,12 @@ import { Result } from "better-result";
 import { describe, expect, it } from "vitest";
 import { readCycleBudgetBox } from "../../../src/db/repositories/setup-repository";
 import { DayOfMonth } from "../../../src/domain/calendar/payday";
+import { PlainDate } from "../../../src/domain/calendar/plain-date";
 import { Yen } from "../../../src/domain/money/yen";
 import { NonEmptyText } from "../../../src/domain/non-empty-text";
 import type { SetUpAnswers } from "../../../src/domain/settings/settings";
 import { requireSetup } from "../../../src/usecase/setup/require-setup";
-import { setUp } from "../../../src/usecase/setup/set-up";
+import { setUp, setUpAsAgreed } from "../../../src/usecase/setup/set-up";
 import { buildDeps, jst, useFreshDatabase } from "../deps";
 
 useFreshDatabase();
@@ -118,5 +119,50 @@ describe("setUp の想定外の失敗", () => {
         cycleAmount: 0,
       }),
     ).toThrow(/daily_amount/);
+  });
+});
+
+const day = (iso: string) => {
+  const [y, m, d] = iso.split("-").map(Number);
+  return PlainDate.of(y ?? 0, m ?? 0, d ?? 0).unwrap();
+};
+
+describe("setUpAsAgreed（合意した開始日と、届いた日の照合）", () => {
+  it.each([
+    { now: "2026-12-10T09:00", agreed: "2026-12-10", label: "同じ日" },
+    {
+      now: "2026-12-11T00:10",
+      agreed: "2026-12-10",
+      label: "日付をまたいだが、目安日は同じ 12/28",
+    },
+    { now: "2026-12-24T09:00", agreed: "2026-12-20", label: "数日たったが、目安日は同じ 12/28" },
+  ])("$label なら、届いた時刻から始めてセットアップする", async ({ now, agreed }) => {
+    const deps = buildDeps(jst(now));
+    const result = await setUpAsAgreed(deps, answers, day(agreed));
+    expect(result.isOk()).toBe(true);
+    const state = await requireSetup(deps.setup);
+    expect(state.isOk() && state.value.cycle.startedAt).toBe(jst(now));
+  });
+
+  it.each([
+    {
+      now: "2026-12-25T00:10",
+      agreed: "2026-12-24",
+      label: "給料日（25 日）をまたいで、目安日が 12/28 から 1/28 に変わる",
+    },
+    { now: "2026-12-10T09:00", agreed: "2026-12-11", label: "合意した日が、届いた日より後" },
+  ])("$label なら FirstCycleChanged で戻し、何も作らない", async ({ now, agreed }) => {
+    const deps = buildDeps(jst(now));
+    expect(await setUpAsAgreed(deps, answers, day(agreed))).toEqual(
+      Result.err({ type: "FirstCycleChanged" }),
+    );
+    expect(await requireSetup(deps.setup)).toEqual(Result.err({ type: "NotSetUp" }));
+  });
+
+  it("目安日が暦の範囲を超えるときは、照合を通して CalendarOutOfRange にする", async () => {
+    const deps = buildDeps(jst("9999-12-26T09:00"));
+    expect(await setUpAsAgreed(deps, answers, day("9999-12-26"))).toEqual(
+      Result.err({ type: "CalendarOutOfRange" }),
+    );
   });
 });

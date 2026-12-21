@@ -23,6 +23,11 @@ export const SetUpRequest = z.strictObject({
   firstCycleOtherAmount: nonNegativeInputAmount,
   /** 今の 5 つの場所の残高とカードの未払い */
   balances: SetupBalances,
+  /**
+   * 利用者が合意した初回サイクルの開始日。5 問目を出したときに GET /api/setup/first-cycle が返した today を送る。
+   * 届いた日と違い、初回サイクルの精算目安日が変わるときは FirstCycleChanged で拒む
+   */
+  firstCycleStartedOn: plainDate,
 });
 export type SetUpRequest = z.infer<typeof SetUpRequest>;
 

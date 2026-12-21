@@ -10,6 +10,10 @@ const TOTAL_LIMIT_TEXT = {
   step2: "精算の定期支出の合計が上限（1兆円）を超えます。金額を確かめてください。",
 } as const satisfies Record<TotalLimitScope, string>;
 
+/** 初回セットアップの途中で日付が変わり、初回サイクルの精算目安日が変わった（FirstCycleChanged） */
+export const FIRST_CYCLE_CHANGED_MESSAGE =
+  "途中で日付が変わり、次の精算目安日が変わりました。5 問目の額を計算し直したので、確かめてから進んでください。";
+
 const UNREACHABLE_MESSAGE =
   "サーバーとやりとりできませんでした。通信を確かめて、ページを再読み込みしてください（ログインの期限切れでも起きます）。";
 
@@ -250,6 +254,8 @@ const classifyApiError = (error: ApiError): UiErrorAction => {
       return { pattern: "transition", to: "/setup" };
     case "AlreadySetUp":
       return { pattern: "transition", to: "/" };
+    case "FirstCycleChanged":
+      return { pattern: "banner", message: FIRST_CYCLE_CHANGED_MESSAGE, reloadRecommended: false };
     case "Unauthorized":
       return {
         pattern: "unavailable",

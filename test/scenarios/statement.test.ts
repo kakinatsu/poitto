@@ -22,6 +22,7 @@ it("認証済み GET で選択サイクルの明細と精算調整を取得す�
         lunchDailyAmount: 0,
         otherCycleAmount: 20000,
         firstCycleOtherAmount: 20000,
+        firstCycleStartedOn: "2026-12-10",
         balances: {
           main: 0,
           debit: 20000,

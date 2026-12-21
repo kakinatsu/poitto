@@ -227,6 +227,11 @@ describe("classifyFailure（ui-design §5.2 の 5 パターン分類）", () => 
       pattern: "transition",
       to: "/setup",
     });
+    expect(classifyFailure({ kind: "failed", error: { type: "FirstCycleChanged" } })).toEqual({
+      pattern: "banner",
+      message: expect.stringContaining("次の精算目安日が変わりました"),
+      reloadRecommended: false,
+    });
     expect(classifyFailure({ kind: "failed", error: { type: "AlreadySetUp" } })).toEqual({
       pattern: "transition",
       to: "/",

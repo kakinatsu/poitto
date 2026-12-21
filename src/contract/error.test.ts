@@ -86,6 +86,7 @@ describe("ApiError・ErrorResponse（失敗の応答、domain-design §8）", ()
     "Unauthorized",
     "NotSetUp",
     "AlreadySetUp",
+    "FirstCycleChanged",
     "DefaultCategoryNotSet",
     "CategoryArchived",
     "CategoriesChanged",

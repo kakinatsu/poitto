@@ -8,7 +8,7 @@ import { parseDayOfMonth } from "../../format/date";
 import { parseYen } from "../../format/yen";
 import { api } from "../api-client";
 import { call } from "../call";
-import { classifyFailure, failureMessage } from "../error-message";
+import { classifyFailure, FIRST_CYCLE_CHANGED_MESSAGE, failureMessage } from "../error-message";
 
 /** 質問の順（要件 §5.9 の 1〜6） */
 export const SETUP_STEPS = [
@@ -270,6 +270,7 @@ export const useSetupWizard = (
     const otherCycleAmount = readAmount(answers.other);
     const firstCycleOtherAmount = readAmount(answerOf("firstCycleOther"));
     if (
+      firstCycle === null ||
       payday === null ||
       defaultSalary === null ||
       lunchDailyAmount === null ||
@@ -306,6 +307,7 @@ export const useSetupWizard = (
               cash: validatedBalances.parsedPlaces.cash,
               cards: [...validatedBalances.parsedCards],
             },
+            firstCycleStartedOn: firstCycle.today,
           },
         }),
       SetUpResponse,
@@ -313,6 +315,15 @@ export const useSetupWizard = (
     if (result.kind === "ok") {
       // 一覧の読み直しが終わって画面が切り替わるまで、送信中のまま入力を止めておく
       await onDone();
+      return;
+    }
+    if (result.kind === "failed" && result.error.type === "FirstCycleChanged") {
+      // 合意したサイクルと違うサイクルになる。5 問目の初期値を今日の日付で作り直し、確かめ直してもらう
+      setSubmitting(false);
+      setFirstCycleOtherTouched(false);
+      if (await enterFirstCycleOther()) {
+        setBannerError(FIRST_CYCLE_CHANGED_MESSAGE);
+      }
       return;
     }
     const action = classifyFailure(result);
@@ -346,12 +357,15 @@ export const useSetupWizard = (
     }
   };
 
-  /** 4 問目から 5 問目へ進む。日割りに使う初回サイクルの日数と目安日を、サーバーから受け取ってから進む */
-  const enterFirstCycleOther = async () => {
+  /**
+   * 5 問目に入る。日割りに使う初回サイクルの日数と目安日を、サーバーから受け取ってから入る。
+   * 4 問目から進むときと、登録が FirstCycleChanged で戻されたときに使う。入れたら true
+   */
+  const enterFirstCycleOther = async (): Promise<boolean> => {
     const payday = parseDayOfMonth(answers.payday);
     if (payday === null) {
       setBannerError("入力に読めない値があります。前の質問に戻って確かめてください。");
-      return;
+      return false;
     }
     setSubmitting(true);
     setUnavailableError(null);
@@ -362,12 +376,13 @@ export const useSetupWizard = (
     setSubmitting(false);
     if (result.kind === "ok") {
       setFirstCycle(result.value);
-      setIndex((current) => current + 1);
-      return;
+      setIndex(SETUP_STEPS.indexOf("firstCycleOther"));
+      return true;
     }
     // ここで起きるのは、通信できない・ログインの期限切れ・サーバーの失敗で、どれも再試行を促す（ui-design §5.2 の 5）
     setPendingRetry("firstCycle");
     setUnavailableError(failureMessage(result) ?? "");
+    return false;
   };
 
   const next = async () => {

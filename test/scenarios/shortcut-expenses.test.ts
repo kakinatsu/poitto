@@ -31,6 +31,7 @@ const setUpBody = {
   lunchDailyAmount: 500,
   otherCycleAmount: 30_000,
   firstCycleOtherAmount: 30_000,
+  firstCycleStartedOn: "2026-12-10",
   balances: {
     main: 0,
     debit: 20_000,
