@@ -215,13 +215,14 @@ describe("明細と記録の入口", () => {
       }
       return Response.json({ categories });
     });
+    const toStatement = vi.fn();
     vi.stubGlobal("fetch", fetcher);
     render(
       <SWRConfig value={{ provider: () => new Map() }}>
         <RecordsScreen
           dashboard={dashboard}
           refreshApp={async () => {}}
-          onNavigate={() => {}}
+          onNavigate={toStatement}
           onTab={() => {}}
         />
       </SWRConfig>,
@@ -237,9 +238,8 @@ describe("明細と記録の入口", () => {
       "12月10日(木)",
       "12月1日(火)",
     ]);
-    expect(screen.getByRole("button", { name: "Markdown 出力" }).hasAttribute("disabled")).toBe(
-      true,
-    );
+    fireEvent.click(screen.getByRole("button", { name: "Markdown 出力" }));
+    expect(toStatement).toHaveBeenCalledWith("/statement");
   });
 
   it("保存時の未セットアップ応答では最新状態を取得してセットアップへ遷移する", async () => {

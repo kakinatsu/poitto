@@ -401,6 +401,12 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
         if (url.endsWith("/api/recurring-costs")) {
           return Promise.resolve(Response.json({ recurringCosts: [] }));
         }
+        if (url.includes("/api/statement?")) {
+          return Promise.resolve(Response.json({ markdown: "# 明細" }));
+        }
+        if (url.endsWith("/api/push-subscriptions/public-key")) {
+          return Promise.resolve(Response.json({ publicKey: null }));
+        }
         if (url.endsWith("/api/dashboard")) {
           return Promise.resolve(
             Response.json({
@@ -483,7 +489,12 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
 
     fireEvent.click(await screen.findByRole("button", { name: /通知・PWA 設定/ }));
     expect(await screen.findByRole("heading", { name: "通知・PWA 設定" })).toBeDefined();
-    expect(screen.getByText("この画面は準備中です")).toBeDefined();
+    // jsdom には Push API がないので、非対応のブラウザとして案内する
+    expect(await screen.findByText("このブラウザは通知に対応していません")).toBeDefined();
+
+    cleanup();
+    render(<TestRouter initialPath="/statement" />);
+    expect(await screen.findByRole("heading", { name: "明細の出力" })).toBeDefined();
 
     cleanup();
     render(<TestRouter initialPath="/settlement/wizard" />);

@@ -1,0 +1,15 @@
+{
+  "name": "ぽいっとすいーぷ",
+  "short_name": "ぽいっと",
+  "description": "月 1 回の精算で、使いすぎと記録漏れを防ぐ家計アプリ",
+  "lang": "ja",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f5f7f9",
+  "theme_color": "#0465af",
+  "icons": [
+    { "src": "/icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "/icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" }
+  ]
+}
