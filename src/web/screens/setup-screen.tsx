@@ -24,6 +24,7 @@ export const SetupScreen = ({
       total={wizard.total}
       value={wizard.value}
       proration={wizard.proration}
+      declaration={wizard.declaration}
       places={wizard.places}
       placeErrors={wizard.placeErrors}
       cards={wizard.cards}

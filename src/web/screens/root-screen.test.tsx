@@ -69,7 +69,12 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
         }
         if (url.includes("/api/setup/first-cycle?payday=25")) {
           return Promise.resolve(
-            Response.json({ today: "2026-12-10", settlementTargetDate: "2026-12-28", days: 18 }),
+            Response.json({
+              today: "2026-12-10",
+              settlementTargetDate: "2026-12-28",
+              days: 18,
+              weekdays: 12,
+            }),
           );
         }
         if (!setUpDone) {
@@ -154,13 +159,6 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
     });
     fireEvent.click(screen.getByRole("button", { name: "次へ" }));
 
-    expect(
-      (await screen.findByRole("textbox", { name: "初回サイクルの昼ごはん以外の額" })).getAttribute(
-        "value",
-      ),
-    ).toBe("22800");
-    fireEvent.click(screen.getByRole("button", { name: "次へ" }));
-
     fireEvent.change(screen.getByRole("textbox", { name: "メイン口座" }), {
       target: { value: "30000" },
     });
@@ -174,6 +172,13 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
     fireEvent.change(screen.getByRole("textbox", { name: "未払い合計" }), {
       target: { value: "40000" },
     });
+    fireEvent.click(screen.getByRole("button", { name: "次へ" }));
+
+    expect(
+      (await screen.findByRole("textbox", { name: "初回サイクルの昼ごはん以外の額" })).getAttribute(
+        "value",
+      ),
+    ).toBe("22800");
     fireEvent.click(screen.getByRole("button", { name: "登録して次へ" }));
 
     // 2. /setup/categories

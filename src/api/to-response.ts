@@ -112,6 +112,7 @@ export const firstCycleResponse = (c: FirstCycle): GetFirstCycleResponse => ({
   today: date(c.today),
   settlementTargetDate: date(c.settlementTargetDate),
   days: c.days,
+  weekdays: c.weekdays,
 });
 
 export const categoryResponse = (c: Category): CategoryResponse => ({

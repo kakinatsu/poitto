@@ -25,6 +25,7 @@ describe("getFirstCycle", () => {
       today: "2026-12-10",
       target: "2026-12-28",
       days: 18,
+      weekdays: 12,
       label: "給料日の前",
     },
     {
@@ -33,6 +34,7 @@ describe("getFirstCycle", () => {
       today: "2026-12-11",
       target: "2026-12-28",
       days: 17,
+      weekdays: 11,
       label: "UTC では前日（12/10 15:30）の時刻",
     },
     {
@@ -41,6 +43,7 @@ describe("getFirstCycle", () => {
       today: "2026-12-25",
       target: "2027-01-28",
       days: 34,
+      weekdays: 22,
       label: "給料日の当日は、翌月の給料日から数える",
     },
     {
@@ -49,6 +52,7 @@ describe("getFirstCycle", () => {
       today: "2026-12-26",
       target: "2027-01-28",
       days: 33,
+      weekdays: 21,
       label: "12 月から翌年 1 月をまたぐ",
     },
     {
@@ -57,6 +61,7 @@ describe("getFirstCycle", () => {
       today: "2027-02-10",
       target: "2027-03-03",
       days: 21,
+      weekdays: 13,
       label: "31 日給料日の 2 月は月末（28 日）に丸める",
     },
     {
@@ -65,6 +70,7 @@ describe("getFirstCycle", () => {
       today: "2027-01-31",
       target: "2027-03-03",
       days: 31,
+      weekdays: 20,
       label: "31 日給料日の当日は、翌月の月末から数える",
     },
     {
@@ -73,13 +79,15 @@ describe("getFirstCycle", () => {
       today: "2028-01-31",
       target: "2028-03-03",
       days: 32,
+      // 2028 年の祝日はまだ表にないので、土日だけを除いて数える
+      weekdays: 24,
       label: "うるう年の 2 月は 29 日に丸める",
     },
   ])(
-    "$now・給料日 $payday 日：今日 $today、目安日 $target、$days 日（$label）",
-    ({ now, payday, today, target, days }) => {
+    "$now・給料日 $payday 日：今日 $today、目安日 $target、$days 日・平日 $weekdays 日（$label）",
+    ({ now, payday, today, target, days, weekdays }) => {
       expect(firstCycle(now, payday)).toEqual(
-        Result.ok({ today: date(today), settlementTargetDate: date(target), days }),
+        Result.ok({ today: date(today), settlementTargetDate: date(target), days, weekdays }),
       );
     },
   );

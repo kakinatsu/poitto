@@ -63,5 +63,7 @@ export const GetFirstCycleResponse = z.strictObject({
   settlementTargetDate: plainDate,
   /** 初回サイクルの日数：今日から次回精算目安日の前日まで */
   days: z.number().int().min(1),
+  /** 初回サイクルの平日の数（祝日を除く）。昼ごはんの枠の初回の額（1 日の額 × 平日の数）を見せるのに使う */
+  weekdays: z.number().int().min(0),
 });
 export type GetFirstCycleResponse = z.infer<typeof GetFirstCycleResponse>;

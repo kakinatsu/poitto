@@ -10,6 +10,7 @@ const baseProps = () => ({
   total: 6,
   value: "25",
   proration: null,
+  declaration: null,
   places: { main: "0", debit: "0", suica: "0", paypay: "0", cash: "0" },
   placeErrors: { main: null, debit: null, suica: null, paypay: null, cash: null },
   cards: [],
@@ -41,34 +42,61 @@ describe("SetupQuestion（初回セットアップ 6 問の表示部品）", () 
     expect(props.onNext).toHaveBeenCalledTimes(1);
   });
 
-  it("5 問目では日割り計算の根拠を出す", () => {
+  it("最後の問いでは、参考の額の根拠・昼ごはんの自動の額・合計・正味残高を並べ、超えたら知らせる", () => {
     const props = baseProps();
     render(
       <SetupQuestion
         {...props}
         kind="firstCycleOther"
-        number={5}
+        number={6}
         value="22800"
-        proration={{
-          days: 18,
-          targetDate: "2026-12-28",
-          cycleAmount: 38_000,
-          amount: 22_800,
+        proration={{ days: 18, targetDate: "2026-12-28", cycleAmount: 38_000, amount: 22_800 }}
+        declaration={{
+          lunch: { dailyAmount: 600, weekdays: 12, amount: 7_200 },
+          total: 30_000,
+          netBalance: 25_000,
+          exceedsNetBalance: true,
         }}
       />,
     );
-    expect(screen.getByText(/月の途中から始めるので、日割りしています/)).toBeDefined();
-    expect(screen.getByText(/12\/28.*18 日分.*38,000円.*22,800円/)).toBeDefined();
+    expect(
+      screen.getByRole("heading", { name: "次の精算目安日までに、いくら使うつもりですか？" }),
+    ).toBeDefined();
+    expect(
+      screen.getByText(/参考：日数で割った額.*12\/28.*18 日分.*38,000円.*22,800円/),
+    ).toBeDefined();
+    expect(screen.getByText("600円 × 平日 12 日 ＝ 7,200円")).toBeDefined();
+    expect(screen.getByText("30,000円")).toBeDefined();
+    expect(screen.getByText("25,000円")).toBeDefined();
+    expect(screen.getByRole("alert").textContent).toContain("今の正味残高を超えています");
+    expect(screen.getByRole("button", { name: "登録して次へ" })).toBeDefined();
   });
 
-  it("6 問目では 5 つの場所・カードの追加削除・上限・エラー・送信中表示を扱う", () => {
+  it("参考の額を受け取れなかったときは、根拠の代わりに案内を出し、昼ごはんは登録のときに決まると示す", () => {
+    const props = baseProps();
+    render(
+      <SetupQuestion
+        {...props}
+        kind="firstCycleOther"
+        number={6}
+        value=""
+        declaration={{ lunch: null, total: null, netBalance: 25_000, exceedsNetBalance: false }}
+      />,
+    );
+    expect(screen.getByText(/参考の額を出せませんでした/)).toBeDefined();
+    expect(screen.getByText("登録のときに決まります")).toBeDefined();
+    expect(screen.getByText("合計（昼ごはんを除く）")).toBeDefined();
+    expect(screen.queryByRole("alert")).toBeNull();
+  });
+
+  it("5 問目（残高）では 5 つの場所・カードの追加削除・上限・エラー・送信中表示を扱う", () => {
     const props = baseProps();
     const longCardName = "あ".repeat(50);
     render(
       <SetupQuestion
         {...props}
         kind="balances"
-        number={6}
+        number={5}
         places={{
           main: "100000000",
           debit: "20000",
@@ -137,9 +165,9 @@ describe("SetupQuestion（初回セットアップ 6 問の表示部品）", () 
     expect(alerts).toContain("未払いエラー");
 
     cleanup();
-    render(<SetupQuestion {...props} kind="balances" number={6} submitting={true} />);
+    render(<SetupQuestion {...props} kind="balances" number={5} submitting={true} />);
     expect(screen.getByRole("button", { name: "戻る" }).hasAttribute("disabled")).toBe(true);
-    expect(screen.getByRole("button", { name: "登録しています…" }).hasAttribute("disabled")).toBe(
+    expect(screen.getByRole("button", { name: "読み込んでいます…" }).hasAttribute("disabled")).toBe(
       true,
     );
   });

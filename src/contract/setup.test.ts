@@ -117,7 +117,12 @@ describe("GetFirstCycleQuery（GET /api/setup/first-cycle）", () => {
 });
 
 describe("GetFirstCycleResponse", () => {
-  const response = { today: "2026-12-10", settlementTargetDate: "2026-12-28", days: 18 };
+  const response = {
+    today: "2026-12-10",
+    settlementTargetDate: "2026-12-28",
+    days: 18,
+    weekdays: 12,
+  };
 
   it("今日・目安日・日数を受け付ける", () => {
     expect(GetFirstCycleResponse.parse(response)).toEqual(response);
@@ -128,6 +133,8 @@ describe("GetFirstCycleResponse", () => {
     { ...response, settlementTargetDate: "2026/12/28" },
     { ...response, days: 0 },
     { ...response, days: 1.5 },
+    { ...response, weekdays: -1 },
+    { ...response, weekdays: undefined },
     { ...response, extra: 1 },
   ])("不正な応答 %j を拒む", (value) => {
     expect(GetFirstCycleResponse.safeParse(value).success).toBe(false);

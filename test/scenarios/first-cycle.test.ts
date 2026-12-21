@@ -25,7 +25,7 @@ it("GET /api/setup/first-cycle は、セットアップの前後どちらでも�
   // buildApp の時計は 2026-12-10 08:00 JST（UTC では 12-09 23:00）。セットアップ前でも NotSetUp にならない
   expect(await call("GET", path)).toEqual({
     status: 200,
-    body: { today: "2026-12-10", settlementTargetDate: "2026-12-28", days: 18 },
+    body: { today: "2026-12-10", settlementTargetDate: "2026-12-28", days: 18, weekdays: 12 },
   });
 
   expect(
@@ -42,6 +42,6 @@ it("GET /api/setup/first-cycle は、セットアップの前後どちらでも�
   ).toBe(201);
   expect(await call("GET", "/api/setup/first-cycle?payday=31")).toEqual({
     status: 200,
-    body: { today: "2026-12-10", settlementTargetDate: "2027-01-03", days: 24 },
+    body: { today: "2026-12-10", settlementTargetDate: "2027-01-03", days: 24, weekdays: 16 },
   });
 });

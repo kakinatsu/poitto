@@ -8,17 +8,17 @@ afterEach(() => {
 });
 
 describe("SetupScreen（初回セットアップ画面の結合確認）", () => {
-  it("5 問目は API が返した日数で日割りし、初回サイクルの取得と送信の失敗は UnavailableView から再試行できる", async () => {
-    let firstCycleFailOnce = true;
+  it("残高のあとに、使うつもりの額を API の日数で日割りして正味残高と並べ、送信の失敗は UnavailableView から再試行できる", async () => {
     let failOnce = true;
     const fetchMock = vi.fn<typeof fetch>((input) => {
       if (String(input).includes("/api/setup/first-cycle")) {
-        if (firstCycleFailOnce) {
-          firstCycleFailOnce = false;
-          return Promise.reject(new Error("network down"));
-        }
         return Promise.resolve(
-          Response.json({ today: "2026-12-11", settlementTargetDate: "2026-12-28", days: 17 }),
+          Response.json({
+            today: "2026-12-11",
+            settlementTargetDate: "2026-12-28",
+            days: 17,
+            weekdays: 11,
+          }),
         );
       }
       if (failOnce) {
@@ -83,18 +83,6 @@ describe("SetupScreen（初回セットアップ画面の結合確認）", () =>
     });
     fireEvent.click(screen.getByRole("button", { name: "次へ" }));
 
-    // 初回サイクルを受け取れないと 5 問目に進まず、再試行を促す（ui-design §5.2 の 5）
-    expect(await screen.findByText(/サーバーとやりとりできませんでした/)).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "もう一度読み込む" }));
-
-    // API の 17 日 → floor(38000 × 17 ÷ 30) = 21,533
-    const firstCycleOther = await screen.findByRole("textbox", {
-      name: "初回サイクルの昼ごはん以外の額",
-    });
-    expect(firstCycleOther.getAttribute("value")).toBe("21533");
-    expect(screen.getByText(/次回精算目安日 12\/28 の前日までの 17 日分/)).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "次へ" }));
-
     fireEvent.change(screen.getByRole("textbox", { name: "メイン口座" }), {
       target: { value: "30000" },
     });
@@ -108,6 +96,18 @@ describe("SetupScreen（初回セットアップ画面の結合確認）", () =>
     fireEvent.change(screen.getByRole("textbox", { name: "未払い合計" }), {
       target: { value: "40000" },
     });
+    fireEvent.click(screen.getByRole("button", { name: "次へ" }));
+
+    // API の 17 日 → floor(38000 × 17 ÷ 30) = 21,533。昼ごはん 600 × 11 = 6,600。正味残高 50,000 − 40,000 = 10,000
+    const firstCycleOther = await screen.findByRole("textbox", {
+      name: "初回サイクルの昼ごはん以外の額",
+    });
+    expect(firstCycleOther.getAttribute("value")).toBe("21533");
+    expect(screen.getByText(/次回精算目安日 12\/28 の前日までの 17 日分/)).toBeDefined();
+    expect(screen.getByText("600円 × 平日 11 日 ＝ 6,600円")).toBeDefined();
+    expect(screen.getByText("28,133円")).toBeDefined();
+    expect(screen.getByText("10,000円")).toBeDefined();
+    expect(screen.getByText(/今の正味残高を超えています/)).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "登録して次へ" }));
 
     expect(await screen.findByText(/サーバーで問題が起きました/)).toBeDefined();

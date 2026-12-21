@@ -1,6 +1,8 @@
 import type { Result } from "better-result";
+import { DateRange } from "../../domain/calendar/date-range";
 import { type DayOfMonth, OffsetDays, settlementTargetDate } from "../../domain/calendar/payday";
 import { PlainDate } from "../../domain/calendar/plain-date";
+import { weekdaysBetween } from "../../domain/calendar/weekday";
 import type { CalendarOutOfRange } from "../dashboard/get-dashboard";
 import type { Clock } from "../ports";
 
@@ -12,6 +14,8 @@ export type FirstCycle = {
   readonly settlementTargetDate: PlainDate;
   /** 今日から次回精算目安日の前日までの日数。目安日は今日より後の給料日に N（0 以上）を足した日なので、1 以上 */
   readonly days: number;
+  /** 同じ期間の平日の数。setUp が昼ごはんの枠の初回の額を決めるときと同じ数え方 */
+  readonly weekdays: number;
 };
 
 /**
@@ -30,5 +34,6 @@ export const getFirstCycle = (
       today,
       settlementTargetDate: target,
       days: PlainDate.daysBetween(today, target),
+      weekdays: weekdaysBetween(DateRange.fromUntil(today, target)),
     }));
 };

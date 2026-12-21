@@ -34,6 +34,17 @@ export type SetupProrationView = {
   readonly amount: number;
 };
 
+export type SetupDeclarationView = {
+  readonly lunch: {
+    readonly dailyAmount: number;
+    readonly weekdays: number;
+    readonly amount: number;
+  } | null;
+  readonly total: number | null;
+  readonly netBalance: number;
+  readonly exceedsNetBalance: boolean;
+};
+
 const PLACE_FIELDS: readonly { readonly key: SetupBalancePlace; readonly label: string }[] = [
   { key: "main", label: "メイン口座" },
   { key: "debit", label: "デビット口座" },
@@ -72,11 +83,11 @@ const COPY = {
       "食費・日用品・外食・交通費など、昼ごはんと定期支出を除いた日々の買い物の予算です。迷ったら、先月の利用額くらいを入れてください。",
   },
   firstCycleOther: {
-    title: "初回のサイクルで、昼ごはん以外に使ってよい額はいくらにしますか？",
+    title: "次の精算目安日までに、いくら使うつもりですか？",
     label: "初回サイクルの昼ごはん以外の額",
     example: "例：20,000",
     unknown:
-      "2 回目以降は 4 問目の額になります。初回だけの額なので、今ある予算のイメージに合わせて調整して大丈夫です。",
+      "初回だけ、給料日から始まらない半端な期間になるので、この期間に使うつもりの額を決めます。2 回目以降は 4 問目の額になります。",
   },
   balances: {
     title: "今の残高と、カードの未払い合計を入れてください",
@@ -91,6 +102,7 @@ type Props = {
   readonly total: number;
   readonly value: string;
   readonly proration: SetupProrationView | null;
+  readonly declaration: SetupDeclarationView | null;
   readonly places: SetupPlaceValues;
   readonly placeErrors: SetupPlaceErrors;
   readonly cards: readonly SetupCardRowView[];
@@ -109,8 +121,43 @@ type Props = {
   readonly onNext: () => void;
 };
 
-const renderProrationNote = (proration: SetupProrationView): string =>
-  `月の途中から始めるので、日割りしています（今日から次回精算目安日 ${formatShortDate(proration.targetDate)} の前日までの ${proration.days} 日分：${formatYen(proration.cycleAmount)} × ${proration.days} ÷ 30 ＝ ${formatYen(proration.amount)}）。`;
+const renderProrationNote = (proration: SetupProrationView | null): string =>
+  proration === null
+    ? "参考の額を出せませんでした。次の精算目安日までに、昼ごはん以外に使うつもりの額を入れてください。"
+    : `参考：日数で割った額です（今日から次回精算目安日 ${formatShortDate(proration.targetDate)} の前日までの ${proration.days} 日分：${formatYen(proration.cycleAmount)} × ${proration.days} ÷ 30 ＝ ${formatYen(proration.amount)}）。`;
+
+/** 最後の問いで、使うつもりの額を、昼ごはんの自動の額と正味残高に並べて見せる */
+const DeclarationSummary = ({ declaration }: { readonly declaration: SetupDeclarationView }) => (
+  <div className="flex min-w-0 flex-col gap-2 rounded-control border border-border bg-surface-subtle p-3 text-sm text-text">
+    <dl className="flex min-w-0 flex-col gap-1">
+      <div className="flex min-w-0 flex-wrap justify-between gap-2">
+        <dt>昼ごはん（自動）</dt>
+        <dd className="font-bold">
+          {declaration.lunch === null
+            ? "登録のときに決まります"
+            : `${formatYen(declaration.lunch.dailyAmount)} × 平日 ${declaration.lunch.weekdays} 日 ＝ ${formatYen(declaration.lunch.amount)}`}
+        </dd>
+      </div>
+      <div className="flex min-w-0 flex-wrap justify-between gap-2">
+        <dt>{declaration.lunch === null ? "合計（昼ごはんを除く）" : "合計"}</dt>
+        <dd className="font-bold">
+          {declaration.total === null ? "―" : formatYen(declaration.total)}
+        </dd>
+      </div>
+      <div className="flex min-w-0 flex-wrap justify-between gap-2">
+        <dt>今の正味残高（残高 − カードの未払い）</dt>
+        <dd className="font-bold">{formatYen(declaration.netBalance)}</dd>
+      </div>
+    </dl>
+    {declaration.exceedsNetBalance ? (
+      <Banner
+        tone="warning"
+        message="使うつもりの額が、今の正味残高を超えています。このまま登録もできます。"
+      />
+    ) : null}
+    <Note>家賃などの引き落としも、この残高から出ます。</Note>
+  </div>
+);
 
 const renderSingleField = (props: Props) => {
   switch (props.kind) {
@@ -204,7 +251,15 @@ export const SetupQuestion = (props: Props) => {
                 secondaryDisabled: props.submitting,
               }
             : {})}
-          primaryLabel={props.submitting ? "登録しています…" : isLast ? "登録して次へ" : "次へ"}
+          primaryLabel={
+            props.submitting
+              ? isLast
+                ? "登録しています…"
+                : "読み込んでいます…"
+              : isLast
+                ? "登録して次へ"
+                : "次へ"
+          }
           onPrimary={props.onNext}
           primaryDisabled={props.submitting}
         />
@@ -307,8 +362,13 @@ export const SetupQuestion = (props: Props) => {
               renderSingleField(props)
             )}
           </fieldset>
-          {props.kind === "firstCycleOther" && props.proration !== null ? (
-            <Note>{renderProrationNote(props.proration)}</Note>
+          {props.kind === "firstCycleOther" ? (
+            <>
+              <Note>{renderProrationNote(props.proration)}</Note>
+              {props.declaration === null ? null : (
+                <DeclarationSummary declaration={props.declaration} />
+              )}
+            </>
           ) : null}
           <Note>分からないとき：{copy.unknown}</Note>
         </Card>
