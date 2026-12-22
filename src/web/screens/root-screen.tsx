@@ -90,7 +90,6 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
     case "not_set_up":
       return (
         <SetupScreen
-          today={state.today}
           onDone={async () => {
             setPendingPathAfterSetup("/setup/categories");
             await app.refresh();

@@ -102,33 +102,16 @@ describe("useAppState（SWR によるセッション・ダッシュボード取�
     }
   });
 
-  it("NotSetUp（409）では not_set_up になり、Date ヘッダーがあれば JST の today を返す", async () => {
-    let headers: HeadersInit | undefined;
+  it("NotSetUp（409）では not_set_up になる", async () => {
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof fetch>(() =>
-        Promise.resolve(
-          Response.json(
-            { error: { type: "NotSetUp" } },
-            headers === undefined ? { status: 409 } : { status: 409, headers },
-          ),
-        ),
+        Promise.resolve(Response.json({ error: { type: "NotSetUp" } }, { status: 409 })),
       ),
     );
 
     const { result } = renderHook(() => useAppState(), { wrapper });
-    await waitFor(() => expect(result.current.state.kind).toBe("not_set_up"));
-    if (result.current.state.kind === "not_set_up") {
-      expect(result.current.state.today).toBeNull();
-    }
-
-    headers = { Date: "Thu, 10 Dec 2026 15:00:00 GMT" };
-    await act(async () => {
-      await result.current.refresh();
-    });
-    if (result.current.state.kind === "not_set_up") {
-      expect(result.current.state.today).toBe("2026-12-11");
-    }
+    await waitFor(() => expect(result.current.state).toEqual({ kind: "not_set_up" }));
   });
 
   it("Unauthorized や通信失敗では unavailable になる", async () => {

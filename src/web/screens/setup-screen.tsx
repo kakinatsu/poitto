@@ -3,15 +3,13 @@ import { SetupQuestion } from "../ui/setup-question";
 import { UnavailableView } from "../ui/status-view";
 
 export const SetupScreen = ({
-  today = null,
   onDone,
   onAlreadySetUp,
 }: {
-  readonly today?: string | null;
   readonly onDone: () => Promise<void>;
   readonly onAlreadySetUp: () => Promise<void>;
 }) => {
-  const wizard = useSetupWizard(onDone, onAlreadySetUp, today);
+  const wizard = useSetupWizard(onDone, onAlreadySetUp);
 
   if (wizard.unavailableError !== null) {
     return (
@@ -26,6 +24,7 @@ export const SetupScreen = ({
       total={wizard.total}
       value={wizard.value}
       proration={wizard.proration}
+      declaration={wizard.declaration}
       places={wizard.places}
       placeErrors={wizard.placeErrors}
       cards={wizard.cards}
@@ -39,7 +38,7 @@ export const SetupScreen = ({
       onAddCard={wizard.addCard}
       onRemoveCard={wizard.removeCard}
       onChangeCardName={wizard.changeCardName}
-      onChangeCardUnpaid={wizard.changeCardUnpaid}
+      onChangeCardAmount={wizard.changeCardAmount}
       onBack={wizard.back}
       onNext={() => void wizard.next()}
     />
