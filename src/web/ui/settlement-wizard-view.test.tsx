@@ -102,8 +102,24 @@ const baseWizardProps = (): WizardProps => ({
     places: { main: "", debit: "", suica: "", paypay: "", cash: "" },
     placeErrors: {},
     cards: [
-      { cardId: 7, name: "メインカード", unpaidText: "", error: null },
-      { cardId: 8, name: "カ".repeat(50), unpaidText: "12000", error: null },
+      {
+        cardId: 7,
+        name: "メインカード",
+        savedTotal: null,
+        billedText: "",
+        pendingText: "",
+        billedError: null,
+        pendingError: null,
+      },
+      {
+        cardId: 8,
+        name: "カ".repeat(50),
+        savedTotal: 12_000,
+        billedText: "",
+        pendingText: "",
+        billedError: null,
+        pendingError: "未確定の欄のエラー",
+      },
     ],
     stale: false,
     cardsChanged: false,
@@ -170,18 +186,28 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
     expect(screen.getByText("振替をする前に写してください")).toBeDefined();
     expect(screen.queryByText(/今の残高を写し直してください/)).toBeNull();
     expect(screen.queryByText(/カードの欄を確かめてください/)).toBeNull();
-    for (const label of ["メイン口座", "デビット口座", "Suica", "PayPay", "現金", "メインカード"]) {
+    for (const label of ["メイン口座", "デビット口座", "Suica", "PayPay", "現金"]) {
       expect(screen.getByLabelText(label)).toBeDefined();
     }
-    expect(screen.getByLabelText("カ".repeat(50))).toBeDefined();
-    expect(screen.getAllByText("次回請求額＋未確定の利用額")).toHaveLength(2);
+    // カードごとに 2 つの欄を出し、足し算はさせない
+    const mainCard = within(screen.getByRole("group", { name: "メインカード" }));
+    const savedCard = within(screen.getByRole("group", { name: "カ".repeat(50) }));
+    expect(screen.getByText(/足し算はアプリがします/)).toBeDefined();
+    expect(mainCard.queryByText(/前に写した合計/)).toBeNull();
+    expect(mainCard.getByLabelText("次回請求額").getAttribute("placeholder")).toBe("0");
+    // 前に写した合計しか分からないカードは、合計を文で見せ、欄には「0」を見せない
+    expect(savedCard.getByText(/前に写した合計は 12,000円 です/)).toBeDefined();
+    expect(savedCard.getByLabelText("次回請求額").getAttribute("placeholder")).toBeNull();
+    expect(savedCard.getByRole("alert").textContent).toBe("未確定の欄のエラー");
     // 計算結果はこのステップでは出さない
     expect(screen.queryByText(/＝ 記録漏れ/)).toBeNull();
 
     fireEvent.change(screen.getByLabelText("Suica"), { target: { value: "2500" } });
     expect(props.step3.onPlaceChange).toHaveBeenCalledWith("suica", "2500");
-    fireEvent.change(screen.getByLabelText("メインカード"), { target: { value: "45000" } });
-    expect(props.step3.onCardChange).toHaveBeenCalledWith(7, "45000");
+    fireEvent.change(mainCard.getByLabelText("次回請求額"), { target: { value: "30000" } });
+    expect(props.step3.onCardChange).toHaveBeenCalledWith(7, "billed", "30000");
+    fireEvent.change(mainCard.getByLabelText("未確定の利用額"), { target: { value: "15000" } });
+    expect(props.step3.onCardChange).toHaveBeenCalledWith(7, "pending", "15000");
 
     rerender(
       <SettlementWizardView

@@ -430,20 +430,28 @@ const PLACE_ORDER = [
   "cash",
 ] as const satisfies readonly BalancePlaceKey[];
 
+export type CardAmountKey = "billed" | "pending";
+
+export type Step3CardView = {
+  readonly cardId: number;
+  readonly name: string;
+  /** 前に写した合計。2 つの額の内訳が分からないときだけ入る */
+  readonly savedTotal: number | null;
+  readonly billedText: string;
+  readonly pendingText: string;
+  readonly billedError: string | null;
+  readonly pendingError: string | null;
+};
+
 type Step3Props = {
   readonly places: Readonly<Record<BalancePlaceKey, string>>;
   readonly placeErrors: Readonly<Partial<Record<BalancePlaceKey, string>>>;
-  readonly cards: readonly {
-    readonly cardId: number;
-    readonly name: string;
-    readonly unpaidText: string;
-    readonly error: string | null;
-  }[];
+  readonly cards: readonly Step3CardView[];
   readonly stale: boolean;
   readonly cardsChanged: boolean;
   readonly busy: boolean;
   readonly onPlaceChange: (place: BalancePlaceKey, text: string) => void;
-  readonly onCardChange: (cardId: number, text: string) => void;
+  readonly onCardChange: (cardId: number, field: CardAmountKey, text: string) => void;
 };
 
 /** Step 3「残高を写す」（要件 §5.3-3、ui-design §6.6）。計算結果はここでは出さない */
@@ -490,23 +498,48 @@ export const Step3BalancesView = (props: Step3Props) => (
     <Card>
       <div className="flex flex-col gap-1">
         <h2 className="font-bold text-sm text-text">カードの未払い</h2>
-        <p className="text-muted text-xs">カードごとに、次回請求額＋未確定の利用額を写します。</p>
+        <p className="text-muted text-xs">
+          カード会社のアプリに出ている「次回請求額」と「未確定の利用額」を、それぞれそのまま入れます。足し算はアプリがします。
+        </p>
       </div>
       {props.cards.length === 0 ? (
         <p className="text-muted text-sm">使っているカードはありません。</p>
       ) : (
-        props.cards.map((card) => (
-          <YenField
-            key={card.cardId}
-            label={card.name}
-            placeholder="0"
-            value={card.unpaidText}
-            hint="次回請求額＋未確定の利用額"
-            error={card.error}
-            disabled={props.busy}
-            onChange={(text) => props.onCardChange(card.cardId, text)}
-          />
-        ))
+        <ul className="flex min-w-0 flex-col gap-3">
+          {props.cards.map((card) => (
+            <li
+              key={card.cardId}
+              className="min-w-0 rounded-control border border-border bg-surface-subtle p-3"
+            >
+              <fieldset className="flex min-w-0 flex-col gap-3">
+                <legend className="mb-3 max-w-full break-words font-bold text-sm text-text">
+                  {card.name}
+                </legend>
+                {card.savedTotal === null ? null : (
+                  <p className="text-muted text-xs">
+                    {`前に写した合計は ${formatYen(card.savedTotal)} です。変わっていなければ、2 つとも空欄のままで構いません。直すときは、2 つとも入れ直してください。`}
+                  </p>
+                )}
+                <YenField
+                  label="次回請求額"
+                  {...(card.savedTotal === null ? { placeholder: "0" } : {})}
+                  value={card.billedText}
+                  error={card.billedError}
+                  disabled={props.busy}
+                  onChange={(text) => props.onCardChange(card.cardId, "billed", text)}
+                />
+                <YenField
+                  label="未確定の利用額"
+                  {...(card.savedTotal === null ? { placeholder: "0" } : {})}
+                  value={card.pendingText}
+                  error={card.pendingError}
+                  disabled={props.busy}
+                  onChange={(text) => props.onCardChange(card.cardId, "pending", text)}
+                />
+              </fieldset>
+            </li>
+          ))}
+        </ul>
       )}
     </Card>
   </fieldset>

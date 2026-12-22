@@ -371,8 +371,11 @@ describe("SettlementWizardScreen（画面操作とエラー表示パターンの
     fireEvent.change(screen.getByRole("textbox", { name: "デビット口座" }), {
       target: { value: "18,000" },
     });
-    fireEvent.change(screen.getByRole("textbox", { name: "メインカード" }), {
-      target: { value: "5000" },
+    fireEvent.change(screen.getByRole("textbox", { name: "次回請求額" }), {
+      target: { value: "3000" },
+    });
+    fireEvent.change(screen.getByRole("textbox", { name: "未確定の利用額" }), {
+      target: { value: "2000" },
     });
     fireEvent.click(screen.getByRole("button", { name: "次へ" }));
 

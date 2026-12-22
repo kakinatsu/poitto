@@ -4,10 +4,12 @@ import { ConfirmDialog } from "./dialog";
 import { Banner } from "./feedback";
 import {
   type BalancePlaceKey,
+  type CardAmountKey,
   Step1IncomeView,
   Step2CostsView,
   type Step2RowView,
   Step3BalancesView,
+  type Step3CardView,
 } from "./settlement-steps-view";
 import {
   type BlockingReasonItem,
@@ -90,16 +92,11 @@ type Props = {
   readonly step3: {
     readonly places: Readonly<Record<BalancePlaceKey, string>>;
     readonly placeErrors: Readonly<Partial<Record<BalancePlaceKey, string>>>;
-    readonly cards: readonly {
-      readonly cardId: number;
-      readonly name: string;
-      readonly unpaidText: string;
-      readonly error: string | null;
-    }[];
+    readonly cards: readonly Step3CardView[];
     readonly stale: boolean;
     readonly cardsChanged: boolean;
     readonly onPlaceChange: (place: BalancePlaceKey, text: string) => void;
-    readonly onCardChange: (cardId: number, text: string) => void;
+    readonly onCardChange: (cardId: number, field: CardAmountKey, text: string) => void;
   };
   readonly step4: {
     readonly blockingItems: readonly BlockingReasonItem[];
