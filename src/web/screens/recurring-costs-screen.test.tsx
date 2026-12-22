@@ -46,9 +46,10 @@ describe("RecurringCostsScreen（定期支出マスタ画面の結合確認）",
 
     expect(await screen.findByText("使用中の定期支出はありません")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "定期支出を追加" }));
-    fireEvent.change(screen.getByRole("textbox", { name: "項目名" }), {
-      target: { value: "家賃" },
-    });
+    const nameInput = screen.getByRole("textbox", { name: "項目名" });
+    nameInput.focus();
+    fireEvent.change(nameInput, { target: { value: "家賃" } });
+    expect(document.activeElement).toBe(nameInput);
     fireEvent.change(screen.getByRole("textbox", { name: "毎月の金額" }), {
       target: { value: "80000" },
     });

@@ -22,11 +22,14 @@ export const BottomSheet = ({
   const dialogRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
-    if (!open) {
-      return;
+    // 初回フォーカスは開いたときだけ。onClose に依存させると、再描画のたびに入力欄から奪う
+    if (open) {
+      dialogRef.current?.focus();
     }
-    dialogRef.current?.focus();
-    if (!dismissible) {
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || !dismissible) {
       return;
     }
     const handleKeyDown = (event: KeyboardEvent) => {
@@ -118,11 +121,14 @@ export const ConfirmDialog = ({
   const canDismiss = dismissible && !busy;
 
   useEffect(() => {
-    if (!open) {
-      return;
+    // 初回フォーカスは開いたときだけ。onCancel に依存させると、再描画のたびにボタンから奪う
+    if (open) {
+      dialogRef.current?.focus();
     }
-    dialogRef.current?.focus();
-    if (!canDismiss) {
+  }, [open]);
+
+  useEffect(() => {
+    if (!open || !canDismiss) {
       return;
     }
     const handleKeyDown = (event: KeyboardEvent) => {
