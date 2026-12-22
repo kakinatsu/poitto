@@ -2,9 +2,10 @@
 import { AccordionSection } from "./controls";
 import { BottomSheet, ConfirmDialog } from "./dialog";
 import { Badge, Banner, EmptyState, Toast } from "./feedback";
-import { ArrowDownIcon, ArrowUpIcon, PlusIcon } from "./icons";
+import { ArrowDownIcon, ArrowUpIcon } from "./icons";
 import { Button, Card, Note, TextField } from "./parts";
 import { FocusShell, StickyActionBar } from "./shell";
+import { useRevealAddedRow } from "./use-reveal-added-row";
 
 export type CardRowView = {
   readonly key: string;
@@ -48,6 +49,7 @@ type Props = {
 
 export const CardSettingsView = (props: Props) => {
   const limitReached = props.activeItems.length >= props.activeLimit;
+  const listRef = useRevealAddedRow(props.activeItems.length, props.editor?.mode === "add");
 
   return (
     <>
@@ -58,6 +60,14 @@ export const CardSettingsView = (props: Props) => {
         topTrailing={props.dirty ? <Badge tone="warning">未保存</Badge> : undefined}
         footer={
           <StickyActionBar
+            addAction={{
+              label: "カードを追加",
+              onClick: props.onOpenAdd,
+              disabled: props.saving || limitReached,
+              note: limitReached
+                ? `使用中のカードが上限（${props.activeLimit} 枚）に達しているため追加できません。新しく追加するには、使わなくなったカードをアーカイブしてください。`
+                : undefined,
+            }}
             primaryLabel={props.saving ? "保存しています…" : "保存する"}
             onPrimary={props.onSave}
             primaryDisabled={props.saving || !props.dirty}
@@ -86,7 +96,7 @@ export const CardSettingsView = (props: Props) => {
             description="クレジットカードを使っている場合は、下のボタンから追加できます。"
           />
         ) : (
-          <ul className="flex min-w-0 flex-col gap-3">
+          <ul ref={listRef} className="flex min-w-0 flex-col gap-3">
             {props.activeItems.map((item, index) => (
               <li key={item.key}>
                 <Card>
@@ -138,24 +148,6 @@ export const CardSettingsView = (props: Props) => {
             ))}
           </ul>
         )}
-
-        <div className="flex flex-col gap-2">
-          <Button
-            variant="secondary"
-            disabled={props.saving || limitReached}
-            onClick={props.onOpenAdd}
-          >
-            <span className="inline-flex items-center justify-center gap-1.5">
-              <PlusIcon size="sm" />
-              <span>カードを追加</span>
-            </span>
-          </Button>
-          {limitReached ? (
-            <Note>
-              {`使用中のカードが上限（${props.activeLimit} 枚）に達しているため追加できません。新しく追加するには、使わなくなったカードをアーカイブしてください。`}
-            </Note>
-          ) : null}
-        </div>
 
         {props.archivedItems.length > 0 ? (
           <AccordionSection

@@ -93,4 +93,49 @@ describe("shell（AppShell / FocusShell / BottomNav / StickyActionBar）", () =>
     expect(button.hasAttribute("disabled")).toBe(true);
     expect(button.className).toContain("bg-danger");
   });
+
+  it("StickyActionBar の追加ボタンは、主ボタンの左に並ぶ", () => {
+    const onAdd = vi.fn();
+    render(
+      <StickyActionBar
+        addAction={{ label: "カードを追加", onClick: onAdd, disabled: false }}
+        primaryLabel="保存する"
+        onPrimary={() => {}}
+        primaryDisabled={true}
+      />,
+    );
+
+    expect(screen.getAllByRole("button").map((button) => button.textContent)).toEqual([
+      "カードを追加",
+      "保存する",
+    ]);
+    // 保存するものがなくても、追加は押せる
+    fireEvent.click(screen.getByRole("button", { name: "カードを追加" }));
+    expect(onAdd).toHaveBeenCalledOnce();
+  });
+
+  it("StickyActionBar は、副ボタンもあるとき追加ボタンを別の段に置き、追加できない理由を出す", () => {
+    render(
+      <StickyActionBar
+        addAction={{
+          label: "定期支出を追加",
+          onClick: () => {},
+          disabled: true,
+          note: "上限に達しています",
+        }}
+        secondaryLabel="あとで登録する"
+        onSecondary={() => {}}
+        primaryLabel="登録して完了"
+        onPrimary={() => {}}
+      />,
+    );
+
+    const add = screen.getByRole("button", { name: "定期支出を追加" });
+    const secondary = screen.getByRole("button", { name: "あとで登録する" });
+    const primary = screen.getByRole("button", { name: "登録して完了" });
+    expect(add.hasAttribute("disabled")).toBe(true);
+    expect(screen.getByText("上限に達しています")).toBeDefined();
+    expect(secondary.parentElement).toBe(primary.parentElement);
+    expect(add.parentElement).not.toBe(primary.parentElement);
+  });
 });
