@@ -13,6 +13,7 @@ import { GeneralSettingsScreen } from "./general-settings-screen";
 import { NotificationSettingsScreen } from "./notification-settings-screen";
 import { QuickRecordScreen } from "./quick-record-screen";
 import { RecordsScreen } from "./records-screen";
+import { RecurringCostExportScreen } from "./recurring-cost-export-screen";
 import { RecurringCostsScreen } from "./recurring-costs-screen";
 import { SettingsHubScreen } from "./settings-hub-screen";
 import { SettlementDetailScreen } from "./settlement-detail-screen";
@@ -227,6 +228,10 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
             onNotSetUp={handleNotSetUp}
           />
         );
+      }
+
+      if (path === "/settings/recurring-costs/export") {
+        return <RecurringCostExportScreen onNavigate={onNavigate} onNotSetUp={handleNotSetUp} />;
       }
 
       if (path === "/settings/categories") {

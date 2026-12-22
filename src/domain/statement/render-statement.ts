@@ -3,6 +3,7 @@ import type { SpentAmount } from "../expense/spent-amount";
 import type { ExpenseId } from "../ids";
 import type { Yen } from "../money/yen";
 import type { NonEmptyText } from "../non-empty-text";
+import { digits, literal } from "./markdown-text";
 
 /** 明細の 1 件。1 サイクル分の支出（要件 §5.7） */
 export type StatementRow = {
@@ -12,13 +13,6 @@ export type StatementRow = {
   readonly memo: NonEmptyText | null;
   readonly spent: SpentAmount;
 };
-
-// 利用者のテキストは、改行を含む空白の連続を 1 つにまとめ、Markdown の記号は文字として表示する
-const literal = (value: string): string =>
-  value.replaceAll(/\s+/gu, " ").replaceAll(/[!-/:-@[-`{-~]/gu, "\\$&");
-
-/** 3 桁ごとにカンマを入れる（例：-12,000） */
-const digits = (n: number): string => String(n).replaceAll(/\B(?=(\d{3})+(?!\d))/gu, ",");
 
 /** 金額は支出額。ポイントを使った明細は、元の金額と使ったポイントを併記する（要件 §5.7） */
 const amountText = ({ amount, pointsUsed }: SpentAmount): string =>

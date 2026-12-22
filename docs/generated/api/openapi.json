@@ -3747,6 +3747,40 @@
         }
       }
     },
+    "/api/recurring-costs/markdown": {
+      "get": {
+        "operationId": "getApiRecurringCostsMarkdown",
+        "summary": "定期支出マスタを Markdown で出力する",
+        "responses": {
+          "200": {
+            "description": "定期支出マスタの Markdown",
+            "content": {
+              "application/json": {
+                "schema": {
+                  "type": "object",
+                  "properties": {
+                    "markdown": {
+                      "type": "string",
+                      "minLength": 1
+                    }
+                  },
+                  "required": [
+                    "markdown"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            }
+          },
+          "500": {
+            "$ref": "#/components/responses/InternalError"
+          },
+          "4XX": {
+            "$ref": "#/components/responses/Error"
+          }
+        }
+      }
+    },
     "/api/settings": {
       "get": {
         "operationId": "getApiSettings",

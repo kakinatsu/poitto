@@ -117,6 +117,7 @@ type Props = {
   readonly editor: RecurringCostEditorView | null;
   readonly discardConfirmOpen: boolean;
   readonly onRequestBack: () => void;
+  readonly onOpenExport: () => void;
   readonly onSkipOnboarding: () => void;
   readonly onReload: () => void;
   readonly onDismissSavedNotice: () => void;
@@ -162,6 +163,8 @@ const annualEditorInstallmentNote = (editor: RecurringCostEditorView): string =>
 };
 
 export const RecurringCostEditorView = (props: Props) => {
+  // 出力するのは保存済みの内容なので、未保存の変更があるあいだは出さない（同じ場所に「未保存」を出す）
+  const canExport = props.activeItems.length > 0 || props.archivedItems.length > 0;
   const monthFieldId = useId();
   const isOnboarding = props.mode === "onboarding";
   const footer = isOnboarding ? (
@@ -191,6 +194,10 @@ export const RecurringCostEditorView = (props: Props) => {
             <Badge tone="neutral">導入 3 / 3</Badge>
           ) : props.dirty ? (
             <Badge tone="warning">未保存</Badge>
+          ) : canExport ? (
+            <Button variant="secondary" onClick={props.onOpenExport}>
+              出力
+            </Button>
           ) : undefined
         }
         footer={footer}

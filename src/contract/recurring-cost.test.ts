@@ -4,6 +4,7 @@ import {
   ListRecurringCostsResponse,
   RECURRING_COSTS_MAX,
   RecurringCostKind,
+  RecurringCostsMarkdownResponse,
   UpdateRecurringCostsRequest,
 } from "./recurring-cost";
 
@@ -121,5 +122,15 @@ describe("ListRecurringCostsResponse", () => {
         ListRecurringCostsResponse.safeParse({ recurringCosts: [{ ...item, id: null }] }).success,
       ).toBe(false);
     }
+  });
+});
+
+describe("RecurringCostsMarkdownResponse", () => {
+  it("空でない文字列だけを受け付け、知らないキーを拒む", () => {
+    expect(RecurringCostsMarkdownResponse.safeParse({ markdown: "#" }).success).toBe(true);
+    expect(RecurringCostsMarkdownResponse.safeParse({ markdown: "" }).success).toBe(false);
+    expect(RecurringCostsMarkdownResponse.safeParse({ markdown: "#", extra: 1 }).success).toBe(
+      false,
+    );
   });
 });

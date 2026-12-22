@@ -29,6 +29,7 @@
 - [GET /api/dashboard](#scalar-operation-get-apidashboard)
 - [GET /api/recurring-costs](#scalar-operation-get-apirecurring-costs)
 - [PUT /api/recurring-costs](#scalar-operation-put-apirecurring-costs)
+- [GET /api/recurring-costs/markdown](#scalar-operation-get-apirecurring-costsmarkdown)
 - [GET /api/settings](#scalar-operation-get-apisettings)
 - [PUT /api/settings](#scalar-operation-put-apisettings)
 - [POST /api/settlement/draft/complete](#scalar-operation-post-apisettlementdraftcomplete)
@@ -1204,6 +1205,40 @@ no additional properties
     - **`kind` (required)**: `string`, const: `"occasional"`
     - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
     - **`referenceAmount` (required)**: `integer | null`, minimum: `0`, maximum: `100000000`
+
+##### 500 想定外の失敗（type は InternalError）
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`error` (required)**: [ApiError](#scalar-schema-apierror)
+
+##### 4XX 要求の不備・対象がない・競合など（種類と状態コードは domain-design §8）
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`error` (required)**: [ApiError](#scalar-schema-apierror)
+
+<a id="scalar-operation-get-apirecurring-costsmarkdown"></a>
+
+### 定期支出マスタを Markdown で出力する
+
+- **Method:** `GET`
+- **Path:** `/api/recurring-costs/markdown`
+- **Operation ID:** `getApiRecurringCostsMarkdown`
+
+#### Responses
+
+##### 200 定期支出マスタの Markdown
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`markdown` (required)**: `string`, minLength: `1`
 
 ##### 500 想定外の失敗（type は InternalError）
 

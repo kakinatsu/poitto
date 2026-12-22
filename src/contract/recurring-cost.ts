@@ -75,6 +75,10 @@ export type ListRecurringCostsResponse = z.infer<typeof ListRecurringCostsRespon
 // 要求の 1 件。新しい定期支出は id を null にする
 const requestId = { id: entityId.nullable() };
 
+/** GET /api/recurring-costs/markdown。マスタの内容を、AI との相談に使う Markdown にしたもの */
+export const RecurringCostsMarkdownResponse = z.strictObject({ markdown: z.string().min(1) });
+export type RecurringCostsMarkdownResponse = z.infer<typeof RecurringCostsMarkdownResponse>;
+
 /**
  * PUT /api/recurring-costs。使っている（アーカイブしていない）定期支出の一覧を送る。配列の順が並び順になる。
  * 新規・アーカイブ・アーカイブ済みを戻す・送らなかったものの扱いは、PUT /api/categories と同じ

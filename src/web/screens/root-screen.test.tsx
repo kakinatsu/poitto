@@ -100,6 +100,9 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
         if (url.endsWith("/api/categories")) {
           return Promise.resolve(Response.json({ categories }));
         }
+        if (url.endsWith("/api/recurring-costs/markdown")) {
+          return Promise.resolve(Response.json({ markdown: "# 定期支出マスタ" }));
+        }
         if (url.endsWith("/api/recurring-costs")) {
           return Promise.resolve(Response.json({ recurringCosts: [] }));
         }
@@ -405,6 +408,9 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
             }),
           );
         }
+        if (url.endsWith("/api/recurring-costs/markdown")) {
+          return Promise.resolve(Response.json({ markdown: "# 定期支出マスタ" }));
+        }
         if (url.endsWith("/api/recurring-costs")) {
           return Promise.resolve(Response.json({ recurringCosts: [] }));
         }
@@ -498,6 +504,10 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
     expect(await screen.findByRole("heading", { name: "通知・PWA 設定" })).toBeDefined();
     // jsdom には Push API がないので、非対応のブラウザとして案内する
     expect(await screen.findByText("このブラウザは通知に対応していません")).toBeDefined();
+
+    cleanup();
+    render(<TestRouter initialPath="/settings/recurring-costs/export" />);
+    expect(await screen.findByRole("heading", { name: "定期支出の出力" })).toBeDefined();
 
     cleanup();
     render(<TestRouter initialPath="/statement" />);
