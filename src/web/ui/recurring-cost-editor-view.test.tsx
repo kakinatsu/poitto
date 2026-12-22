@@ -124,21 +124,18 @@ describe("RecurringCostEditorView（定期支出マスタ・初回案内の表�
     expect(props.onRestore).toHaveBeenCalledWith("existing-9");
   });
 
-  it("保存済みの項目があるときだけ出力を開け、未保存の変更があるあいだと初回導入では出さない", () => {
+  it("使用中の項目があるときだけ出力を開け、未保存の変更があるあいだと初回導入では出さない", () => {
     const props = { ...baseProps(), dirty: false };
     const { rerender } = render(<RecurringCostEditorView {...props} />);
     fireEvent.click(screen.getByRole("button", { name: "出力" }));
     expect(props.onOpenExport).toHaveBeenCalledTimes(1);
 
     rerender(<RecurringCostEditorView {...props} activeItems={[]} />);
-    expect(screen.getByRole("button", { name: "出力" })).toBeDefined();
+    expect(screen.queryByRole("button", { name: "出力" })).toBeNull();
 
     rerender(<RecurringCostEditorView {...props} dirty />);
     expect(screen.queryByRole("button", { name: "出力" })).toBeNull();
     expect(screen.getByText("未保存")).toBeDefined();
-
-    rerender(<RecurringCostEditorView {...props} activeItems={[]} archivedItems={[]} />);
-    expect(screen.queryByRole("button", { name: "出力" })).toBeNull();
 
     rerender(<RecurringCostEditorView {...props} mode="onboarding" />);
     expect(screen.queryByRole("button", { name: "出力" })).toBeNull();

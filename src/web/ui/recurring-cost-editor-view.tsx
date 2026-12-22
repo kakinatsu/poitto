@@ -163,8 +163,8 @@ const annualEditorInstallmentNote = (editor: RecurringCostEditorView): string =>
 };
 
 export const RecurringCostEditorView = (props: Props) => {
-  // 出力するのは保存済みの内容なので、未保存の変更があるあいだは出さない（同じ場所に「未保存」を出す）
-  const canExport = props.activeItems.length > 0 || props.archivedItems.length > 0;
+  // 出力するのは使用中の、保存済みの内容なので、未保存の変更があるあいだは出さない（同じ場所に「未保存」を出す）
+  const canExport = props.activeItems.length > 0;
   const monthFieldId = useId();
   const isOnboarding = props.mode === "onboarding";
   const footer = isOnboarding ? (

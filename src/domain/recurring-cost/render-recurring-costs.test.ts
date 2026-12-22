@@ -45,11 +45,12 @@ const estimated = (
 
 const lineOf = (markdown: string, start: string) =>
   markdown.split("\n").find((line) => line.startsWith(start)) ?? "";
-const confirmedLine = (markdown: string) => lineOf(markdown, "- 額が決まっている分");
+const fixedLine = (markdown: string) => lineOf(markdown, "- 毎月定額の合計");
+const annualLine = (markdown: string) => lineOf(markdown, "- 年払いの合計");
 const variableLine = (markdown: string) => lineOf(markdown, "- 毎月変動の目安の合計");
 
 describe("renderRecurringCosts（定期支出マスタの出力）", () => {
-  it("例：4 種の発生パターンを、用語の説明・合計・アーカイブ済みとともに出す", () => {
+  it("例：使用中の 4 種の発生パターンを、登録した額のまま、用語の説明・合計とともに出し、アーカイブ済みは除く", () => {
     const markdown = renderRecurringCosts(
       [
         fixed(80_000),
@@ -64,39 +65,39 @@ describe("renderRecurringCosts（定期支出マスタの出力）", () => {
     );
     expect(markdown).toBe(`# 定期支出マスタ（2026-12-23 時点）
 
-家計アプリに登録している、決まった支払い（定期支出）の一覧です。日々の買い物、単発の大きな支払い、収入は含みません。
+家計アプリに登録している、決まった支払い（定期支出）の一覧です。日々の買い物、単発の大きな支払い、収入、解約や完済をしたものは含みません。
 
 ## 読み方
 - 各行は「項目名 | 区分 | 発生パターン | 金額 | 引き落とし日」の順です。金額の単位は日本円です。
 - 毎月定額：毎月、同じ額を支払います。
-- 年払い積立：年に1回、年額をまとめて支払います。それに備えて、月割りの額（年額÷12、1円未満は切り上げ）を毎月取り分けています。
+- 年払い：年に1回、年額をまとめて支払います。
 - 毎月変動：毎月支払いますが、額は月によって変わります。目安は見込みの額で、実際に支払った額ではありません。
 - 不定期：支払いのない月があります。目安は、支払いがあるときの1回分の見込みの額です。
 - 引き落とし日：口座から引き落とされる日か、カードで決済される日です。その月にない日（31日など）は月末日です。
 - 区分の「最低返済」：借り入れや奨学金の、毎月の最低返済額です。残高と金利は登録していません。
 
-## 使用中の定期支出（6件）
+## 定期支出（6件）
 - 家賃 | 生活費 | 毎月定額 | 毎月 80,000円 | 引き落とし日：毎月27日
 - 借り入れ | 最低返済 | 毎月定額 | 毎月 20,000円 | 引き落とし日：毎月5日
-- サービスA | サブスク | 年払い積立 | 年額 5,000円（月割り 417円） | 引き落とし日：毎年11月15日
+- サービスA | サブスク | 年払い | 年額 5,000円 | 引き落とし日：毎年11月15日
 - 電気代 | 生活費 | 毎月変動 | 目安 8,000円 | 引き落とし日：毎月31日
 - ガス代 | 生活費 | 毎月変動 | 目安なし | 引き落とし日：毎月10日
 - 水道代 | その他 | 不定期 | 目安 6,000円 | 引き落とし日：発生した月の20日
 
-## 1か月あたりの合計（使用中の分）
-- 額が決まっている分（毎月定額と、年払い積立の月割り）：100,417円
-- 毎月変動の目安の合計：8,000円（目安なしの 1件は含まない）
-- 不定期の項目は、どちらにも含まない
-
-## アーカイブ済み：解約や完済で、今は支払っていない定期支出（1件）
-- 解約した動画 | サブスク | 毎月定額 | 毎月 980円 | 引き落とし日：毎月1日`);
+## 合計
+- 毎月定額の合計（1か月分）：100,000円
+- 年払いの合計（1年分）：5,000円
+- 毎月変動の目安の合計（1か月分）：8,000円（目安なしの 1件は含まない）
+- 不定期の項目は、どの合計にも含まない`);
   });
 
   it("0 件の一覧は「なし」と書き、目安なしがなければ注記を付けない", () => {
     const markdown = renderRecurringCosts([], today);
-    expect(markdown).toContain("## 使用中の定期支出（0件）\n- なし\n");
-    expect(markdown.endsWith("今は支払っていない定期支出（0件）\n- なし")).toBe(true);
-    expect(variableLine(markdown)).toBe("- 毎月変動の目安の合計：0円");
+    expect(markdown).toContain("## 定期支出（0件）\n- なし\n");
+    expect(renderRecurringCosts([fixed(980, common("済", "other", 1, true))], today)).toBe(
+      markdown,
+    );
+    expect(variableLine(markdown)).toBe("- 毎月変動の目安の合計（1か月分）：0円");
   });
 
   it("項目名は一行に収め、Markdown の記号をエスケープする", () => {
@@ -104,25 +105,27 @@ describe("renderRecurringCosts（定期支出マスタの出力）", () => {
     expect(markdown).toContain("- A\\| \\*B\\* | その他 |");
   });
 
-  it("使用中の毎月定額と年払いだけが、額の決まっている合計を動かす", () => {
-    const arbAmount = fc.integer({ min: 1, max: 100_000_000 });
+  it("発生パターンごとの合計は、ほかのパターンとアーカイブ済みに動かされない", () => {
+    const arbAmounts = fc.array(fc.integer({ min: 1, max: 100_000_000 }), { maxLength: 5 });
+    const total = (amounts: readonly number[]) => amounts.reduce((t, n) => t + n, 0);
+    const number = (line: string) => Number(line.split("：")[1]?.replaceAll(/[^0-9]/gu, ""));
     fc.assert(
-      fc.property(fc.array(arbAmount, { maxLength: 5 }), arbAmount, (amounts, other) => {
-        const costs = amounts.map((amount) => fixed(amount));
-        const before = renderRecurringCosts(costs, today);
-        const after = renderRecurringCosts(
+      fc.property(arbAmounts, arbAmounts, arbAmounts, (monthly, yearly, variable) => {
+        const markdown = renderRecurringCosts(
           [
-            ...costs,
-            fixed(other, common("済", "other", 1, true)),
-            estimated("variable", other),
-            estimated("occasional", other),
+            ...monthly.map((n) => fixed(n)),
+            ...yearly.map((n) => annual(n)),
+            ...variable.map((n) => estimated("variable", n)),
+            estimated("occasional", 7),
+            fixed(7, common("済", "other", 1, true)),
+            annual(7, common("済", "other", 1, true)),
+            estimated("variable", 7, common("済", "other", 1, true)),
           ],
           today,
         );
-        const number = (line: string) => Number(line.split("：")[1]?.replaceAll(/[^0-9]/gu, ""));
-        expect(number(confirmedLine(before))).toBe(amounts.reduce((t, n) => t + n, 0));
-        expect(confirmedLine(after)).toBe(confirmedLine(before));
-        expect(number(variableLine(after))).toBe(other);
+        expect(number(fixedLine(markdown))).toBe(total(monthly));
+        expect(number(annualLine(markdown))).toBe(total(yearly));
+        expect(number(variableLine(markdown))).toBe(total(variable));
       }),
     );
   });
