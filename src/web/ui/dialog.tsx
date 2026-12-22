@@ -64,7 +64,7 @@ export const BottomSheet = ({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="relative z-10 flex max-h-dvh w-full max-w-md flex-col rounded-t-card bg-surface pb-safe"
+        className="relative z-10 flex max-h-dvh w-full max-w-md flex-col rounded-t-card bg-surface pb-safe-0"
       >
         <div className="flex min-h-12 items-center justify-between gap-2 border-b border-border px-4 py-2">
           <h2 id={titleId} className="min-w-0 flex-1 truncate font-bold text-base text-text">

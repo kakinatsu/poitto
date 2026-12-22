@@ -169,7 +169,7 @@ export const Toast = ({
     <div
       role="status"
       aria-live="polite"
-      className="fixed inset-x-0 bottom-20 z-40 mx-auto max-w-md px-4"
+      className="fixed inset-x-0 bottom-safe-20 z-40 mx-auto max-w-md px-4"
     >
       <div className="flex min-h-11 items-center justify-between gap-2 rounded-control border border-border bg-success-soft px-4 py-2 text-sm text-success">
         <span className="flex min-w-0 flex-1 items-center gap-2">
