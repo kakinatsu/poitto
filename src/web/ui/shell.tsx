@@ -8,7 +8,7 @@ import {
   PlusIcon,
   SettingsIcon,
 } from "./icons";
-import { Button } from "./parts";
+import { Button, Note } from "./parts";
 
 export type NavTab = "home" | "records" | "settlements" | "settings";
 
@@ -160,7 +160,17 @@ export const BottomNav = ({
   </nav>
 );
 
+type AddAction = {
+  readonly label: string;
+  readonly onClick: () => void;
+  readonly disabled: boolean;
+  /** 追加できない理由。押せないボタンのすぐ上に出す */
+  readonly note?: string | undefined;
+};
+
 type StickyActionBarProps = {
+  /** 一覧に行を足すボタン。副ボタンがなければ主ボタンの左に、あれば上の段に置く */
+  readonly addAction?: AddAction;
   readonly primaryLabel: string;
   readonly onPrimary: () => void;
   readonly primaryDisabled?: boolean;
@@ -171,7 +181,17 @@ type StickyActionBarProps = {
   readonly secondaryDisabled?: boolean;
 };
 
+const AddButton = ({ label, onClick, disabled }: AddAction) => (
+  <Button variant="secondary" onClick={onClick} disabled={disabled}>
+    <span className="inline-flex items-center justify-center gap-1.5">
+      <PlusIcon size="sm" />
+      <span>{label}</span>
+    </span>
+  </Button>
+);
+
 export const StickyActionBar = ({
+  addAction,
   primaryLabel,
   onPrimary,
   primaryDisabled = false,
@@ -180,25 +200,38 @@ export const StickyActionBar = ({
   secondaryLabel,
   onSecondary,
   secondaryDisabled = false,
-}: StickyActionBarProps) => (
-  <div className="sticky bottom-0 z-10 border-t border-border bg-surface px-4 pt-3 pb-safe-3">
-    <div className="mx-auto flex max-w-md gap-2">
-      {secondaryLabel !== undefined && onSecondary !== undefined ? (
-        <Button variant="secondary" onClick={onSecondary} disabled={secondaryDisabled}>
-          {secondaryLabel}
-        </Button>
-      ) : null}
-      <Button
-        type={primaryType}
-        variant={primaryVariant}
-        onClick={onPrimary}
-        disabled={primaryDisabled}
-      >
-        {primaryLabel}
-      </Button>
+}: StickyActionBarProps) => {
+  const hasSecondary = secondaryLabel !== undefined && onSecondary !== undefined;
+
+  return (
+    <div className="sticky bottom-0 z-10 border-t border-border bg-surface px-4 pt-3 pb-safe-3">
+      <div className="mx-auto flex max-w-md flex-col gap-2">
+        {addAction?.note === undefined ? null : <Note>{addAction.note}</Note>}
+        {addAction !== undefined && hasSecondary ? (
+          <div className="flex">
+            <AddButton {...addAction} />
+          </div>
+        ) : null}
+        <div className="flex gap-2">
+          {addAction !== undefined && !hasSecondary ? <AddButton {...addAction} /> : null}
+          {hasSecondary ? (
+            <Button variant="secondary" onClick={onSecondary} disabled={secondaryDisabled}>
+              {secondaryLabel}
+            </Button>
+          ) : null}
+          <Button
+            type={primaryType}
+            variant={primaryVariant}
+            onClick={onPrimary}
+            disabled={primaryDisabled}
+          >
+            {primaryLabel}
+          </Button>
+        </div>
+      </div>
     </div>
-  </div>
-);
+  );
+};
 
 type AppShellProps = {
   readonly title: string;

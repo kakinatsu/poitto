@@ -5,9 +5,10 @@ import { AccordionSection, ChipGroup } from "./controls";
 import { BottomSheet, ConfirmDialog } from "./dialog";
 import { Badge, Banner, EmptyState, Toast } from "./feedback";
 import { YenField } from "./fields";
-import { ArrowDownIcon, ArrowUpIcon, PlusIcon } from "./icons";
+import { ArrowDownIcon, ArrowUpIcon } from "./icons";
 import { Button, Card, Note, TextField } from "./parts";
 import { FocusShell, StickyActionBar } from "./shell";
+import { useRevealAddedRow } from "./use-reveal-added-row";
 
 export type CostGroupView = "living" | "subscription" | "debt_minimum" | "other";
 export type RecurringCostKindView = "fixed" | "annual_reserve" | "variable" | "occasional";
@@ -164,8 +165,15 @@ const annualEditorInstallmentNote = (editor: RecurringCostEditorView): string =>
 export const RecurringCostEditorView = (props: Props) => {
   const monthFieldId = useId();
   const isOnboarding = props.mode === "onboarding";
+  const listRef = useRevealAddedRow(props.activeItems.length, props.editor?.mode === "add");
+  const addAction = {
+    label: "定期支出を追加",
+    onClick: props.onOpenAdd,
+    disabled: props.saving,
+  };
   const footer = isOnboarding ? (
     <StickyActionBar
+      addAction={addAction}
       secondaryLabel="あとで登録する"
       onSecondary={props.onSkipOnboarding}
       secondaryDisabled={props.saving}
@@ -175,6 +183,7 @@ export const RecurringCostEditorView = (props: Props) => {
     />
   ) : (
     <StickyActionBar
+      addAction={addAction}
       primaryLabel={props.saving ? "保存しています…" : "保存する"}
       onPrimary={props.onSave}
       primaryDisabled={props.saving || !props.dirty}
@@ -223,7 +232,7 @@ export const RecurringCostEditorView = (props: Props) => {
             description="家賃・光熱費・サブスク・最低返済などがある場合は下のボタンから追加できます。"
           />
         ) : (
-          <ul className="flex min-w-0 flex-col gap-3">
+          <ul ref={listRef} className="flex min-w-0 flex-col gap-3">
             {props.activeItems.map((item, index) => (
               <li key={item.key}>
                 <Card>
@@ -294,15 +303,6 @@ export const RecurringCostEditorView = (props: Props) => {
             ))}
           </ul>
         )}
-
-        <div className="flex">
-          <Button variant="secondary" disabled={props.saving} onClick={props.onOpenAdd}>
-            <span className="inline-flex items-center justify-center gap-1.5">
-              <PlusIcon size="sm" />
-              <span>定期支出を追加</span>
-            </span>
-          </Button>
-        </div>
 
         {props.archivedItems.length > 0 ? (
           <AccordionSection

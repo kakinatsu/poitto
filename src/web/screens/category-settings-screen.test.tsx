@@ -1,8 +1,16 @@
 import { cleanup, fireEvent, render, screen, waitFor } from "@testing-library/react";
-import { afterEach, describe, expect, it, vi } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { CategorySettingsScreen } from "./category-settings-screen";
 
+const scrollIntoView = vi.fn();
+
+beforeEach(() => {
+  // jsdom には scrollIntoView がない
+  Element.prototype.scrollIntoView = scrollIntoView;
+});
+
 afterEach(() => {
+  scrollIntoView.mockClear();
   cleanup();
   vi.unstubAllGlobals();
 });
@@ -86,6 +94,7 @@ describe("CategorySettingsScreen（カテゴリ管理画面の結合確認）", 
     });
     fireEvent.click(screen.getByRole("button", { name: "昼ごはん" }));
     fireEvent.click(screen.getByRole("button", { name: "追加する" }));
+    expect(scrollIntoView).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button", { name: "保存する" }));
 
     await waitFor(() => expect(onAppStateChanged).toHaveBeenCalledTimes(1));
