@@ -100,7 +100,7 @@ export const BottomNav = ({
 }: BottomNavProps) => (
   <nav
     aria-label="メインナビゲーション"
-    className="sticky bottom-0 z-10 border-t border-border bg-surface px-2 py-1 pb-safe"
+    className="sticky bottom-0 z-10 border-t border-border bg-surface px-2 pt-2.5 pb-safe-2.5"
   >
     <div className="mx-auto grid max-w-md grid-cols-5 items-center gap-2">
       <button
@@ -181,7 +181,7 @@ export const StickyActionBar = ({
   onSecondary,
   secondaryDisabled = false,
 }: StickyActionBarProps) => (
-  <div className="sticky bottom-0 z-10 border-t border-border bg-surface px-4 py-3 pb-safe">
+  <div className="sticky bottom-0 z-10 border-t border-border bg-surface px-4 pt-3 pb-safe-3">
     <div className="mx-auto flex max-w-md gap-2">
       {secondaryLabel !== undefined && onSecondary !== undefined ? (
         <Button variant="secondary" onClick={onSecondary} disabled={secondaryDisabled}>

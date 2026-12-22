@@ -2,7 +2,9 @@
 import { type ReactNode, useId } from "react";
 
 export const Page = ({ children }: { readonly children: ReactNode }) => (
-  <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 py-6">{children}</main>
+  <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 pt-6 pb-safe-6">
+    {children}
+  </main>
 );
 
 export const Card = ({
