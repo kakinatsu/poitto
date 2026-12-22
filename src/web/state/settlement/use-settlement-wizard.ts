@@ -43,6 +43,14 @@ import {
   unconfirmedStep2Names,
   updateStep2RowAmount,
 } from "./step2-form";
+import {
+  type CardAmountField,
+  type CardBreakdowns,
+  createStep3Cards,
+  parseStep3Cards,
+  type Step3CardState,
+  setStep3CardAmount,
+} from "./step3-cards";
 
 /** 下書きのあいだに行き来できるステップ。Step 5（完了）は確定のあとにだけ出る */
 export type DraftStep = 1 | 2 | 3 | 4;
@@ -69,13 +77,6 @@ export type Step1State = {
 /** Step 3 で写す 5 つの場所（要件 §5.3-3） */
 export const BALANCE_PLACES = ["main", "debit", "suica", "paypay", "cash"] as const;
 export type BalancePlace = (typeof BALANCE_PLACES)[number];
-
-export type Step3CardState = {
-  readonly cardId: number;
-  readonly name: string;
-  readonly unpaidText: string;
-  readonly error: string | null;
-};
 
 export type Step3State = {
   readonly places: Readonly<Record<BalancePlace, string>>;
@@ -130,7 +131,10 @@ const initialStep1State = (draft: SettlementDraftResponse): Step1State => ({
   extraIncomeMemoError: null,
 });
 
-const initialStep3State = (draft: SettlementDraftResponse): Step3State => {
+const initialStep3State = (
+  draft: SettlementDraftResponse,
+  breakdowns: CardBreakdowns,
+): Step3State => {
   const balances = draft.step3.balances;
   const placeText = (place: BalancePlace): string =>
     balances === null ? "" : String(balances[place]);
@@ -143,16 +147,7 @@ const initialStep3State = (draft: SettlementDraftResponse): Step3State => {
       cash: placeText("cash"),
     },
     placeErrors: {},
-    // 欄の並びは、応答の今写すべきカードの順（ui-design §6.6）
-    cards: draft.step3.activeCards.map((card) => {
-      const saved = balances?.cards.find((c) => c.cardId === card.id);
-      return {
-        cardId: card.id,
-        name: card.name,
-        unpaidText: saved === undefined ? "" : String(saved.unpaid),
-        error: null,
-      };
-    }),
+    cards: createStep3Cards(draft.step3, breakdowns),
   };
 };
 
@@ -198,11 +193,14 @@ export const useSettlementWizard = (
   const acknowledgedRef = useRef(acknowledged);
   acknowledgedRef.current = acknowledged;
 
+  // サーバーは合計だけを持つので、この画面で保存した 2 つの額は画面で覚えておく
+  const cardBreakdowns = useRef<CardBreakdowns>(new Map());
+
   const hydrateFromDraft = useRef((nextDraft: SettlementDraftResponse, step?: DraftStep) => {
     setDraft(nextDraft);
     setStep1(initialStep1State(nextDraft));
     setStep2(createStep2Form(nextDraft.step2));
-    setStep3(initialStep3State(nextDraft));
+    setStep3(initialStep3State(nextDraft, cardBreakdowns.current));
     setDirtyStep(null);
     if (step !== undefined) {
       setActiveStep(step);
@@ -433,16 +431,11 @@ export const useSettlementWizard = (
     markEdited(3);
   };
 
-  const setCardUnpaidText = (cardId: number, text: string) => {
+  const setCardAmountText = (cardId: number, field: CardAmountField, text: string) => {
     if (step3 === null) {
       return;
     }
-    setStep3({
-      ...step3,
-      cards: step3.cards.map((card) =>
-        card.cardId === cardId ? { ...card, unpaidText: text, error: null } : card,
-      ),
-    });
+    setStep3({ ...step3, cards: setStep3CardAmount(step3.cards, cardId, field, text) });
     markEdited(3);
   };
 
@@ -458,32 +451,23 @@ export const useSettlementWizard = (
         parsedPlaces[place] === null ? [[place, BALANCE_AMOUNT_ERROR]] : [],
       ),
     );
-    const parsedCards = current.cards.map((card) => ({
-      card,
-      unpaid: parseBalanceInput(card.unpaidText),
-    }));
-    const cards = parsedCards.flatMap(({ card, unpaid }) =>
-      unpaid === null ? [] : [{ cardId: card.cardId, unpaid }],
-    );
+    const parsedCards = parseStep3Cards(current.cards);
     if (
       main === null ||
       debit === null ||
       suica === null ||
       paypay === null ||
       cash === null ||
-      cards.length !== current.cards.length
+      !parsedCards.ok
     ) {
       setStep3({
         ...current,
         placeErrors,
-        cards: parsedCards.map(({ card, unpaid }) => ({
-          ...card,
-          error: unpaid === null ? BALANCE_AMOUNT_ERROR : null,
-        })),
+        cards: parsedCards.ok ? current.cards : parsedCards.cards,
       });
       return null;
     }
-    return { main, debit, suica, paypay, cash, cards };
+    return { main, debit, suica, paypay, cash, cards: [...parsedCards.inputs] };
   };
 
   // --- 保存（Step 1〜3 で共通） ---
@@ -531,6 +515,10 @@ export const useSettlementWizard = (
       return "failed";
     }
     setCompleteBlockingErrors(null);
+    if (step === 3 && step3 !== null) {
+      const savedCards = parseStep3Cards(step3.cards);
+      cardBreakdowns.current = savedCards.ok ? savedCards.breakdowns : new Map();
+    }
     hydrateFromDraft(result.value, targetStep);
     return "saved";
   };
@@ -811,7 +799,7 @@ export const useSettlementWizard = (
     submitAddAdhoc,
     deleteAdhoc: (key: string) => updateStep2((current) => removeAdhocRow(current, key)),
     setBalanceText,
-    setCardUnpaidText,
+    setCardAmountText,
     nextStep,
     goToStep,
     interrupt,

@@ -90,7 +90,7 @@ export const SettlementWizardScreen = ({ onAppStateChanged, onNavigate }: Props)
         stale: draft.step3.stale,
         cardsChanged: draft.step3.cardsChanged,
         onPlaceChange: wizard.setBalanceText,
-        onCardChange: wizard.setCardUnpaidText,
+        onCardChange: wizard.setCardAmountText,
       }}
       step4={{
         blockingItems: wizard.blockingErrors,

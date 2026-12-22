@@ -244,7 +244,8 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
     ]);
     act(() => result.current.setBalanceText("main", "100,000"));
     act(() => result.current.setBalanceText("debit", "18000"));
-    act(() => result.current.setCardUnpaidText(8, "12,000円"));
+    act(() => result.current.setCardAmountText(8, "billed", "10,000円"));
+    act(() => result.current.setCardAmountText(8, "pending", "2,000"));
     await act(() => result.current.nextStep());
     expect(result.current.activeStep).toBe(4);
     expect(bodiesOf(fetchMock, "/steps/3")).toEqual([
@@ -584,13 +585,16 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
     await waitFor(() => expect(result.current.activeStep).toBe(3));
 
     act(() => result.current.setBalanceText("suica", "100,000,001"));
-    act(() => result.current.setCardUnpaidText(7, "-5"));
+    act(() => result.current.setCardAmountText(7, "billed", "-5"));
     await act(() => result.current.nextStep());
     expect(result.current.activeStep).toBe(3);
     expect(result.current.step3?.placeErrors).toEqual({
       suica: "0 円以上 1 億円以下の整数で入れてください（例：120,000）。",
     });
-    expect(result.current.step3?.cards.map((card) => card.error !== null)).toEqual([true, false]);
+    expect(result.current.step3?.cards.map((card) => card.billedError !== null)).toEqual([
+      true,
+      false,
+    ]);
     expect(bodiesOf(fetchMock, "/steps/3")).toEqual([]);
 
     // 欄を直すと、その欄のエラーは消える
@@ -608,7 +612,7 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
     act(() => result.current.confirmDiscard());
     expect(onNavigate).toHaveBeenCalledWith("/settlements");
     // 最後に保存した内容（未入力）に戻る
-    expect(result.current.step3?.cards[0]?.unpaidText).toBe("");
+    expect(result.current.step3?.cards[0]?.billedText).toBe("");
   });
 
   it("保存済みの残高を欄に戻し、中断は変更を保存してから戻る。保存の失敗では「保存せず中断する」を出す", async () => {
@@ -649,6 +653,69 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
     expect(onNavigate).not.toHaveBeenCalled();
     expect(result.current.bannerError).not.toBeNull();
     expect(result.current.allowExitWithoutSave).toBe(true);
+  });
+
+  it("カードの 2 つの額は、保存して Step 3 に戻っても残る。画面を開き直すと合計だけになり、触らなければ同じ合計を送る", async () => {
+    const saved = readyDraft(false, { currentStep: 3 });
+    const { balances } = saved.step3;
+    const withCard: SettlementDraftResponse = {
+      ...saved,
+      step3: {
+        ...saved.step3,
+        balances:
+          balances === null
+            ? null
+            : {
+                ...balances,
+                cards: [
+                  { cardId: 7, name: "メインカード", unpaid: 40_000 },
+                  { cardId: 8, name: "サブカード", unpaid: 0 },
+                ],
+              },
+      },
+    };
+    let isSaved = false;
+    const fetchMock = vi.fn<typeof fetch>((input) => {
+      isSaved = isSaved || requestUrl(input).endsWith("/steps/3");
+      return Promise.resolve(Response.json(isSaved ? withCard : baseDraft({ currentStep: 3 })));
+    });
+    vi.stubGlobal("fetch", fetchMock);
+    const first = renderHook(() => useSettlementWizard(async () => {}, vi.fn()));
+    await waitFor(() => expect(first.result.current.activeStep).toBe(3));
+
+    act(() => first.result.current.setCardAmountText(7, "billed", "30,000"));
+    act(() => first.result.current.setCardAmountText(7, "pending", "10,000"));
+    await act(() => first.result.current.nextStep());
+    await act(() => first.result.current.goToStep(3));
+    expect(first.result.current.step3?.cards[0]).toMatchObject({
+      savedTotal: null,
+      billedText: "30000",
+      pendingText: "10000",
+    });
+    first.unmount();
+
+    const reopened = renderHook(() => useSettlementWizard(async () => {}, vi.fn()));
+    await waitFor(() => expect(reopened.result.current.activeStep).toBe(3));
+    expect(reopened.result.current.step3?.cards[0]).toMatchObject({
+      savedTotal: 40_000,
+      billedText: "",
+      pendingText: "",
+    });
+    await act(() => reopened.result.current.nextStep());
+    expect(bodiesOf(fetchMock, "/steps/3")).toMatchObject([
+      {
+        cards: [
+          { cardId: 7, unpaid: 40_000 },
+          { cardId: 8, unpaid: 0 },
+        ],
+      },
+      {
+        cards: [
+          { cardId: 7, unpaid: 40_000 },
+          { cardId: 8, unpaid: 0 },
+        ],
+      },
+    ]);
   });
 
   it("取り消しの NextCycleNotEmpty はバナーで案内し、NotSetUp は /setup へ移る", async () => {
