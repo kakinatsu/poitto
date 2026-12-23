@@ -11,7 +11,8 @@ const weekdayBox = {
   dailyAmount: 600,
   cycleAmount: 12_600,
   today: { kind: "weekday", remaining: 100 },
-  cycleRemaining: 9_000,
+  carriedOver: 0,
+  overflowToday: null,
 };
 
 const periodBox = {
@@ -22,6 +23,8 @@ const periodBox = {
   weekAllowance: 7_500,
   weekRemaining: -500,
   cycleRemaining: 22_000,
+  overflowReceived: 0,
+  dailyGuide: 1_000,
 };
 
 const dashboard = {
@@ -35,10 +38,11 @@ const dashboard = {
 
 describe("WeekdayToday・DashboardBox", () => {
   it("平日型の今日は weekday か not_weekday", () => {
-    expect(WeekdayToday.parse({ kind: "weekday", remaining: -100 })).toEqual({
+    expect(WeekdayToday.parse({ kind: "weekday", remaining: 0 })).toEqual({
       kind: "weekday",
-      remaining: -100,
+      remaining: 0,
     });
+    expect(WeekdayToday.safeParse({ kind: "weekday", remaining: -1 }).success).toBe(false);
     expect(WeekdayToday.parse({ kind: "not_weekday" })).toEqual({ kind: "not_weekday" });
     expect(WeekdayToday.safeParse({ kind: "not_weekday", remaining: 0 }).success).toBe(false);
   });
@@ -48,6 +52,28 @@ describe("WeekdayToday・DashboardBox", () => {
     expect(DashboardBox.safeParse({ ...weekdayBox, today: {} }).success).toBe(false);
     expect(DashboardBox.safeParse({ ...periodBox, weekAllowance: undefined }).success).toBe(false);
     expect(DashboardBox.safeParse({ ...weekdayBox, weekAllowance: 0 }).success).toBe(false);
+  });
+  it("平日型の貯めた分は 0 以上。今日の超過は、引いた枠の名前と 1 以上の額か null", () => {
+    const overflowToday = { fromBoxName: "それ以外", amount: 1 };
+    expect(DashboardBox.parse({ ...weekdayBox, overflowToday })).toEqual({
+      ...weekdayBox,
+      overflowToday,
+    });
+    for (const bad of [
+      { carriedOver: -1 },
+      { overflowToday: { ...overflowToday, amount: 0 } },
+      { overflowToday: { ...overflowToday, x: 1 } },
+      { overflowToday: {} },
+    ]) {
+      expect(DashboardBox.safeParse({ ...weekdayBox, ...bad }).success).toBe(false);
+    }
+  });
+  it("期間型の、引いた超過と 1日の目安は 0 以上。1日の目安は null でもよい", () => {
+    const ok = { ...periodBox, overflowReceived: 0, dailyGuide: null };
+    expect(DashboardBox.parse(ok)).toEqual(ok);
+    expect(DashboardBox.safeParse({ ...periodBox, dailyGuide: 0 }).success).toBe(true);
+    expect(DashboardBox.safeParse({ ...periodBox, dailyGuide: -1 }).success).toBe(false);
+    expect(DashboardBox.safeParse({ ...periodBox, overflowReceived: -1 }).success).toBe(false);
   });
 });
 

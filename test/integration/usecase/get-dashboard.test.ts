@@ -87,7 +87,8 @@ describe("getDashboard（要件 §5.1・§6）", () => {
           dailyAmount: 600,
           cycleAmount: 7_200,
           today: { kind: "weekday", remaining: 600 },
-          cycleRemaining: 7_200,
+          carriedOver: 0,
+          overflowToday: null,
         },
         {
           kind: "period",
@@ -96,6 +97,9 @@ describe("getDashboard（要件 §5.1・§6）", () => {
           weekAllowance: 4_444,
           weekRemaining: 4_444,
           cycleRemaining: 20_000,
+          overflowReceived: 0,
+          // 20,000 ÷ 18 日
+          dailyGuide: 1_111,
         },
       ],
       settlementDue: false,
@@ -114,7 +118,9 @@ describe("getDashboard（要件 §5.1・§6）", () => {
       dailyAmount: 600,
       cycleAmount: 7_200,
       today: { kind: "not_weekday" },
-      cycleRemaining: 6_800,
+      // 12/10 の余り 200 と、12/11 の 600
+      carriedOver: 800,
+      overflowToday: null,
     });
     expect(r.view.boxes[1]).toEqual({
       kind: "period",
@@ -123,6 +129,9 @@ describe("getDashboard（要件 §5.1・§6）", () => {
       weekAllowance: 4_444,
       weekRemaining: 3_244,
       cycleRemaining: 18_800,
+      overflowReceived: 0,
+      // 18,800 ÷ 16 日
+      dailyGuide: 1_175,
     });
     expect(yen(1).valueOf()).toBe(1);
   });
@@ -136,6 +145,26 @@ describe("getDashboard（要件 §5.1・§6）", () => {
     expect(r.view.boxes[1]).toMatchObject({
       cycleRemaining: 9_500,
     });
+  });
+
+  it("昼ごはんの余りと超過を、発生日ごとの支出からサイクルの開始日にさかのぼって計算する", async () => {
+    const deps = await setUpDeps();
+    deps.clock.set(jst("2026-12-15T20:00")); // 火曜日
+    await record(deps, 1, 300, date(2026, 12, 10)); // 余り 300
+    await record(deps, 1, 500, date(2026, 12, 11)); // 同じ日の 2 件は合わせて 1,000。貯めた分は 0 になり、超過 100
+    await record(deps, 1, 500, date(2026, 12, 11));
+    await record(deps, 1, 450, date(2026, 12, 14)); // 余り 150
+    const recorded = (await record(deps, 1, 900)).unwrap(); // 今日。貯めた 150 も使い、超過 150
+    const r = (await getDashboard(deps)).unwrap();
+    expect(r.view.boxes).toMatchObject([
+      {
+        today: { kind: "weekday", remaining: 0 },
+        carriedOver: 0,
+        overflowToday: { budgetBoxId: 2, amount: 150 },
+      },
+      { cycleRemaining: 19_750, overflowReceived: 250 },
+    ]);
+    expect(recorded.boxes).toEqual(r.view.boxes);
   });
 
   it("セットアップ前は NotSetUp", async () => {

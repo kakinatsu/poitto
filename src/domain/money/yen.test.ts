@@ -318,6 +318,22 @@ describe("符号の分類・分割・割り算", () => {
     );
   });
 
+  const bounded = (n: number): BoundedYen => Yen.bounded(n).unwrap();
+
+  it("excess：a が b を超えた額。超えなければ 0", () => {
+    expect(Yen.excess(bounded(900), bounded(600))).toBe(300);
+    expect(Yen.excess(bounded(600), bounded(600))).toBe(0);
+    expect(Yen.excess(bounded(450), bounded(600))).toBe(0);
+  });
+
+  it("addCapped：和が 1兆円以下ならそのまま、超えたら 1兆円で頭打ち", () => {
+    const max = bounded(Yen.totalLimit);
+    expect(Yen.addCapped(bounded(150), bounded(600))).toBe(750);
+    expect(Yen.addCapped(bounded(Yen.totalLimit - 1), bounded(1))).toBe(Yen.totalLimit);
+    expect(Yen.addCapped(max, bounded(1))).toBe(Yen.totalLimit);
+    expect(Yen.addCapped(max, max)).toBe(Yen.totalLimit);
+  });
+
   it("ceilDivBy12：12 の倍数はそのまま、それ以外は切り上げ", () => {
     expect(Yen.ceilDivBy12(Yen.input.positive(24).unwrap())).toBe(2);
     expect(Yen.ceilDivBy12(Yen.input.positive(25).unwrap())).toBe(3);
@@ -423,6 +439,13 @@ describe("符号付きの上限と、二段の線形計算（domain-design §1.2
         },
       ),
     );
+  });
+
+  it("Yen.floorPerDay：1 円未満を切り捨てる", () => {
+    expect(Yen.floorPerDay(linearYen(21_000), dayCount(21))).toBe(1_000);
+    expect(Yen.floorPerDay(linearYen(21_000), dayCount(19))).toBe(1_105);
+    expect(Yen.floorPerDay(linearYen(5), dayCount(1))).toBe(5);
+    expect(Yen.floorPerDay(linearYen(-10), dayCount(3))).toBe(-4);
   });
 
   it("Yen.floorShare：例（要件 §6 今週の枠：21,000円 × 7 ÷ 21 = 7,000円）と端数", () => {

@@ -31,7 +31,8 @@ const sampleBox = {
   dailyAmount: 600,
   cycleAmount: 12_600,
   today: { kind: "weekday", remaining: 100 },
-  cycleRemaining: 12_100,
+  carriedOver: 0,
+  overflowToday: null,
 };
 
 describe("ExpenseSource", () => {

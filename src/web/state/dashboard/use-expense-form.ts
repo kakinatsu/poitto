@@ -20,21 +20,27 @@ export type RecordedExpense = {
 
 const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/u;
 
+/** 今日の残りに添える文。ほかの枠から引いたときはその額を、そうでなければ貯めた分を出す */
+const formatCarryOver = (box: Extract<DashboardBox, { kind: "weekday" }>): string => {
+  if (box.overflowToday !== null) {
+    return `（「${box.overflowToday.fromBoxName}」から ${formatYen(box.overflowToday.amount)}）`;
+  }
+  return box.carriedOver > 0 ? `（貯めた分 ${formatYen(box.carriedOver)}）` : "";
+};
+
 const formatBoxRemaining = (box: DashboardBox): string => {
   switch (box.kind) {
     case "period":
       return box.weekRemaining < 0
         ? `${box.name}：今週の残り ${formatYen(box.weekRemaining)}（超過）`
         : `${box.name}：今週あと ${formatYen(box.weekRemaining)}`;
-    case "weekday":
-      switch (box.today.kind) {
-        case "weekday":
-          return box.today.remaining < 0
-            ? `${box.name}：今日の残り ${formatYen(box.today.remaining)}（超過）`
-            : `${box.name}：今日あと ${formatYen(box.today.remaining)}`;
-        case "not_weekday":
-          return `${box.name}：今日は対象外（サイクル残り ${formatYen(box.cycleRemaining)}）`;
-      }
+    case "weekday": {
+      const today =
+        box.today.kind === "weekday"
+          ? `今日あと ${formatYen(box.today.remaining)}`
+          : "今日は対象外";
+      return `${box.name}：${today}${formatCarryOver(box)}`;
+    }
   }
 };
 

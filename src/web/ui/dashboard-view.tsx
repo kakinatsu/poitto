@@ -16,7 +16,8 @@ export type DashboardBoxView =
       readonly today:
         | { readonly kind: "weekday"; readonly remaining: number }
         | { readonly kind: "not_weekday" };
-      readonly cycleRemaining: number;
+      readonly carriedOver: number;
+      readonly overflowToday: { readonly fromBoxName: string; readonly amount: number } | null;
     }
   | {
       readonly kind: "period";
@@ -26,6 +27,8 @@ export type DashboardBoxView =
       readonly weekAllowance: number;
       readonly weekRemaining: number;
       readonly cycleRemaining: number;
+      readonly overflowReceived: number;
+      readonly dailyGuide: number | null;
     };
 
 type Props = {
@@ -73,34 +76,49 @@ const renderCycleSection = (name: string, cycleRemaining: number, cycleAmount: n
   );
 };
 
-const renderBoxCard = (box: DashboardBoxView) => {
+const renderAmountRow = (label: string, amount: number) => (
+  <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+    <span className="text-muted text-xs">{label}</span>
+    <span className="shrink-0 font-bold text-sm text-text tabular-nums wrap-anywhere">
+      {formatYen(amount)}
+    </span>
+  </div>
+);
+
+const weekdayBoxNames = (boxes: readonly DashboardBoxView[]): string =>
+  boxes
+    .filter((box) => box.kind === "weekday")
+    .map((box) => box.name)
+    .join("・");
+
+const renderBoxCard = (box: DashboardBoxView, weekdayNames: string) => {
   switch (box.kind) {
-    case "weekday": {
-      const todayOver = box.today.kind === "weekday" && box.today.remaining < 0;
+    case "weekday":
       return (
         <Card key={box.budgetBoxId}>
           <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
             <h2 className="min-w-0 break-words font-bold text-base text-text">{box.name}</h2>
-            {todayOver ? <Badge tone="danger">超過</Badge> : null}
           </div>
           <div className="flex min-w-0 flex-col gap-1">
             <span className="text-muted text-xs">今日の残り</span>
             {box.today.kind === "weekday" ? (
-              <p
-                className={`font-bold text-hero tabular-nums wrap-anywhere ${
-                  todayOver ? "text-danger" : "text-text"
-                }`}
-              >
+              <p className="font-bold text-hero text-text tabular-nums wrap-anywhere">
                 {formatYen(box.today.remaining)}
               </p>
             ) : (
               <p className="font-bold text-xl text-muted">今日は対象外</p>
             )}
+            {box.overflowToday === null ? null : (
+              <p className="text-danger text-xs tabular-nums wrap-anywhere">
+                {`足りない ${formatYen(box.overflowToday.amount)}は「${box.overflowToday.fromBoxName}」から引きました`}
+              </p>
+            )}
           </div>
-          {renderCycleSection(box.name, box.cycleRemaining, box.cycleAmount)}
+          <div className="border-t border-border pt-3">
+            {renderAmountRow("貯めた分", box.carriedOver)}
+          </div>
         </Card>
       );
-    }
     case "period": {
       const weekOver = box.weekRemaining < 0;
       return (
@@ -123,6 +141,12 @@ const renderBoxCard = (box: DashboardBoxView) => {
             </p>
           </div>
           {renderCycleSection(box.name, box.cycleRemaining, box.cycleAmount)}
+          {box.dailyGuide === null ? null : renderAmountRow("1日の目安", box.dailyGuide)}
+          {box.overflowReceived === 0 ? null : (
+            <p className="text-muted text-xs tabular-nums wrap-anywhere">
+              {`${weekdayNames}の超過 ${formatYen(box.overflowReceived)}を引いています`}
+            </p>
+          )}
         </Card>
       );
     }
@@ -150,7 +174,7 @@ export const DashboardView = (props: Props) => {
           />
         ) : null}
 
-        {props.boxes.map((box) => renderBoxCard(box))}
+        {props.boxes.map((box) => renderBoxCard(box, weekdayBoxNames(props.boxes)))}
 
         <p className="text-muted text-sm tabular-nums">{`精算目安：${shortTarget}`}</p>
       </AppShell>

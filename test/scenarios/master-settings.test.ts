@@ -268,7 +268,7 @@ describe("定期支出・枠・カード・設定の HTTP API", () => {
     expect(dashboard).toMatchObject({
       settlementTargetDate: "2026-12-16",
       boxes: [
-        { kind: "weekday", budgetBoxId: 1, cycleAmount: 7_200, cycleRemaining: 7_200 },
+        { kind: "weekday", budgetBoxId: 1, cycleAmount: 7_200, carriedOver: 0 },
         { kind: "period", budgetBoxId: 2, cycleAmount: 20_000, cycleRemaining: 20_000 },
       ],
     });
