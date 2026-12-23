@@ -33,6 +33,8 @@ const periodBox = {
   weekAllowance: 12_000,
   weekRemaining: 10_800,
   cycleRemaining: 48_800,
+  overflowReceived: 0,
+  dailyGuide: 1_000,
 };
 
 describe("useExpenseForm（state のテスト）", () => {
@@ -132,7 +134,7 @@ describe("useExpenseForm（state のテスト）", () => {
     expect(result.current.occurredOn).toBe(TODAY);
     expect(onRecorded).toHaveBeenCalledTimes(1);
 
-    // 平日型（通常・超過・対象外）と期間型（超過）の通知文を確かめる
+    // 平日型（余り・貯めた分・ほかの枠からの引き落とし・対象外）と期間型（超過）の通知文を確かめる
     boxResponse = {
       kind: "weekday",
       budgetBoxId: 1,
@@ -140,7 +142,8 @@ describe("useExpenseForm（state のテスト）", () => {
       dailyAmount: 600,
       cycleAmount: 12_000,
       today: { kind: "weekday", remaining: 150 },
-      cycleRemaining: 8_000,
+      carriedOver: 0,
+      overflowToday: null,
     };
     act(() => {
       result.current.selectCategory(2);
@@ -149,7 +152,7 @@ describe("useExpenseForm（state のテスト）", () => {
     await act(async () => {
       expect(await result.current.submit()).toBe(true);
     });
-    expect(result.current.recordedMessage).toContain("昼ごはん：今日あと 150円");
+    expect(result.current.recordedMessage).toMatch(/昼ごはん：今日あと 150円$/u);
 
     boxResponse = {
       kind: "weekday",
@@ -157,14 +160,33 @@ describe("useExpenseForm（state のテスト）", () => {
       name: "昼ごはん",
       dailyAmount: 600,
       cycleAmount: 12_000,
-      today: { kind: "weekday", remaining: -100 },
-      cycleRemaining: -100,
+      today: { kind: "weekday", remaining: 0 },
+      carriedOver: 0,
+      overflowToday: { fromBoxName: "それ以外", amount: 100 },
     };
     act(() => result.current.setAmountText("700"));
     await act(async () => {
       expect(await result.current.submit()).toBe(true);
     });
-    expect(result.current.recordedMessage).toContain("昼ごはん：今日の残り -100円（超過）");
+    expect(result.current.recordedMessage).toContain(
+      "昼ごはん：今日あと 0円（「それ以外」から 100円）",
+    );
+
+    boxResponse = {
+      kind: "weekday",
+      budgetBoxId: 1,
+      name: "昼ごはん",
+      dailyAmount: 600,
+      cycleAmount: 12_000,
+      today: { kind: "weekday", remaining: 0 },
+      carriedOver: 150,
+      overflowToday: null,
+    };
+    act(() => result.current.setAmountText("1200"));
+    await act(async () => {
+      expect(await result.current.submit()).toBe(true);
+    });
+    expect(result.current.recordedMessage).toContain("昼ごはん：今日あと 0円（貯めた分 150円）");
 
     boxResponse = {
       kind: "weekday",
@@ -173,15 +195,14 @@ describe("useExpenseForm（state のテスト）", () => {
       dailyAmount: 600,
       cycleAmount: 12_000,
       today: { kind: "not_weekday" },
-      cycleRemaining: 8_000,
+      carriedOver: 8_000,
+      overflowToday: null,
     };
     act(() => result.current.setAmountText("500"));
     await act(async () => {
       expect(await result.current.submit()).toBe(true);
     });
-    expect(result.current.recordedMessage).toContain(
-      "昼ごはん：今日は対象外（サイクル残り 8,000円）",
-    );
+    expect(result.current.recordedMessage).toContain("昼ごはん：今日は対象外（貯めた分 8,000円）");
 
     boxResponse = {
       ...periodBox,

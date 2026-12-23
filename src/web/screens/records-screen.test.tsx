@@ -22,6 +22,8 @@ const dashboard = {
       weekAllowance: 12_000,
       weekRemaining: 12_000,
       cycleRemaining: 10_000,
+      overflowReceived: 0,
+      dailyGuide: 1_000,
     },
   ],
   settlementDue: false,

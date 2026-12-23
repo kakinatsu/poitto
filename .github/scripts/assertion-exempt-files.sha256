@@ -7,7 +7,7 @@
 #     （例：安全な整数を 0 から引いた値は安全な整数）。コメントや呼び出し側の事情に頼っていないか。
 #   - 既存の関数の入力の型を広げて、出力の型の保証を崩していないか（例：BoundedYen だけを受けていた関数が、より広い型を受ける）。
 # 更新：node .github/scripts/check-assertion-exempt-files.mjs --update
-01032069fb901486ffc907c3de0d46a8177a7a46541f560cffa9c97240aa81b1  src/domain/calendar/date-range.ts
+eb4e9e0e563c0d3e3b62419b1fec2486d2f7b592b5c84bda7c837b3ff240c372  src/domain/calendar/date-range.ts
 fc13ef9c97a6cdba18451cc2c53f61a99ec842c9a94c4d50403712c0dac3a691  src/domain/calendar/holidays.ts
 cd22a6df4a6624a521d2d302bc15ca6e50d835439e9d2b304dadad003a817233  src/domain/calendar/instant.ts
 aa5897a88e52b05cd2b62e7e956f8eec7e2291b474861fedd98f2de1069d5f61  src/domain/calendar/month.ts
@@ -16,5 +16,5 @@ aa5897a88e52b05cd2b62e7e956f8eec7e2291b474861fedd98f2de1069d5f61  src/domain/cal
 c79661eba2d601339926b3a16ae600ea654956c4f26e21090e54033fcdb04fce  src/domain/calendar/weekday.ts
 2188dc6e8ad77585f6795505f786dc26a84d6e4c53611de8e267c7162fe3e523  src/domain/ids.ts
 37cea76aa9d99362ca7b2d10ad857214870404573dbd7f9ff285e563d027e8a1  src/domain/money/ratio-bp.ts
-6aa79fe3810781c1ede02b5454c96f9ba19d0ed184d95b6e6f01025c1c2cf437  src/domain/money/yen.ts
+3cb4f17d6c26ca41f7967723895b91d944467603185528116687fea48407b425  src/domain/money/yen.ts
 e9ad4855b17befe4d77e051c46eefd273b5ef7eac0953e25be3a40c7fbca94e7  src/domain/non-empty-text.ts

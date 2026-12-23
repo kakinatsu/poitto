@@ -829,25 +829,30 @@ no additional properties
   **One of:**
   - `object`, no additional properties
     - **`budgetBoxId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+    - **`carriedOver` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
     - **`cycleAmount` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
-    - **`cycleRemaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
     - **`dailyAmount` (required)**: `integer`, minimum: `0`, maximum: `100000000`
     - **`kind` (required)**: `string`, const: `"weekday"`
     - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+    - **`overflowToday` (required)**: `object | null`, no additional properties
+      - **`amount` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+      - **`fromBoxName` (required)**: `string`, minLength: `1`, maxLength: `50`
     - **`today` (required)**
 
       **One of:**
       - `object`, no additional properties
         - **`kind` (required)**: `string`, const: `"weekday"`
-        - **`remaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+        - **`remaining` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
       - `object`, no additional properties
         - **`kind` (required)**: `string`, const: `"not_weekday"`
   - `object`, no additional properties
     - **`budgetBoxId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
     - **`cycleAmount` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
     - **`cycleRemaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+    - **`dailyGuide` (required)**: `integer | null`, minimum: `0`, maximum: `9007199254740991`
     - **`kind` (required)**: `string`, const: `"period"`
     - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+    - **`overflowReceived` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
     - **`weekAllowance` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
     - **`weekRemaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
 - **`expense` (required)**: `object`, no additional properties
@@ -988,25 +993,30 @@ no additional properties
   **One of:**
   - `object`, no additional properties
     - **`budgetBoxId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+    - **`carriedOver` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
     - **`cycleAmount` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
-    - **`cycleRemaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
     - **`dailyAmount` (required)**: `integer`, minimum: `0`, maximum: `100000000`
     - **`kind` (required)**: `string`, const: `"weekday"`
     - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+    - **`overflowToday` (required)**: `object | null`, no additional properties
+      - **`amount` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+      - **`fromBoxName` (required)**: `string`, minLength: `1`, maxLength: `50`
     - **`today` (required)**
 
       **One of:**
       - `object`, no additional properties
         - **`kind` (required)**: `string`, const: `"weekday"`
-        - **`remaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+        - **`remaining` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
       - `object`, no additional properties
         - **`kind` (required)**: `string`, const: `"not_weekday"`
   - `object`, no additional properties
     - **`budgetBoxId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
     - **`cycleAmount` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
     - **`cycleRemaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+    - **`dailyGuide` (required)**: `integer | null`, minimum: `0`, maximum: `9007199254740991`
     - **`kind` (required)**: `string`, const: `"period"`
     - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+    - **`overflowReceived` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
     - **`weekAllowance` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
     - **`weekRemaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
 - **`cycleId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`

@@ -14,7 +14,8 @@ const lunchBox = {
   dailyAmount: 600,
   cycleAmount: 12_000,
   today: { kind: "weekday" as const, remaining: 600 },
-  cycleRemaining: 10_800,
+  carriedOver: 0,
+  overflowToday: null,
 };
 
 const periodBox = {
@@ -25,6 +26,8 @@ const periodBox = {
   weekAllowance: 12_000,
   weekRemaining: 12_000,
   cycleRemaining: 20_000,
+  overflowReceived: 0,
+  dailyGuide: 1_000,
 };
 
 const dashboard = {

@@ -93,7 +93,7 @@ describe("iPhone ショートカットの API（ローカル D1）", () => {
     ).toEqual(unauthorized);
     expect(await request(endpoint, "GET", undefined, `Bearer ${token}`)).toEqual(unauthorized);
     const before = GetDashboardResponse.parse((await web("GET", dashboard)).body);
-    expect(before.boxes[1]?.cycleRemaining).toBe(30_000);
+    expect(before.boxes[1]).toMatchObject({ cycleRemaining: 30_000 });
     clock.set(jst("2026-12-11T00:05")); // UTC ではまだ 12 月 10 日
     const r = await shortcut(body);
     expect(r.status).toBe(201);
@@ -111,9 +111,9 @@ describe("iPhone ショートカットの API（ローカル D1）", () => {
       categoryName: "交通費",
       duplicated: false,
     });
-    expect(
-      GetDashboardResponse.parse((await web("GET", dashboard)).body).boxes[1]?.cycleRemaining,
-    ).toBe(29_680);
+    expect(GetDashboardResponse.parse((await web("GET", dashboard)).body).boxes[1]).toMatchObject({
+      cycleRemaining: 29_680,
+    });
   });
 
   it("シナリオ 6：既定未設定の省略は 422、名前の指定なら 1 円以上を登録でき、ポイント欄は拒む", async () => {

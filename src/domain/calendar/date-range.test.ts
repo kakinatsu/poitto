@@ -75,6 +75,20 @@ describe("DateRange.contains・months", () => {
     expect(DateRange.contains(r, date(2026, 12, 4))).toBe(false);
   });
 
+  it("days：範囲の日を古い順に返す。両端を含み、空なら空", () => {
+    expect(DateRange.days({ from: date(2026, 12, 30), to: date(2027, 1, 2) }).map(iso)).toEqual([
+      "2026-12-30",
+      "2026-12-31",
+      "2027-01-01",
+      "2027-01-02",
+    ]);
+    expect(DateRange.days({ from: date(2026, 12, 5), to: date(2026, 12, 5) })).toEqual([
+      date(2026, 12, 5),
+    ]);
+    expect(DateRange.days({ from: date(2026, 12, 5), to: date(2026, 12, 4) })).toEqual([]);
+    expect(DateRange.days(DateRange.empty)).toEqual([]);
+  });
+
   it("months：範囲の日が属する月を古い順に、重複なく返す。空なら空", () => {
     expect(DateRange.months({ from: date(2026, 11, 29), to: date(2027, 1, 2) })).toEqual([
       { year: 2026, month: 11 },

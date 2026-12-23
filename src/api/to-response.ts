@@ -18,6 +18,7 @@ import { PlainDate } from "../domain/calendar/plain-date";
 import type { Card } from "../domain/card/card";
 import type { Category } from "../domain/category/category";
 import type { Expense } from "../domain/expense/expense";
+import type { BudgetBoxId } from "../domain/ids";
 import type { NonEmptyText } from "../domain/non-empty-text";
 import {
   annualReserveInstallment,
@@ -133,45 +134,62 @@ export const expenseResponse = (e: Expense): ExpenseResponse => ({
   source: e.source,
 });
 
-export const dashboardBoxResponse = (box: BoxView, name: NonEmptyText): DashboardBox => {
+const boxNames = (boxes: readonly BudgetBox[]) => {
+  const names = new Map(boxes.map((box) => [box.id, box.name]));
+  return (id: BudgetBoxId): NonEmptyText => {
+    const name = names.get(id);
+    if (name === undefined) {
+      throw new Error(`予算の枠が見つかりません（${id}）`);
+    }
+    return name;
+  };
+};
+
+export const dashboardBoxResponse = (
+  box: BoxView,
+  nameOf: (id: BudgetBoxId) => NonEmptyText,
+): DashboardBox => {
   switch (box.kind) {
     case "weekday":
       return {
         kind: "weekday",
         budgetBoxId: box.budgetBoxId,
-        name,
+        name: nameOf(box.budgetBoxId),
         dailyAmount: box.dailyAmount,
         cycleAmount: box.cycleAmount,
         today: box.today,
-        cycleRemaining: box.cycleRemaining,
+        carriedOver: box.carriedOver,
+        overflowToday:
+          box.overflowToday === null
+            ? null
+            : {
+                fromBoxName: nameOf(box.overflowToday.budgetBoxId),
+                amount: box.overflowToday.amount,
+              },
       };
     case "period":
       return {
         kind: "period",
         budgetBoxId: box.budgetBoxId,
-        name,
+        name: nameOf(box.budgetBoxId),
         cycleAmount: box.cycleAmount,
         weekAllowance: box.weekAllowance,
         weekRemaining: box.weekRemaining,
         cycleRemaining: box.cycleRemaining,
+        overflowReceived: box.overflowReceived,
+        dailyGuide: box.dailyGuide,
       };
   }
 };
 
 export const dashboardResponse = (d: Dashboard): GetDashboardResponse => {
-  const names = new Map(d.budgetBoxes.map((box) => [box.id, box.name]));
+  const nameOf = boxNames(d.budgetBoxes);
   return {
     cycleId: d.cycleId,
     today: date(d.today),
     cycleStartedOn: date(d.cycleStartedOn),
     settlementTargetDate: date(d.settlementTargetDate),
-    boxes: d.view.boxes.map((box) => {
-      const name = names.get(box.budgetBoxId);
-      if (name === undefined) {
-        throw new Error(`予算の枠が見つかりません（${box.budgetBoxId}）`);
-      }
-      return dashboardBoxResponse(box, name);
-    }),
+    boxes: d.view.boxes.map((box) => dashboardBoxResponse(box, nameOf)),
     settlementDue: d.view.settlementDue,
   };
 };
@@ -180,13 +198,12 @@ export const recordedExpenseResponse = (
   recorded: RecordedExpenseWithBox,
 ): RecordExpenseResponse => {
   const box = recorded.boxes.find((b) => b.budgetBoxId === recorded.budgetBoxId);
-  const master = recorded.budgetBoxes.find((b) => b.id === recorded.budgetBoxId);
-  if (box === undefined || master === undefined) {
+  if (box === undefined) {
     throw new Error(`予算の枠が見つかりません（${recorded.budgetBoxId}）`);
   }
   return {
     expense: expenseResponse(recorded.expense),
-    box: dashboardBoxResponse(box, master.name),
+    box: dashboardBoxResponse(box, boxNames(recorded.budgetBoxes)),
   };
 };
 

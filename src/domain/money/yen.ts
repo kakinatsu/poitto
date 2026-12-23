@@ -152,6 +152,11 @@ export const Yen = {
    */
   addBounded: (a: BoundedYen, b: BoundedYen): Result<BoundedYen, YenError> =>
     withinTotalLimit((a + b) as NonNegativeYen),
+  /** 合計の上限で頭打ちにする足し算。どちらも合計の上限以下なので、和は 2 兆円以下で安全な整数に収まる */
+  addCapped: (a: BoundedYen, b: BoundedYen): BoundedYen =>
+    Math.min(a + b, TOTAL_LIMIT) as BoundedYen,
+  /** a が b を超えた額（max(0, a − b)）。a 以下なので、合計の上限以下に収まる */
+  excess: (a: BoundedYen, b: BoundedYen): BoundedYen => Math.max(a - b, 0) as BoundedYen,
   /** 左から順に足す。途中で合計の上限を超えたら失敗する */
   sumBounded: (values: readonly BoundedYen[]): Result<BoundedYen, YenError> =>
     values.reduce<Result<BoundedYen, YenError>>(
@@ -209,6 +214,9 @@ export const Yen = {
     const remainder = a - quotient * whole;
     return (quotient * share + Math.floor((remainder * share) / whole)) as LinearYen;
   },
+
+  /** floor(a ÷ days)。1日の目安に使う。days は 1 以上なので、結果の絶対値は a の絶対値を超えない */
+  floorPerDay: (a: LinearYen, days: DayCount): LinearYen => Math.floor(a / days) as LinearYen,
 
   // 入力の上限（1億円）は 1 件ごとの制約で、何件も足した結果が安全な整数に収まる保証にはならない。
   // そこで、範囲を超えうる演算（足し算・引き算と、それを繰り返す合計）は Result を返し、

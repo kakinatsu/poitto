@@ -11,7 +11,8 @@ const weekdayBox: DashboardBoxView = {
   dailyAmount: 600,
   cycleAmount: 12_600,
   today: { kind: "weekday", remaining: 150 },
-  cycleRemaining: 8_400,
+  carriedOver: 750,
+  overflowToday: null,
 };
 
 const periodBox: DashboardBoxView = {
@@ -22,6 +23,8 @@ const periodBox: DashboardBoxView = {
   weekAllowance: 9_500,
   weekRemaining: 6_200,
   cycleRemaining: 24_700,
+  overflowReceived: 0,
+  dailyGuide: 1_000,
 };
 
 const boxes: readonly DashboardBoxView[] = [weekdayBox, periodBox];
@@ -46,13 +49,20 @@ describe("DashboardView（ui-design §6.2 予算の枠ごとのホーム）", ()
     expect(screen.getByRole("heading", { name: "昼ごはん" })).toBeDefined();
     expect(screen.getByText("今日の残り")).toBeDefined();
     expect(screen.getByText("150円")).toBeDefined();
-    expect(screen.getByText("8,400円")).toBeDefined();
+    expect(screen.getByText("貯めた分")).toBeDefined();
+    expect(screen.getByText("750円")).toBeDefined();
+    // 平日型の枠には、先の日の分まで含む「サイクルの残り」を出さない
+    expect(screen.getAllByText("サイクルの残り")).toHaveLength(1);
+    expect(screen.queryByText(/から引きました/u)).toBeNull();
+    expect(screen.queryByText(/の超過/u)).toBeNull();
 
     expect(screen.getByRole("heading", { name: "それ以外" })).toBeDefined();
     expect(screen.getByText("今週の残り")).toBeDefined();
     expect(screen.getByText("6,200円")).toBeDefined();
     expect(screen.getByText("今週の枠 9,500円")).toBeDefined();
     expect(screen.getByText("24,700円")).toBeDefined();
+    expect(screen.getByText("1日の目安")).toBeDefined();
+    expect(screen.getByText("1,000円")).toBeDefined();
 
     expect(
       screen
@@ -74,7 +84,7 @@ describe("DashboardView（ui-design §6.2 予算の枠ごとのホーム）", ()
             ...weekdayBox,
             today: { kind: "not_weekday" },
           },
-          periodBox,
+          { ...periodBox, dailyGuide: null },
         ]}
         settlementDue={true}
         onOpenSettlement={onOpenSettlement}
@@ -82,11 +92,33 @@ describe("DashboardView（ui-design §6.2 予算の枠ごとのホーム）", ()
     );
 
     expect(screen.getByText("今日は対象外")).toBeDefined();
+    expect(screen.getByText("750円")).toBeDefined();
+    expect(screen.queryByText("1日の目安")).toBeNull();
     expect(screen.getByRole("alert").textContent).toContain("精算時期です（目安 12/28）");
     expect(screen.getByRole("button", { name: /^精算（確認が必要）/ })).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "精算へ →" }));
     expect(onOpenSettlement).toHaveBeenCalledOnce();
+  });
+
+  it("昼ごはんの超過を引いた枠と額を、昼ごはんと引き先の両方のカードに出す", () => {
+    render(
+      <DashboardView
+        {...baseProps}
+        boxes={[
+          {
+            ...weekdayBox,
+            today: { kind: "weekday", remaining: 0 },
+            carriedOver: 0,
+            overflowToday: { fromBoxName: "それ以外", amount: 150 },
+          },
+          { ...periodBox, overflowReceived: 350 },
+        ]}
+      />,
+    );
+    expect(screen.getByText("足りない 150円は「それ以外」から引きました")).toBeDefined();
+    expect(screen.getByText("昼ごはんの超過 350円を引いています")).toBeDefined();
+    expect(screen.queryByText("超過")).toBeNull();
   });
 
   it("負数・枠超過・0 円枠・50 文字枠名・大桁金額で適切な超過バッジと表示を出す", () => {
@@ -102,8 +134,9 @@ describe("DashboardView（ui-design §6.2 予算の枠ごとのホーム）", ()
             name: longWeekday,
             dailyAmount: 0,
             cycleAmount: 0,
-            today: { kind: "weekday", remaining: -300 },
-            cycleRemaining: -100_000_000,
+            today: { kind: "weekday", remaining: 0 },
+            carriedOver: 100_000_000,
+            overflowToday: { fromBoxName: longPeriod, amount: 300 },
           },
           {
             kind: "period",
@@ -113,6 +146,8 @@ describe("DashboardView（ui-design §6.2 予算の枠ごとのホーム）", ()
             weekAllowance: -5_000,
             weekRemaining: -12_000,
             cycleRemaining: 0,
+            overflowReceived: 0,
+            dailyGuide: 1_000,
           },
         ]}
       />,
@@ -120,16 +155,10 @@ describe("DashboardView（ui-design §6.2 予算の枠ごとのホーム）", ()
 
     expect(screen.getByText(longWeekday)).toBeDefined();
     expect(screen.getByText(longPeriod)).toBeDefined();
-    expect(screen.getByText("-300円")).toBeDefined();
-    expect(screen.getByText("-100,000,000円")).toBeDefined();
+    expect(screen.getByText("100,000,000円")).toBeDefined();
     expect(screen.getByText("-12,000円")).toBeDefined();
     expect(screen.getByText("今週の枠 -5,000円")).toBeDefined();
-    expect(screen.getAllByText("超過")).toHaveLength(3);
-    expect(
-      screen
-        .getByRole("progressbar", { name: `${longWeekday}のサイクルの消化割合` })
-        .getAttribute("value"),
-    ).toBe("100");
+    expect(screen.getAllByText("超過")).toHaveLength(1);
     expect(
       screen
         .getByRole("progressbar", { name: `${longPeriod}のサイクルの消化割合` })
