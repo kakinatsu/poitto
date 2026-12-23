@@ -117,7 +117,7 @@ const change = (label: string, value: string) =>
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 
 describe("明細と記録の入口", () => {
-  it("同日の登録時刻・ID 降順、ポイント表示、カテゴリ・ポイントのみの部分変更と全額ポイント払いを確認する", async () => {
+  it("同日の登録時刻・ID 降順、ポイント表示、値段を保ったポイントの変更と全額ポイント払いを確認する", async () => {
     const mutation = vi.fn(() =>
       Response.json({ ...expense, id: 31, categoryId: 2, pointsUsed: 300 }),
     );
@@ -140,24 +140,26 @@ describe("明細と記録の入口", () => {
     expect(screen.queryByText(/精算中です。変更すると/)).toBeNull();
     expect(screen.getByRole("button", { name: "保存" }).hasAttribute("disabled")).toBe(true);
 
+    // 金額の欄は値段（支出額 890 円＋200 ポイント）。ポイントを変えると、支払額はアプリが引き直す
+    expect(screen.getByLabelText("金額").getAttribute("value")).toBe("1090");
+    expect(screen.getByText("支払額 890円")).toBeDefined();
     change("使ったポイント（任意）", "300");
+    expect(screen.getByText("支払額 790円")).toBeDefined();
     click("保存");
     await waitFor(() => expect(refresh).toHaveBeenCalledTimes(1));
     expect(mutation).toHaveBeenCalledWith(
       expect.stringMatching(/expenses\/31$/),
-      expect.objectContaining({ method: "PATCH", body: '{"pointsUsed":300}' }),
+      expect.objectContaining({ method: "PATCH", body: '{"amount":790,"pointsUsed":300}' }),
     );
 
-    // 金額 0 円＋ポイント 890 への全額ポイント変更を許可し、0＋0 は拒否する
+    // 値段 890 円に 890 ポイントの全額ポイント払いを許し、値段を超えるポイントは拒む
     const rowsAfter = within(screen.getByRole("main")).getAllByRole("button");
     if (rowsAfter[1] !== undefined) {
       fireEvent.click(rowsAfter[1]);
     }
-    change("金額", "0");
+    change("使ったポイント（任意）", "891");
     click("保存");
-    expect(
-      await screen.findByText("金額とポイントの合計は 1 円以上にしてください。"),
-    ).toBeDefined();
+    expect(await screen.findByText("ポイントは金額以下にしてください。")).toBeDefined();
 
     change("使ったポイント（任意）", "890");
     click("保存");
@@ -168,6 +170,19 @@ describe("明細と記録の入口", () => {
         method: "PATCH",
         body: JSON.stringify({ amount: 0, pointsUsed: 890 }),
       }),
+    );
+  });
+
+  it("ポイントを使った記録のメモだけを直すと、金額とポイントは送らない", async () => {
+    const mutation = vi.fn(() => Response.json({ ...expense, pointsUsed: 200, memo: "直した" }));
+    setup({ mutation, initialExpenses: [{ ...expense, pointsUsed: 200 }] });
+    fireEvent.click(await screen.findByRole("button", { name: /旧カテゴリ/ }));
+    change("メモ（任意）", "直した");
+    click("保存");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(mutation).toHaveBeenCalledWith(
+      expect.stringMatching(/expenses\/30$/),
+      expect.objectContaining({ method: "PATCH", body: '{"memo":"直した"}' }),
     );
   });
 

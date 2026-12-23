@@ -7,6 +7,7 @@ afterEach(cleanup);
 const baseProps = {
   amountText: "",
   pointsText: "",
+  paidAmount: null,
   categories: [
     { id: 1, name: "食費" },
     { id: 2, name: "日用品" },
@@ -73,7 +74,6 @@ describe("ExpenseFormView（ui-design §6.3 クイック記録シート）", () 
       target: { value: "200" },
     });
     expect(onPoints).toHaveBeenCalledWith("200");
-    expect(screen.getByText(/金額にはポイントを引いた額を入れます/)).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "記録する" }));
     expect(onSubmit).toHaveBeenCalledOnce();

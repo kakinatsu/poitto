@@ -3,10 +3,12 @@ import { ChipGroup } from "./controls";
 import { Banner, EmptyState } from "./feedback";
 import { DateField, YenField } from "./fields";
 import { Button, TextField } from "./parts";
+import { PointsField } from "./points-field";
 
 type Props = {
   readonly amountText: string;
   readonly pointsText: string;
+  readonly paidAmount: number | null;
   readonly categories: readonly { readonly id: number; readonly name: string }[];
   readonly categoryId: number | null;
   readonly occurredOn: string;
@@ -84,13 +86,9 @@ export const ExpenseFormView = (props: Props) => {
               disabled={props.submitting}
               onChange={props.onMemo}
             />
-            <TextField
-              label="使ったポイント（任意）"
-              placeholder="例：200"
-              inputMode="numeric"
-              suffix="ポイント"
-              hint="金額にはポイントを引いた額を入れます（例：1,200円の買い物で 200ポイント使ったら、金額 1,000円）"
+            <PointsField
               value={props.pointsText}
+              paidAmount={props.paidAmount}
               error={props.pointsError}
               disabled={props.submitting}
               onChange={props.onPoints}

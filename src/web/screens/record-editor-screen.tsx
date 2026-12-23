@@ -7,6 +7,7 @@ import { ConfirmDialog } from "../ui/dialog";
 import { Banner } from "../ui/feedback";
 import { DateField, YenField } from "../ui/fields";
 import { Button, ErrorText, TextField } from "../ui/parts";
+import { PointsField } from "../ui/points-field";
 import { UnavailableView } from "../ui/status-view";
 
 export const RecordFailure = ({
@@ -93,15 +94,11 @@ export const RecordEditorScreen = ({
       ) : null}
       {form.failure?.pattern === "banner" ? failure : null}
       <YenField label="金額" value={form.amount} onChange={form.setAmount} disabled={form.busy} />
-      <TextField
-        label="使ったポイント（任意）"
-        placeholder="例：200"
-        inputMode="numeric"
-        suffix="ポイント"
-        hint="金額にはポイントを引いた額を入れます（例：1,200円の買い物で 200ポイント使ったら、金額 1,000円）"
+      <PointsField
         value={form.points}
-        onChange={form.setPoints}
+        paidAmount={form.paidAmount}
         disabled={form.busy}
+        onChange={form.setPoints}
       />
       <ChipGroup
         legend="カテゴリ"

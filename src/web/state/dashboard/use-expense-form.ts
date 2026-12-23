@@ -1,14 +1,14 @@
 // 支出の記録（要件 §5.2、ui-design §6.3）。金額とカテゴリだけで記録できる。発生日は今日が既定、ポイント入力は任意
 import { useState } from "react";
-import { INPUT_AMOUNT_LIMIT } from "../../../contract/amount";
 import type { DashboardBox } from "../../../contract/dashboard";
 import { RecordExpenseResponse } from "../../../contract/expense";
 import { MEMO_MAX_LENGTH } from "../../../contract/text";
 import { formatDate } from "../../format/date";
-import { formatPoints, formatYen, parseYen } from "../../format/yen";
+import { formatPoints, formatYen } from "../../format/yen";
 import { api } from "../api-client";
 import { call } from "../call";
 import { classifyFailure, failureMessage } from "../error-message";
+import { paidAmountToShow, readPayment } from "../payment-input";
 import type { ActiveCategory } from "../session/use-app-state";
 
 export type RecordedExpense = {
@@ -75,6 +75,7 @@ export const useExpenseForm = (
   // 一覧が変わって選んでいたカテゴリが無くなったときは、先頭に戻す
   const category = categories.find((c) => c.id === categoryId) ?? categories[0];
   const occurredOn = occurredOnOverride ?? today;
+  const payment = readPayment(amountText, pointsText);
 
   const selectCategory = (id: number) => {
     setCategoryId(id);
@@ -88,19 +89,9 @@ export const useExpenseForm = (
     setMemoError(null);
     setBannerError(null);
 
-    const parsedAmount = parseYen(amountText);
-    if (!parsedAmount.ok || parsedAmount.value > INPUT_AMOUNT_LIMIT) {
-      setAmountError("金額は 0 円以上 1 億円以下の整数で入れてください（例：1,000）。");
-      return false;
-    }
-    const parsedPoints =
-      pointsText.trim() === "" ? { ok: true as const, value: 0 } : parseYen(pointsText);
-    if (!parsedPoints.ok || parsedPoints.value > INPUT_AMOUNT_LIMIT) {
-      setPointsError("ポイントは 0 以上 1 億以下の整数で入れてください（例：200）。");
-      return false;
-    }
-    if (parsedAmount.value + parsedPoints.value < 1) {
-      setAmountError("金額とポイントの合計は 1 円以上にしてください。");
+    if (!payment.ok) {
+      const setError = payment.field === "price" ? setAmountError : setPointsError;
+      setError(payment.message);
       return false;
     }
     if (category === undefined) {
@@ -123,8 +114,8 @@ export const useExpenseForm = (
       () =>
         api.expenses.$post({
           json: {
-            amount: parsedAmount.value,
-            ...(parsedPoints.value > 0 ? { pointsUsed: parsedPoints.value } : {}),
+            amount: payment.amount,
+            ...(payment.pointsUsed > 0 ? { pointsUsed: payment.pointsUsed } : {}),
             categoryId: category.id,
             occurredOn,
             memo,
@@ -179,6 +170,7 @@ export const useExpenseForm = (
   return {
     amountText,
     pointsText,
+    paidAmount: paidAmountToShow(payment),
     categoryId: category?.id ?? null,
     occurredOn,
     memo,
@@ -193,6 +185,7 @@ export const useExpenseForm = (
     setAmountText: (text: string) => {
       setAmountText(text);
       setAmountError(null);
+      setPointsError(null);
       setBannerError(null);
     },
     setPointsText: (text: string) => {

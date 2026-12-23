@@ -28,6 +28,7 @@ export const QuickRecordScreen = ({
         <ExpenseFormView
           amountText={form.amountText}
           pointsText={form.pointsText}
+          paidAmount={form.paidAmount}
           categories={categories}
           categoryId={form.categoryId}
           occurredOn={form.occurredOn}
