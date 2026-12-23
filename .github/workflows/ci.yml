@@ -40,7 +40,8 @@ jobs:
   check:
     name: 検査（biome / tsc / vitest / stryker）
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    # ミューテーションテストだけで 18 分前後かかることがある。固まった実行を止めるための上限なので、余裕をもたせる
+    timeout-minutes: 30
     env:
       EVENT_NAME: ${{ github.event_name }}
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
