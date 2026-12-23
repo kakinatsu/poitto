@@ -17,7 +17,6 @@ export type DashboardBoxView =
         | { readonly kind: "weekday"; readonly remaining: number }
         | { readonly kind: "not_weekday" };
       readonly carriedOver: number;
-      readonly overflowToday: { readonly fromBoxName: string; readonly amount: number } | null;
     }
   | {
       readonly kind: "period";
@@ -108,11 +107,6 @@ const renderBoxCard = (box: DashboardBoxView, weekdayNames: string) => {
             ) : (
               <p className="font-bold text-xl text-muted">今日は対象外</p>
             )}
-            {box.overflowToday === null ? null : (
-              <p className="text-danger text-xs tabular-nums wrap-anywhere">
-                {`足りない ${formatYen(box.overflowToday.amount)}は「${box.overflowToday.fromBoxName}」から引きました`}
-              </p>
-            )}
           </div>
           <div className="border-t border-border pt-3">
             {renderAmountRow("貯めた分", box.carriedOver)}
@@ -142,11 +136,9 @@ const renderBoxCard = (box: DashboardBoxView, weekdayNames: string) => {
           </div>
           {renderCycleSection(box.name, box.cycleRemaining, box.cycleAmount)}
           {box.dailyGuide === null ? null : renderAmountRow("1日の目安", box.dailyGuide)}
-          {box.overflowReceived === 0 ? null : (
-            <p className="text-muted text-xs tabular-nums wrap-anywhere">
-              {`${weekdayNames}の超過 ${formatYen(box.overflowReceived)}を引いています`}
-            </p>
-          )}
+          {box.overflowReceived === 0
+            ? null
+            : renderAmountRow(`${weekdayNames}の超過`, -box.overflowReceived)}
         </Card>
       );
     }

@@ -126,7 +126,7 @@ describe("useExpenseForm（state のテスト）", () => {
       }),
     );
     expect(result.current.recordedMessage).toBe(
-      "0円（食費・ポイント 1,200）を記録しました。それ以外：今週あと 10,800円",
+      "記録 0円（食費・ポイント 1,200）\n今週の残り 10,800円",
     );
     expect(result.current.amountText).toBe("");
     expect(result.current.pointsText).toBe("");
@@ -134,7 +134,7 @@ describe("useExpenseForm（state のテスト）", () => {
     expect(result.current.occurredOn).toBe(TODAY);
     expect(onRecorded).toHaveBeenCalledTimes(1);
 
-    // 平日型（余り・貯めた分・ほかの枠からの引き落とし・対象外）と期間型（超過）の通知文を確かめる
+    // 平日型（余り・超過・貯めた分・対象外）と期間型（マイナス）の表示を確かめる
     boxResponse = {
       kind: "weekday",
       budgetBoxId: 1,
@@ -152,7 +152,7 @@ describe("useExpenseForm（state のテスト）", () => {
     await act(async () => {
       expect(await result.current.submit()).toBe(true);
     });
-    expect(result.current.recordedMessage).toMatch(/昼ごはん：今日あと 150円$/u);
+    expect(result.current.recordedMessage).toMatch(/\n今日の残り 150円$/u);
 
     boxResponse = {
       kind: "weekday",
@@ -168,9 +168,7 @@ describe("useExpenseForm（state のテスト）", () => {
     await act(async () => {
       expect(await result.current.submit()).toBe(true);
     });
-    expect(result.current.recordedMessage).toContain(
-      "昼ごはん：今日あと 0円（「それ以外」から 100円）",
-    );
+    expect(result.current.recordedMessage).toMatch(/\n今日の残り 0円・超過 -100円$/u);
 
     boxResponse = {
       kind: "weekday",
@@ -186,7 +184,7 @@ describe("useExpenseForm（state のテスト）", () => {
     await act(async () => {
       expect(await result.current.submit()).toBe(true);
     });
-    expect(result.current.recordedMessage).toContain("昼ごはん：今日あと 0円（貯めた分 150円）");
+    expect(result.current.recordedMessage).toMatch(/\n今日の残り 0円・貯めた分 150円$/u);
 
     boxResponse = {
       kind: "weekday",
@@ -202,7 +200,7 @@ describe("useExpenseForm（state のテスト）", () => {
     await act(async () => {
       expect(await result.current.submit()).toBe(true);
     });
-    expect(result.current.recordedMessage).toContain("昼ごはん：今日は対象外（貯めた分 8,000円）");
+    expect(result.current.recordedMessage).toMatch(/\n今日は対象外・貯めた分 8,000円$/u);
 
     boxResponse = {
       ...periodBox,
@@ -212,7 +210,7 @@ describe("useExpenseForm（state のテスト）", () => {
     await act(async () => {
       expect(await result.current.submit()).toBe(true);
     });
-    expect(result.current.recordedMessage).toContain("それ以外：今週の残り -500円（超過）");
+    expect(result.current.recordedMessage).toMatch(/\n今週の残り -500円$/u);
 
     act(() => result.current.dismissRecorded());
     expect(result.current.recorded).toBeNull();

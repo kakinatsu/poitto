@@ -174,7 +174,7 @@ export const Toast = ({
       <div className="flex min-h-11 items-center justify-between gap-2 rounded-control border border-border bg-success-soft px-4 py-2 text-sm text-success">
         <span className="flex min-w-0 flex-1 items-center gap-2">
           <CheckIcon size="sm" />
-          <span className="break-words font-medium">{message}</span>
+          <span className="whitespace-pre-line break-words font-medium">{message}</span>
         </span>
         {onDismiss === undefined ? null : (
           <button
