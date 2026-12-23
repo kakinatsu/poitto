@@ -1,16 +1,15 @@
 import { useState } from "react";
 import useSWR from "swr";
-import { INPUT_AMOUNT_LIMIT } from "../../contract/amount";
 import { ListCategoriesResponse } from "../../contract/category";
 import { ErrorResponse } from "../../contract/error";
 import { EditExpenseResponse, type Expense, ListExpensesResponse } from "../../contract/expense";
 import { GetSettlementDraftResponse } from "../../contract/settlement-draft";
 import { MEMO_MAX_LENGTH } from "../../contract/text";
 import { formatDate } from "../format/date";
-import { parseYen } from "../format/yen";
 import { api } from "./api-client";
 import { type CallResult, call } from "./call";
 import { classifyFailure, type UiErrorAction } from "./error-message";
+import { paidAmountToShow, readPayment, savedPriceText } from "./payment-input";
 
 export type RecordRow = Expense & { readonly kind: "expense" };
 const recordsKey = "current-cycle-records";
@@ -70,7 +69,7 @@ const remove = async (row: RecordRow): Promise<CallResult<null>> => {
 };
 
 export const useRecordEditor = (row: RecordRow, today: string, earliest: string) => {
-  const [amount, setAmount] = useState(String(row.amount));
+  const [amount, setAmount] = useState(savedPriceText(row));
   const [points, setPoints] = useState(String(row.pointsUsed));
   const [date, setDate] = useState(row.occurredOn);
   const [memo, setMemo] = useState(row.memo ?? "");
@@ -78,19 +77,18 @@ export const useRecordEditor = (row: RecordRow, today: string, earliest: string)
   const [failure, setFailure] = useState<UiErrorAction | null>(null);
   const [busy, setBusy] = useState(false);
 
-  const parsedAmount = parseYen(amount);
-  const parsedPoints = points.trim() === "" ? { ok: true as const, value: 0 } : parseYen(points);
+  const payment = readPayment(amount, points);
 
   const patch = {
-    ...(parsedAmount.ok && parsedAmount.value !== row.amount ? { amount: parsedAmount.value } : {}),
-    ...(parsedPoints.ok && parsedPoints.value !== row.pointsUsed
-      ? { pointsUsed: parsedPoints.value }
+    ...(payment.ok && payment.amount !== row.amount ? { amount: payment.amount } : {}),
+    ...(payment.ok && payment.pointsUsed !== row.pointsUsed
+      ? { pointsUsed: payment.pointsUsed }
       : {}),
     ...(date !== row.occurredOn ? { occurredOn: date } : {}),
     ...((memo.trim() || null) !== (row.memo ?? null) ? { memo: memo.trim() || null } : {}),
     ...(category !== row.categoryId ? { categoryId: category } : {}),
   };
-  const changed = Object.keys(patch).length > 0 || !parsedAmount.ok || !parsedPoints.ok;
+  const changed = Object.keys(patch).length > 0 || !payment.ok;
 
   const run = async (request: () => Promise<CallResult<unknown>>) => {
     setBusy(true);
@@ -103,25 +101,8 @@ export const useRecordEditor = (row: RecordRow, today: string, earliest: string)
   };
 
   const save = async () => {
-    if (!parsedAmount.ok || parsedAmount.value > INPUT_AMOUNT_LIMIT) {
-      setFailure({
-        pattern: "inline",
-        message: "金額は 0 円以上 1 億円以下の整数で入れてください。",
-      });
-      return false;
-    }
-    if (!parsedPoints.ok || parsedPoints.value > INPUT_AMOUNT_LIMIT) {
-      setFailure({
-        pattern: "inline",
-        message: "ポイントは 0 以上 1 億以下の整数で入れてください。",
-      });
-      return false;
-    }
-    if (parsedAmount.value + parsedPoints.value < 1) {
-      setFailure({
-        pattern: "inline",
-        message: "金額とポイントの合計は 1 円以上にしてください。",
-      });
+    if (!payment.ok) {
+      setFailure({ pattern: "inline", message: payment.message });
       return false;
     }
     if (!ISO_DATE.test(date) || date < earliest || date > today) {
@@ -150,6 +131,7 @@ export const useRecordEditor = (row: RecordRow, today: string, earliest: string)
     setAmount,
     points,
     setPoints,
+    paidAmount: paidAmountToShow(payment),
     date,
     setDate,
     memo,

@@ -108,7 +108,7 @@ describe("DashboardScreen（ホームとクイック記録シートの接続）"
     expect(refresh).toHaveBeenCalledOnce();
   });
 
-  it("詳細を展開して発生日・メモ・ポイントを変えて送信でき、API 失敗時はシートを閉じずにエラーを出す", async () => {
+  it("発生日・メモ・ポイントを変えて送信でき、API 失敗時はシートを閉じずにエラーを出す", async () => {
     let failOnce = true;
     const fetchExpense = vi.fn<typeof fetch>(() => {
       if (failOnce) {
@@ -152,9 +152,8 @@ describe("DashboardScreen（ホームとクイック記録シートの接続）"
 
     fireEvent.click(screen.getByRole("button", { name: "記録" }));
     fireEvent.change(screen.getByRole("textbox", { name: "金額" }), {
-      target: { value: "850" },
+      target: { value: "1050" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /今日 ・ メモなし/ }));
     fireEvent.change(screen.getByLabelText("発生日"), { target: { value: "2026-12-08" } });
     fireEvent.change(screen.getByRole("textbox", { name: "メモ（任意）" }), {
       target: { value: "電車代" },
@@ -162,6 +161,7 @@ describe("DashboardScreen（ホームとクイック記録シートの接続）"
     fireEvent.change(screen.getByRole("textbox", { name: "使ったポイント（任意）" }), {
       target: { value: "200" },
     });
+    expect(screen.getByText("支払額 850円")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "記録する" }));
 
     expect((await screen.findByRole("alert")).textContent).toContain("上限（1兆円）");

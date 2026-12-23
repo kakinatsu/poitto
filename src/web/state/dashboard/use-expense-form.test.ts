@@ -78,7 +78,7 @@ describe("useExpenseForm（state のテスト）", () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
-  it("全額ポイント払い（0 円＋1,200 ポイント）とポイント併用を送信でき、枠に応じた残りを通知する", async () => {
+  it("全額ポイント払い（値段 1,200 円・1,200 ポイント）とポイント併用を送信でき、枠に応じた残りを通知する", async () => {
     let boxResponse: unknown = periodBox;
     const fetchMock = vi.fn<typeof fetch>(() =>
       Promise.resolve(
@@ -107,7 +107,7 @@ describe("useExpenseForm（state のテスト）", () => {
       useExpenseForm([food, lunch], TODAY, CYCLE_START, onRecorded),
     );
     act(() => {
-      result.current.setAmountText("0");
+      result.current.setAmountText("1,200");
       result.current.setPointsText("1,200");
       result.current.setOccurredOn("2026-12-09");
       result.current.setMemo("全額ポイント");
