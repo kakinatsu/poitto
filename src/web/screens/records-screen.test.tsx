@@ -173,19 +173,6 @@ describe("明細と記録の入口", () => {
     );
   });
 
-  it("ポイントを使った記録のメモだけを直すと、金額とポイントは送らない", async () => {
-    const mutation = vi.fn(() => Response.json({ ...expense, pointsUsed: 200, memo: "直した" }));
-    setup({ mutation, initialExpenses: [{ ...expense, pointsUsed: 200 }] });
-    fireEvent.click(await screen.findByRole("button", { name: /旧カテゴリ/ }));
-    change("メモ（任意）", "直した");
-    click("保存");
-    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
-    expect(mutation).toHaveBeenCalledWith(
-      expect.stringMatching(/expenses\/30$/),
-      expect.objectContaining({ method: "PATCH", body: '{"memo":"直した"}' }),
-    );
-  });
-
   it("精算の Step 3 済み下書きがあるときだけ編集シートに注意を表示する", async () => {
     setup({
       draftResponse: () =>
@@ -268,6 +255,19 @@ describe("明細と記録の入口", () => {
     click("保存");
     await waitFor(() => expect(navigate).toHaveBeenCalledWith("/setup"));
     expect(refresh).toHaveBeenCalledOnce();
+  });
+
+  it("ポイントを使った記録のメモだけを直すと、金額とポイントは送らない", async () => {
+    const mutation = vi.fn(() => Response.json({ ...expense, pointsUsed: 200, memo: "直した" }));
+    setup({ mutation, initialExpenses: [{ ...expense, pointsUsed: 200 }] });
+    fireEvent.click(await screen.findByRole("button", { name: /旧カテゴリ/ }));
+    change("メモ（任意）", "直した");
+    click("保存");
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(mutation).toHaveBeenCalledWith(
+      expect.stringMatching(/expenses\/30$/),
+      expect.objectContaining({ method: "PATCH", body: '{"memo":"直した"}' }),
+    );
   });
 
   it("削除をやめれば通信せず、確定した支出だけを削除して一覧を更新する", async () => {
