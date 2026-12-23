@@ -39,11 +39,12 @@ const loadRecords = async () => {
       b.createdAt.localeCompare(a.createdAt) ||
       b.id - a.id,
   );
-  const groups = new Map<string, RecordRow[]>();
+  // SWR は中身を比べて再描画を決めるが、Map の中身は見ない。Map で返すと修正が一覧に出ないため、配列で返す
+  const groups: { readonly date: string; readonly rows: RecordRow[] }[] = [];
   for (const row of rows) {
-    const group = groups.get(row.occurredOn);
-    if (group) group.push(row);
-    else groups.set(row.occurredOn, [row]);
+    const last = groups.at(-1);
+    if (last?.date === row.occurredOn) last.rows.push(row);
+    else groups.push({ date: row.occurredOn, rows: [row] });
   }
   return {
     kind: "ready",

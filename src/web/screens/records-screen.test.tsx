@@ -171,6 +171,35 @@ describe("明細と記録の入口", () => {
     );
   });
 
+  it.each([
+    {
+      label: "メモ（任意）",
+      value: "書き換えたメモ",
+      saved: { memo: "書き換えたメモ" },
+      shown: "書き換えたメモ",
+    },
+    { label: "金額", value: "1234", saved: { amount: 1_234 }, shown: "1,234円" },
+    {
+      label: "発生日",
+      value: "2026-12-09",
+      saved: { occurredOn: "2026-12-09" },
+      shown: "12月9日(水)",
+    },
+  ])(
+    "$label だけの修正を、保存した直後の一覧に表示する",
+    async ({ label, value, saved, shown }) => {
+      const stored = { ...expense };
+      setup({
+        initialExpenses: [stored],
+        mutation: () => Response.json(Object.assign(stored, saved)),
+      });
+      fireEvent.click(await screen.findByRole("button", { name: /旧カテゴリ/ }));
+      change(label, value);
+      click("保存");
+      expect(await within(screen.getByRole("main")).findByText(shown)).toBeDefined();
+    },
+  );
+
   it("精算の Step 3 済み下書きがあるときだけ編集シートに注意を表示する", async () => {
     setup({
       draftResponse: () =>
