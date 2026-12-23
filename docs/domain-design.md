@@ -12,6 +12,7 @@
 改訂：2026-12-11（振り返り通知を精算ごとに 1 回にし、恒久的な送信失敗で購読を削除する動作を反映）
 改訂：2026-12-13（正味残高で精算し、予算を枠で分ける要件に合わせて、型・計算関数・API を改めた）
 改訂：2026-12-18（精算の下書きの `preview` に、今日が引き落とし日に当たる定期支出の一覧を加えた）
+改訂：2026-12-23（ダッシュボードの平日型の貯めた分・超過と、期間型の 1日の目安に合わせて型・性質・API 応答を更新）
 
 本書は、[コード構成・コーディング規約](coding-guide.md) の層ごとに、型・計算関数・ユースケース・API の形を決める。業務要件と計算式の正本は [要件定義書](requirements.md)、テーブル定義の正本は [DBスキーマ](schema.md) である。計算式は転記せず、節番号で参照する。
 
@@ -513,19 +514,23 @@ type DashboardInput = {
   readonly cycle: OpenCycle;
   readonly cycleStart: PlainDate;
   readonly settlementTargetDate: PlainDate;
-  readonly usage: ReadonlyMap<BudgetBoxId, BoxUsage>;   // 枠ごとの、今のサイクルの支出合計
+  readonly usage: ReadonlyMap<BudgetBoxId, BoxUsage>;   // 枠ごとの、今のサイクルの支出
 };
 
-// どれも今のサイクルの支出を、発生日で絞って集計する
+// 今のサイクルの支出を、発生日で絞って集計する
 type BoxUsage = {
-  readonly cycleTotal: CycleTotal;          // サイクル全体
-  readonly todayTotal: CycleTotal;          // 発生日が今日
-  readonly sinceWeekStartTotal: CycleTotal; // 発生日が週初め以降
+  readonly cycleTotal: CycleTotal;                      // サイクル全体
+  readonly todayTotal: CycleTotal;                      // 発生日が今日
+  readonly sinceWeekStartTotal: CycleTotal;             // 発生日が週初め以降
+  readonly byDate: ReadonlyMap<PlainDate, CycleTotal>;  // 発生日ごとの支出合計（支出がない日は無い。平日型の枠の日次計算に使う）
 };
 
 // どちらも BoundedYen（1兆円以下）。集計の契約が違うので、名前を分ける
 type CycleTotal = BoundedYen;     // 今のサイクルで集計する。サイクルの合計の上限で抑える
 type CalendarTotal = BoundedYen;  // 発生日で集計する。暦週はサイクルの境目をまたぐ。暦週の合計の上限の判定にだけ使う
+
+// 平日型の枠の、今日の超過の引き先と額
+type OverflowToday = { readonly budgetBoxId: BudgetBoxId; readonly amount: BoundedYen };
 
 type DashboardView = {
   readonly boxes: readonly BoxView[];          // cycle.boxes と同じ順
@@ -538,24 +543,29 @@ type BoxView =
       readonly budgetBoxId: BudgetBoxId;
       readonly dailyAmount: BoundedYen;
       readonly cycleAmount: BoundedYen;
-      readonly today: { readonly kind: "weekday"; readonly remaining: Yen } | { readonly kind: "not_weekday" };
-      readonly cycleRemaining: Yen;
+      readonly today: { readonly kind: "weekday"; readonly remaining: BoundedYen } | { readonly kind: "not_weekday" };
+      readonly carriedOver: BoundedYen;           // 貯めた分（表示用の額。今日の分の余りは翌日に入る）
+      readonly overflowToday: OverflowToday | null; // 今日の支出のうち、ほかの枠から引いた額。無ければ null
     }
   | {
       readonly kind: "period";
       readonly budgetBoxId: BudgetBoxId;
       readonly cycleAmount: BoundedYen;
-      readonly weekAllowance: Yen;             // 今週の枠
-      readonly weekRemaining: Yen;             // 今週の残り
-      readonly cycleRemaining: Yen;
+      readonly weekAllowance: Yen;                // 今週の枠
+      readonly weekRemaining: Yen;                // 今週の残り
+      readonly cycleRemaining: Yen;               // サイクルの残り
+      readonly overflowReceived: BoundedYen;      // サイクルの残りのうち、平日型の枠の超過で引いた合計
+      readonly dailyGuide: Yen | null;            // 1日の目安（0 以上。精算目安日の当日からは null）
     };
 ```
 
-- 枠の名前は計算に使わないので、`BoxView` には入れない。`GET /api/dashboard` の応答で、マスタの今の名前を添える。
-- 枠どうしで残りを融通しない［要件 §5.1］。各 `BoxView` は、その枠の値だけから作る。
-- 今日・今週の合計は、今のサイクルの支出だけで数える。精算した日は、精算より前に記録した今日の支出が前のサイクルに入るため、新しいサイクルの今日の残りは満額から始まる。
+- 枠の名前は計算に使わないので、`BoxView` には入れない。`GET /api/dashboard` と `POST /api/expenses` の応答で、マスタの今の名前を添える（`overflowToday` には引き先の枠名 `fromBoxName` を添える）。
+- `buildDashboard` は平日型の枠を `carryOver` で先に日次計算し、日ごとの超過を期間型の枠へ渡す。超過の引き先は、サイクルの枠の並びで最初の期間型の枠とする。期間型の枠がなければ引かず、`overflowToday` は `null` にする（初期版では起きない）。平日型の余りをほかの枠へ足すことや、あとから出た余りで前の日の超過を埋め戻すことはしない［要件 §5.1・§6］。
+- 平日型の枠は、1 日の支出を「その日の分 → 貯めた分 → 超過」の順に当てる（`settleDay`）。`today.remaining`・`carriedOver`・`overflowToday.amount` はいずれも 0 以上（`BoundedYen`）とし、サイクルの残りは持たない。貯めた分の加算は合計の上限（1兆円）で頭打ちにし、ダッシュボードの計算を失敗させない（実際の家計では届かない）。
+- 貯めた分と超過は、サイクル開始日から今日までの支出の記録から毎回計算し、DB には保存しない。過去の支出を修正・削除すると自動で計算し直される。
+- 今日・今週・発生日ごとの合計は、今のサイクルの支出だけで数える。精算した日は、精算より前に記録した今日の支出が前のサイクルに入るため、新しいサイクルの今日の残りは満額、貯めた分は 0 円から始まる。
 
-今週の枠は、1 つの関数で求める［要件 §6］。
+期間型の今週の枠は、1 つの関数で求める［要件 §6］。
 
 ```ts
 // 週初め = max(今週の月曜日, サイクルの開始日)
@@ -566,7 +576,8 @@ type BoxView =
 function weekAllowance(remainingAtWeekStart: Yen, weekStart: PlainDate, target: PlainDate): Yen;
 ```
 
-`remainingAtWeekStart` は、`cycleAmount − (cycleTotal − sinceWeekStartTotal)` である。週初めより前の支出だけを引くので、今週に使った額で今週の枠が変わることはない。
+- `remainingAtWeekStart` は、`cycleAmount − (cycleTotal − sinceWeekStartTotal) − 週初めより前の平日型の超過合計` である。週初めより前の支出と超過だけを引くので、今週の支出や超過で今週の枠が変わることはない。
+- 期間型の `dailyGuide`（1日の目安）は、精算目安日の当日以降（`today >= target`）なら `null` とする。それ以外は、今朝のサイクルの残り（`cycleAmount − (cycleTotal − todayTotal) − 発生日が今日より前の平日型の超過合計`）を「今日から目安日の前日までの日数（今日を含む）」で割って切り捨て、マイナスなら 0 円とする［要件 §6］。今日の支出と今日の超過は今朝のサイクルの残りに含めないため、当日中は動かない。
 
 ## 4. 計算関数の一覧
 
@@ -619,7 +630,8 @@ function weekAllowance(remainingAtWeekStart: Yen, weekStart: PlainDate, target: 
 | :--- | :--- | :--- |
 | `cycleBudgetBox(box, start, target)` | 要件 §6 | `weekday` の `cycleAmount` は `dailyAmount × 平日数`。`period` はマスタの額のまま |
 | `weekAllowance(remaining, weekStart, target)` | 要件 §6（`floor`、目安日を過ぎた週は残り全部） | `remaining ≧ 0` なら `0 ≦ 結果 ≦ remaining`。各週に今週の枠をちょうど使い切れば、サイクル内の各週の枠の和がサイクルの額と一致する。使い残した分は次の週の枠に繰り越すので、支出が無ければ和はサイクルの額を超える |
-| `buildDashboard(input): DashboardView` | 要件 §5.1・§6 | ある枠の支出を増やしても、ほかの枠の値が変わらない。平日でない日は、平日型の今日が `not_weekday` になる |
+| `settleDay(carriedOver, day)`・`carryOver(input)` | 要件 §6（平日型の貯めた分・超過） | 1 日ごとに「その日の分 → 貯めた分 → 超過」の順で充て、どの結果も 0 以上になる。サイクルの開始日は `today.carriedOver = 0`。土日・祝日には 1日の目安額が付かず、後の日に余りが出ても前の日の超過は埋め戻さない |
+| `buildDashboard(input): DashboardView` | 要件 §5.1・§6 | 精算目安日より前は、`今日の残り（平日でない日は 0） ＋ 貯めた分 ＋ 明日以降の平日型の分 ＋ 期間型のサイクルの残り ＝ 変動費の枠 − 支出合計` が成り立つ。サイクルの開始日には貯めた分が 0 円であり、平日でない日は平日型の今日が `not_weekday` になる。平日型の今日の残り・貯めた分・今日の超過と期間型の 1日の目安はいずれも 0 以上になる。今日の期間型の支出や平日型の超過を増やしても 1日の目安は変わらず、精算目安日の当日以降は `null` になる。期間型の支出を増やしても平日型の値は変わらない |
 
 ### 4.5 明細（`domain/statement/`）
 
@@ -742,7 +754,8 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
   - `GET` および `PUT` の応答はアーカイブ済みを含めて全件を並び順で返し、件数の上限は設けない。`GET`・`PUT /api/recurring-costs` の応答では、`annual_reserve` に計算済みの 1 サイクルあたり積立額 `installment`（`ceil(年額 ÷ 12)`）を含める。
   - `PUT /api/settings` はすべての項目を送る（部分更新はしない）。
   - 同時更新の扱い、設定変更が反映されるタイミング、およびショートカット既定カテゴリとアーカイブの競合対策は、次の **§7.2** にまとめる。
-- **支出の記録（`POST /api/expenses`）**：`amount`（0〜1億円）・`pointsUsed`（0〜1億円、省略時 0）・`categoryId`・`occurredOn`（省略時は今日）・`memo` を送る。`amount + pointsUsed` が 0 なら **400**（`InvalidRequest`）で拒む［要件 §5.2］。応答には、記録した支出と、その枠の残り（平日型は今日の残り、期間型は今週の残り）を入れる。画面は、これを記録の直後に表示する［要件 §5.2］。
+- **ダッシュボードの取得（`GET /api/dashboard`）**：`buildDashboard`（§3.6）の結果に、サイクル ID・今日・サイクル開始日・次回精算目安日と、各枠のマスタ上の現在の名前を添えて返す。平日型の枠は `cycleRemaining` を外し、今日の残り（`today`、平日の `remaining` は 0 以上、平日でない日は `not_weekday`）・貯めた分（`carriedOver`、0 以上）・今日の超過（`overflowToday`、`{ fromBoxName, amount }` または `null`。引き先の枠名をサーバーが返すことで、引き先の規則を画面に重複させない）を返す。期間型の枠は、今週の枠（`weekAllowance`）・今週の残り（`weekRemaining`）・サイクルの残り（`cycleRemaining`）に加え、平日型の超過で引いた合計（`overflowReceived`、0 以上）と 1日の目安（`dailyGuide`、0 以上、精算目安日の当日からは `null`）を返す。
+- **支出の記録（`POST /api/expenses`）**：`amount`（0〜1億円）・`pointsUsed`（0〜1億円、省略時 0）・`categoryId`・`occurredOn`（省略時は今日）・`memo` を送る。`amount + pointsUsed` が 0 なら **400**（`InvalidRequest`）で拒む［要件 §5.2］。応答には、記録した支出と、その支出が属する枠の最新の状態（`GET /api/dashboard` の `boxes` の 1 要素と同じ `DashboardBox` 型）を入れる。画面はこの値を使って、記録直後のトーストを表示する［要件 §5.2、ui-design §6.3］。
 - **部分更新の `PATCH`（`PATCH /api/expenses/:id`）**：送った項目だけを変更し、項目が 1 つもない空の本文（`{}`）は拒む。`memo` に `null` または空文字を送るとメモを消去する。支出額とポイントの扱いは §7.4 による。
 - **ショートカット（`POST /api/shortcut/expenses`）**：必須は `amount` のみ。発生日（`occurredOn`）のキーは受け付けない（常に登録日［要件 §5.2］）。iOS ショートカットは変数が空でもキーを空文字で送る場合があるため、`category`・`memo`・`clientRequestId` の 3 項目は前後の空白を除いて空になる文字列を「省略（`null`）」として扱う（`category: ""` は既定カテゴリ、`memo`・`clientRequestId` の空文字は `null`）。契約は未知のキーを拒む（`z.strictObject`）ので、`paymentKind` や `pointsUsed` を送ると **400**（`InvalidRequest`）になる。応答は `{ expense, categoryName, duplicated }` で、新規登録は `201`（`duplicated: false`）、同じ `clientRequestId` の再送は `200`（`duplicated: true`）を返す。
   - **同一 `clientRequestId` の再送と並行送信**：初回セットアップの確認後（未完了は `409 NotSetUp`）、同じ `clientRequestId` の支出がすでにあれば、現在のカテゴリ状態や合計上限を再検証しない。サイクルをまたいでいても、最初に記録した支出とそのカテゴリの現在の名前を `200`（`duplicated: true`）で返す。並行して同じ ID が届いた場合も、検証失敗時の再確認と DB の `UNIQUE` 制約（競合時は挿入せず既存行を読み直す）により、支出と支出の変更回数を二重に増やさず同じ応答を返す。
@@ -778,7 +791,7 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 
 | 設定項目 | 反映されるタイミング | 振る舞いと理由 |
 | :--- | :--- | :--- |
-| `payday`（給料日）<br/>`reminderOffsetDays`（精算目安日までの日数） | **即時**（ダッシュボード再取得に反映） | 今のサイクルの開始日（`cycles.started_at`）は変えず、最新の値から精算目安日と、期間型の枠の今週の枠を計算し直す。平日型の枠のサイクルの額は、サイクルの開始時に決めた額のまま変えない［schema §4.2］。通知の目安日も、次の判定から新しい値で求める［schema §3.1.1］ |
+| `payday`（給料日）<br/>`reminderOffsetDays`（精算目安日までの日数） | **即時**（ダッシュボード再取得に反映） | 今のサイクルの開始日（`cycles.started_at`）は変えず、最新の値から精算目安日と、期間型の枠の今週の枠・1日の目安を計算し直す。平日型の枠のサイクルの額は、サイクルの開始時に決めた額のまま変えない［schema §4.2］。通知の目安日も、次の判定から新しい値で求める［schema §3.1.1］ |
 | `shortcutDefaultCategoryId`（ショートカット既定カテゴリ） | **即時**（次のショートカット登録から） | カテゴリ省略時の補完で最新の設定を参照する。アーカイブ禁止の保護（§7.2.3）は保存直後から効く |
 | `pushEnabled`（プッシュ通知の有効／無効） | **即時**（次の通知判定から） | 通知の要否を判定するときに最新の設定を参照する［schema §6.1］ |
 | `defaultSalary`（給料の目安） | **精算ステップ 1 の初期値** | 精算ウィザードのステップ 1 の初期値として参照する。確定済みの精算履歴は変わらない［schema §1.1・§3.1］ |
@@ -786,7 +799,7 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 
 予算の枠の額（`PUT /api/budget-boxes`）は、**精算確定時点のマスタ → 次のサイクルから** 反映する。今のサイクルの `cycle_budget_boxes` は変えず、確定する時点のマスタから次のサイクルの枠を作る［要件 §5.4、schema §4.2］。枠の名前は、表示に使うだけなので即時に反映する。
 
-たとえば、今のサイクルの途中で昼ごはんの 1 日の目安額を 600円から 700円に変えても、ダッシュボードの昼ごはんの残りは今のサイクルの額のまま変わらない。一方、給料日や精算目安日までの日数を変えると、今のサイクルの開始日は据え置いたまま、ダッシュボードの目安日と今週の枠だけがすぐに再計算される。
+たとえば、今のサイクルの途中で昼ごはんの 1 日の目安額を 600円から 700円に変えても、ダッシュボードの昼ごはんの残りは今のサイクルの額のまま変わらない。一方、給料日や精算目安日までの日数を変えると、今のサイクルの開始日は据え置いたまま、ダッシュボードの目安日と今週の枠・1日の目安だけがすぐに再計算される。
 
 #### 7.2.3 ショートカット既定カテゴリとアーカイブの整合性
 
