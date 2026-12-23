@@ -101,7 +101,7 @@ describe("DashboardScreen（ホームとクイック記録シートの接続）"
     });
     fireEvent.click(screen.getByRole("button", { name: "記録する" }));
     expect((await screen.findByRole("status")).textContent).toBe(
-      "1,200円（食費）を記録しました。それ以外：今週あと 10,800円",
+      "記録 1,200円（食費）\n今週の残り 10,800円",
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(fetchExpense).toHaveBeenCalledOnce();
@@ -169,7 +169,7 @@ describe("DashboardScreen（ホームとクイック記録シートの接続）"
 
     fireEvent.click(screen.getByRole("button", { name: "記録する" }));
     expect((await screen.findByRole("status")).textContent).toBe(
-      "850円（食費・ポイント 200）を記録しました。それ以外：今週あと 11,150円",
+      "記録 850円（食費・ポイント 200）\n今週の残り 11,150円",
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(fetchExpense.mock.calls[1]?.[1]?.body).toBe(

@@ -291,7 +291,7 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
 
     expect((await screen.findAllByText("40,800円")).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByRole("status").textContent).toBe(
-      "1,200円（食費）を記録しました。それ以外：今週あと 40,800円",
+      "記録 1,200円（食費）\n今週の残り 40,800円",
     );
   });
 
