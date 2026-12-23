@@ -50,13 +50,13 @@ export const RecordsScreen = ({ dashboard, onNavigate, onTab, refreshApp }: Prop
       }
     >
       <Note>支出 {data.expenses} 件</Note>
-      {data.groups.size === 0 ? (
+      {data.groups.length === 0 ? (
         <EmptyState
           title="このサイクルの記録はまだありません"
           description="＋ 記録から追加できます"
         />
       ) : null}
-      {Array.from(data.groups, ([date, rows]) => (
+      {data.groups.map(({ date, rows }) => (
         <RecordDay
           key={date}
           date={date}
