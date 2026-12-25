@@ -4,18 +4,23 @@ import { useAppState } from "../state/session/use-app-state";
 import { EmptyState } from "../ui/feedback";
 import { FocusShell, type NavTab } from "../ui/shell";
 import { LoadingView, UnavailableView } from "../ui/status-view";
+import { BudgetBoxesScreen } from "./budget-boxes-screen";
+import { CardSettingsScreen } from "./card-settings-screen";
 import { CategorySettingsScreen } from "./category-settings-screen";
 import { CategorySetupScreen } from "./category-setup-screen";
 import { DashboardScreen } from "./dashboard-screen";
 import { GeneralSettingsScreen } from "./general-settings-screen";
+import { NotificationSettingsScreen } from "./notification-settings-screen";
 import { QuickRecordScreen } from "./quick-record-screen";
 import { RecordsScreen } from "./records-screen";
+import { RecurringCostExportScreen } from "./recurring-cost-export-screen";
 import { RecurringCostsScreen } from "./recurring-costs-screen";
 import { SettingsHubScreen } from "./settings-hub-screen";
 import { SettlementDetailScreen } from "./settlement-detail-screen";
 import { SettlementHubScreen } from "./settlement-hub-screen";
 import { SettlementWizardScreen } from "./settlement-wizard-screen";
 import { SetupScreen } from "./setup-screen";
+import { StatementScreen } from "./statement-screen";
 
 type Props = {
   readonly path: string;
@@ -106,7 +111,11 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
       if (path === "/setup/categories") {
         return (
           <CategorySetupScreen
-            externalLabel="その他"
+            budgetBoxes={state.dashboard.boxes.map((box) => ({
+              id: box.budgetBoxId,
+              kind: box.kind,
+              name: box.name,
+            }))}
             existingCategoryCount={state.categories.length}
             onDone={async () => {
               await app.refresh();
@@ -181,7 +190,6 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
         return (
           <SettlementDetailScreen
             settlementId={settlementDetailId}
-            externalLabel="その他"
             onNavigate={onNavigate}
             onNotSetUp={handleNotSetUp}
           />
@@ -202,6 +210,16 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
         );
       }
 
+      if (path === "/settings/budget-boxes") {
+        return (
+          <BudgetBoxesScreen
+            onAppStateChanged={app.refresh}
+            onNavigate={onNavigate}
+            onNotSetUp={handleNotSetUp}
+          />
+        );
+      }
+
       if (path === "/settings/recurring-costs") {
         return (
           <RecurringCostsScreen
@@ -212,15 +230,22 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
         );
       }
 
+      if (path === "/settings/recurring-costs/export") {
+        return <RecurringCostExportScreen onNavigate={onNavigate} onNotSetUp={handleNotSetUp} />;
+      }
+
       if (path === "/settings/categories") {
         return (
           <CategorySettingsScreen
-            externalLabel="その他"
             onAppStateChanged={app.refresh}
             onNavigate={onNavigate}
             onNotSetUp={handleNotSetUp}
           />
         );
+      }
+
+      if (path === "/settings/cards") {
+        return <CardSettingsScreen onNavigate={onNavigate} onNotSetUp={handleNotSetUp} />;
       }
 
       if (path === "/settings/general") {
@@ -234,30 +259,22 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
       }
 
       if (path === "/settings/notifications") {
+        return <NotificationSettingsScreen onNavigate={onNavigate} onNotSetUp={handleNotSetUp} />;
+      }
+
+      if (path === "/statement") {
         return (
-          <FocusShell
-            title="通知・PWA 設定"
-            backLabel="設定"
-            onBack={() => onNavigate("/settings")}
-          >
-            <EmptyState
-              title="この画面は準備中です"
-              description="通知・PWA 設定は後続の段階で追加します。"
-              action={{ label: "設定へ戻る", onClick: () => onNavigate("/settings") }}
-            />
-          </FocusShell>
+          <StatementScreen
+            currentCycleId={state.dashboard.cycleId}
+            currentCycleStartedOn={state.dashboard.cycleStartedOn}
+            onNavigate={onNavigate}
+            onNotSetUp={handleNotSetUp}
+          />
         );
       }
 
       if (path === "/settlement/wizard") {
-        return (
-          <SettlementWizardScreen
-            externalLabel="その他"
-            categories={state.categories}
-            onAppStateChanged={app.refresh}
-            onNavigate={onNavigate}
-          />
-        );
+        return <SettlementWizardScreen onAppStateChanged={app.refresh} onNavigate={onNavigate} />;
       }
 
       return (

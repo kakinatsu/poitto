@@ -2,10 +2,12 @@ import { Hono } from "hono";
 import { validator } from "hono-openapi";
 import {
   ListRecurringCostsResponse,
+  RecurringCostsMarkdownResponse,
   UpdateRecurringCostsRequest,
   UpdateRecurringCostsResponse,
 } from "../../contract/recurring-cost";
 import {
+  exportRecurringCosts,
   listRecurringCosts,
   type RecurringCostDeps,
   updateRecurringCosts,
@@ -29,6 +31,20 @@ export const recurringCostRoutes = (deps: RecurringCostDeps) =>
         const result = await listRecurringCosts(deps);
         return result.isOk()
           ? c.json({ recurringCosts: result.value.map(recurringCostResponse) }, 200)
+          : fail(c, toFailure(result.error));
+      },
+    )
+    .get(
+      "/recurring-costs/markdown",
+      documented("定期支出マスタを Markdown で出力する", {
+        status: 200,
+        description: "定期支出マスタの Markdown",
+        schema: RecurringCostsMarkdownResponse,
+      }),
+      async (c) => {
+        const result = await exportRecurringCosts(deps);
+        return result.isOk()
+          ? c.json({ markdown: result.value }, 200)
           : fail(c, toFailure(result.error));
       },
     )

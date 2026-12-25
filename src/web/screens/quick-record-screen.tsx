@@ -27,6 +27,8 @@ export const QuickRecordScreen = ({
       <BottomSheet open={open} title="記録する" dismissible={!form.submitting} onClose={onClose}>
         <ExpenseFormView
           amountText={form.amountText}
+          pointsText={form.pointsText}
+          paidAmount={form.paidAmount}
           categories={categories}
           categoryId={form.categoryId}
           occurredOn={form.occurredOn}
@@ -34,11 +36,13 @@ export const QuickRecordScreen = ({
           cycleStartedOn={dashboard.cycleStartedOn}
           memo={form.memo}
           amountError={form.amountError}
+          pointsError={form.pointsError}
           occurredOnError={form.occurredOnError}
           memoError={form.memoError}
           bannerError={form.bannerError}
           submitting={form.submitting}
           onAmount={form.setAmountText}
+          onPoints={form.setPointsText}
           onCategory={form.selectCategory}
           onOccurredOn={form.setOccurredOn}
           onMemo={form.setMemo}

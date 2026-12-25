@@ -4,12 +4,17 @@ import { CategorySetupView } from "./category-setup-view";
 
 afterEach(cleanup);
 
+const longBoxName = "とても長い予算の枠の名前".padEnd(50, "あ");
+
 const baseProps = () => ({
   rows: [
-    { name: "食費", paymentKind: "debit" as const, selected: true },
-    { name: "あ".repeat(50), paymentKind: "external" as const, selected: false },
+    { name: "食費", budgetBoxId: 2, selected: true },
+    { name: "あ".repeat(50), budgetBoxId: 1, selected: false },
   ],
-  externalLabel: "とても長い外部払い手段名".padEnd(50, "あ"),
+  budgetBoxes: [
+    { id: 1, name: "昼ごはん" },
+    { id: 2, name: longBoxName },
+  ],
   alreadyRegisteredCount: 0,
   newName: "",
   addError: null,
@@ -17,7 +22,7 @@ const baseProps = () => ({
   bannerReload: false,
   submitting: false,
   onToggle: vi.fn(),
-  onPaymentKind: vi.fn(),
+  onBudgetBox: vi.fn(),
   onNewName: vi.fn(),
   onAdd: vi.fn(),
   onSubmit: vi.fn(),
@@ -27,7 +32,7 @@ const baseProps = () => ({
 });
 
 describe("CategorySetupView（初期カテゴリ登録の表示部品）", () => {
-  it("50 文字のカテゴリ名・外部払い名や再読込バナーを描画し、各操作を通知する", () => {
+  it("50 文字のカテゴリ名・枠名や再読込バナーを描画し、各操作を通知する", () => {
     const props = baseProps();
     render(
       <CategorySetupView
@@ -41,7 +46,14 @@ describe("CategorySetupView（初期カテゴリ登録の表示部品）", () =>
     expect(screen.getByRole("heading", { name: "支出のカテゴリを選んでください" })).toBeDefined();
     expect(screen.getByText("導入 2 / 3")).toBeDefined();
     expect(screen.getByText("あ".repeat(50))).toBeDefined();
-    expect(screen.getAllByRole("button", { name: props.externalLabel })).toHaveLength(2);
+    const lunchButtons = screen.getAllByRole("button", { name: "昼ごはん" });
+    expect(lunchButtons).toHaveLength(2);
+    expect(screen.getAllByRole("button", { name: longBoxName })).toHaveLength(2);
+
+    if (lunchButtons[0] !== undefined) {
+      fireEvent.click(lunchButtons[0]);
+    }
+    expect(props.onBudgetBox).toHaveBeenCalledWith(0, 1);
 
     fireEvent.click(screen.getByRole("button", { name: "最新の状態を読み込む" }));
     expect(props.onReload).toHaveBeenCalledTimes(1);

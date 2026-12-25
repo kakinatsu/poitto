@@ -1,4 +1,4 @@
-// 月次精算ウィザード Step 1〜4 の表示部品（要件 §5.3・§5.9、ui-design §6.6）
+// 月次精算ウィザード Step 1〜3 の表示部品（要件 §5.3・§5.9、ui-design §6.6）
 import { formatYen, parseYen } from "../format/yen";
 import { AccordionSection, SwitchRow } from "./controls";
 import { Badge, Banner } from "./feedback";
@@ -11,15 +11,10 @@ export type CostGroupLabelKey = "living" | "subscription" | "debt_minimum" | "ot
 export type Step2RowView =
   | {
       readonly key: string;
-      readonly kind: "pre_start";
-      readonly name: string;
-      readonly amountText: string;
-    }
-  | {
-      readonly key: string;
       readonly kind: "variable";
       readonly recurringCostId: number;
       readonly costGroup: CostGroupLabelKey;
+      readonly chargeDay: number;
       readonly name: string;
       readonly amountText: string;
       readonly previousAmount: number | null;
@@ -29,6 +24,7 @@ export type Step2RowView =
       readonly kind: "occasional";
       readonly recurringCostId: number;
       readonly costGroup: CostGroupLabelKey;
+      readonly chargeDay: number;
       readonly name: string;
       readonly enabled: boolean;
       readonly amountText: string;
@@ -40,6 +36,7 @@ export type Step2RowView =
       readonly ruleKind: "fixed" | "annual_reserve";
       readonly recurringCostId: number;
       readonly costGroup: CostGroupLabelKey;
+      readonly chargeDay: number;
       readonly name: string;
       readonly entryMode: "master" | "manual";
       readonly amountText: string;
@@ -110,7 +107,7 @@ export const Step1IncomeView = (props: Step1Props) => {
           label="臨時収入"
           placeholder="例：10,000"
           value={props.extraIncomeText}
-          hint="人から借りて補填した分や臨時収入があれば入力してください（0円〜1億円）。"
+          hint="返金や立替分の入金も、ここに入れてください（0円〜1億円）。"
           error={props.extraIncomeError}
           disabled={props.busy}
           onChange={props.onExtraIncomeChange}
@@ -144,7 +141,6 @@ type Step2Props = {
   readonly onFillVariablePrevious: (key: string, previousAmount: number) => void;
   readonly onResetMaster: (key: string) => void;
   readonly onToggleOccasional: (key: string, enabled: boolean) => void;
-  readonly onSetPreStartZero: () => void;
   readonly onAdhocNameChange: (text: string) => void;
   readonly onAdhocAmountChange: (text: string) => void;
   readonly onAddAdhoc: () => void;
@@ -156,10 +152,12 @@ const displayAdhocAmount = (amountText: string): string => {
   return parsed.ok ? formatYen(parsed.value) : `${amountText}円`;
 };
 
+/** 引き落とし日の小さな表示（例：27日）。引き落とし済みかどうかは尋ねない（ui-design §6.6） */
+const ChargeDay = ({ day }: { readonly day: number }) => (
+  <span className="text-muted text-xs tabular-nums">{`${day}日`}</span>
+);
+
 export const Step2CostsView = (props: Step2Props) => {
-  const preStartRow = props.rows.find(
-    (row): row is Extract<Step2RowView, { readonly kind: "pre_start" }> => row.kind === "pre_start",
-  );
   const variableRows = props.rows.filter(
     (row): row is Extract<Step2RowView, { readonly kind: "variable" }> => row.kind === "variable",
   );
@@ -176,10 +174,7 @@ export const Step2CostsView = (props: Step2Props) => {
   );
 
   const hasMasterRows =
-    preStartRow !== undefined ||
-    variableRows.length > 0 ||
-    occasionalRows.length > 0 ||
-    fixedOrAnnualRows.length > 0;
+    variableRows.length > 0 || occasionalRows.length > 0 || fixedOrAnnualRows.length > 0;
 
   return (
     <fieldset disabled={props.busy} className="flex min-w-0 flex-col gap-4">
@@ -194,49 +189,8 @@ export const Step2CostsView = (props: Step2Props) => {
             {props.unconfirmedCount === 0 ? "完了" : "要入力"}
           </Badge>
         </div>
-        <p className="text-muted text-xs">確定後の合計見込みは Step 5 の確認画面で表示されます。</p>
+        <p className="text-muted text-xs">確定後の見込みは Step 4 で表示されます。</p>
       </Card>
-
-      {preStartRow === undefined ? null : (
-        <section
-          className={`flex min-w-0 flex-col gap-3 rounded-card border p-4 ${
-            preStartRow.amountText.trim() === ""
-              ? "border-warning-border bg-warning-soft"
-              : "border-border bg-surface"
-          }`}
-        >
-          <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-            <h2 className="min-w-0 break-words font-bold text-base text-text">
-              {preStartRow.name}
-            </h2>
-            <Badge tone={preStartRow.amountText.trim() === "" ? "warning" : "success"}>
-              {preStartRow.amountText.trim() === "" ? "要入力" : "確定済み"}
-            </Badge>
-          </div>
-          <p className="text-sm text-text">
-            アプリを使い始める前のクレジットカード利用（Suica
-            のオートチャージを含む）のうち、まだ口座から引き落とされていない金額はいくらですか？
-          </p>
-          <AccordionSection title="分からないときの案内" defaultOpen={false}>
-            <p className="text-xs text-text">
-              カード会社のアプリに表示される「次回請求額」と「未確定の利用額」の合計を入力してください。利用開始後の利用分が混ざって多めになっても、余剰分が貯金に回らずメイン口座へ残るだけで支障はありません。反対に少なめに入力すると、引き落とし時にメイン口座が残高不足となるおそれがあります。
-            </p>
-            <p className="text-muted text-xs">
-              例：12月10日に利用を開始し、12月27日に初回精算を行う場合、1月10日に引き落とされるカード請求のうち
-              12月9日までの利用分を入力します。
-            </p>
-          </AccordionSection>
-          <YenField
-            label="使い始める前の利用分"
-            placeholder="例：15,000"
-            value={preStartRow.amountText}
-            error={props.rowErrors[preStartRow.key] ?? null}
-            disabled={props.busy}
-            quickActions={[{ label: "なし（0円）", onClick: props.onSetPreStartZero }]}
-            onChange={(text) => props.onAmountChange(preStartRow.key, text)}
-          />
-        </section>
-      )}
 
       {variableRows.length > 0 ? (
         <div className="flex min-w-0 flex-col gap-3">
@@ -257,6 +211,7 @@ export const Step2CostsView = (props: Step2Props) => {
                       {row.name}
                     </span>
                     <Badge tone="neutral">{COST_GROUP_LABELS[row.costGroup]}</Badge>
+                    <ChargeDay day={row.chargeDay} />
                   </div>
                   <Badge tone={unconfirmed ? "warning" : "success"}>
                     {unconfirmed ? "要入力" : "確定済み"}
@@ -300,7 +255,7 @@ export const Step2CostsView = (props: Step2Props) => {
                 ) : null}
                 <SwitchRow
                   label={row.name}
-                  description={row.enabled ? "今月の請求額を入力" : "今月なし（0円確定）"}
+                  description={`${row.chargeDay}日・${row.enabled ? "今月の請求額を入力" : "今月なし（0円確定）"}`}
                   checked={row.enabled}
                   disabled={props.busy}
                   onChange={(checked) => props.onToggleOccasional(row.key, checked)}
@@ -347,6 +302,7 @@ export const Step2CostsView = (props: Step2Props) => {
                   <Badge tone="neutral">
                     {row.ruleKind === "fixed" ? "毎月定額" : "年払い積立"}
                   </Badge>
+                  <ChargeDay day={row.chargeDay} />
                   {row.renewalReminder ? <Badge tone="warning">今月が更新月</Badge> : null}
                   {row.entryMode === "manual" ? <Badge tone="primary">手動変更</Badge> : null}
                 </div>
@@ -390,7 +346,7 @@ export const Step2CostsView = (props: Step2Props) => {
         <div className="flex flex-col gap-1">
           <h2 className="font-bold text-sm text-text">臨時固定費（任意）</h2>
           <p className="text-muted text-xs">
-            その月限りの単発の固定支出（冠婚葬祭や年払い不足分など）があれば追加してください。
+            その月限りの単発の固定支出（冠婚葬祭など）を追加します。今回の期間中に支払い済みのものを入れます。
           </p>
         </div>
 
@@ -456,171 +412,135 @@ export const Step2CostsView = (props: Step2Props) => {
   );
 };
 
-type Step3Props = {
-  readonly debitOpeningBalance: number;
-  readonly topUpTotal: number;
-  readonly debitRecordedTotal: number;
-  readonly debitTheoreticalBalance: number;
-  readonly actualBalanceStale: boolean;
-  readonly debitActualText: string;
-  readonly debitActualError: string | null;
-  readonly busy: boolean;
-  readonly onDebitActualChange: (text: string) => void;
-};
+export type BalancePlaceKey = "main" | "debit" | "suica" | "paypay" | "cash";
 
-export const Step3DebitView = (props: Step3Props) => (
-  <fieldset disabled={props.busy} className="flex min-w-0 flex-col gap-4">
-    {props.actualBalanceStale ? (
-      <Banner
-        tone="warning"
-        message="実残高の入力後にデビット支出または途中補充が変更されました。入れ直してください"
-      />
-    ) : null}
+const PLACE_LABELS = {
+  main: "メイン口座",
+  debit: "デビット口座",
+  suica: "Suica",
+  paypay: "PayPay",
+  cash: "現金",
+} as const satisfies Record<BalancePlaceKey, string>;
 
-    <Card variant="subtle">
-      <h2 className="font-bold text-sm text-text">参考：デビット理論残高の内訳</h2>
-      <dl className="flex flex-col gap-2 text-sm">
-        <div className="flex items-center justify-between gap-2">
-          <dt className="text-muted">開始残高</dt>
-          <dd className="font-medium text-text tabular-nums">
-            {formatYen(props.debitOpeningBalance)}
-          </dd>
-        </div>
-        <div className="flex items-center justify-between gap-2">
-          <dt className="text-muted">＋ 途中補充合計</dt>
-          <dd className="font-medium text-text tabular-nums">{formatYen(props.topUpTotal)}</dd>
-        </div>
-        <div className="flex items-center justify-between gap-2">
-          <dt className="text-muted">− デビット日次入力合計</dt>
-          <dd className="font-medium text-text tabular-nums">
-            {formatYen(props.debitRecordedTotal)}
-          </dd>
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-border pt-2">
-          <dt className="flex items-center gap-1.5 font-bold text-text">
-            <span>＝ デビット理論残高</span>
-            {props.debitTheoreticalBalance < 0 ? <Badge tone="danger">マイナス</Badge> : null}
-          </dt>
-          <dd
-            className={`font-bold text-base tabular-nums ${
-              props.debitTheoreticalBalance < 0 ? "text-danger" : "text-text"
-            }`}
-          >
-            {formatYen(props.debitTheoreticalBalance)}
-          </dd>
-        </div>
-      </dl>
-    </Card>
+const PLACE_ORDER = [
+  "main",
+  "debit",
+  "suica",
+  "paypay",
+  "cash",
+] as const satisfies readonly BalancePlaceKey[];
 
-    <Card>
-      <YenField
-        label="デビット口座の現在残高"
-        placeholder="例：18,000"
-        value={props.debitActualText}
-        hint="銀行アプリに表示されている精算時点の実残高を入力してください（0円〜1億円）。"
-        error={props.debitActualError}
-        disabled={props.busy}
-        onChange={props.onDebitActualChange}
-      />
-      <p className="text-muted text-xs">
-        入力した実残高との差額（未記録分・調整分）は自動で計算され、Step 5
-        の見込み確認で確認できます。
-      </p>
-    </Card>
-  </fieldset>
-);
+export type CardAmountKey = "billed" | "pending";
 
-type Step4CategoryBreakdown = {
-  readonly categoryId: number;
+export type Step3CardView = {
+  readonly cardId: number;
   readonly name: string;
-  readonly total: number;
+  /** 前に写した合計。2 つの額の内訳が分からないときだけ入る */
+  readonly savedTotal: number | null;
+  readonly billedText: string;
+  readonly pendingText: string;
+  readonly billedError: string | null;
+  readonly pendingError: string | null;
 };
 
-type Step4Props = {
-  readonly externalLabel: string;
-  readonly recordedTotal: number;
-  readonly byCategory: readonly Step4CategoryBreakdown[];
-  readonly confirmedActual: number | null;
-  readonly confirmedStale: boolean;
-  readonly externalActualText: string;
-  readonly externalActualError: string | null;
+type Step3Props = {
+  readonly places: Readonly<Record<BalancePlaceKey, string>>;
+  readonly placeErrors: Readonly<Partial<Record<BalancePlaceKey, string>>>;
+  readonly cards: readonly Step3CardView[];
+  readonly stale: boolean;
+  readonly cardsChanged: boolean;
   readonly busy: boolean;
-  readonly onConfirmRecorded: () => void;
-  readonly onExternalActualChange: (text: string) => void;
-  readonly onConfirmEdited: () => void;
+  readonly onPlaceChange: (place: BalancePlaceKey, text: string) => void;
+  readonly onCardChange: (cardId: number, field: CardAmountKey, text: string) => void;
 };
 
-export const Step4ExternalView = (props: Step4Props) => (
+/** Step 3「残高を写す」（要件 §5.3-3、ui-design §6.6）。計算結果はここでは出さない */
+export const Step3BalancesView = (props: Step3Props) => (
   <fieldset disabled={props.busy} className="flex min-w-0 flex-col gap-4">
-    {props.confirmedStale ? (
+    <Banner
+      tone="warning"
+      title="振替をする前に写してください"
+      message="振替の後に写すと、その額が記録漏れに見えます。"
+    />
+    {props.stale ? (
       <Banner
         tone="warning"
-        message="確認後に外部払いの日次入力が変更されました。最新の合計を確認し直してください。"
+        message="残高を写したあとに支出が変更されました。今の残高を写し直してください。"
+      />
+    ) : null}
+    {props.cardsChanged ? (
+      <Banner
+        tone="warning"
+        message="カードが追加・アーカイブされました。カードの欄を確かめてください。"
       />
     ) : null}
 
     <Card>
-      <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-        <span className="min-w-0 break-words font-medium text-muted text-sm">
-          {`${props.externalLabel} の日次入力合計`}
-        </span>
-        {props.confirmedActual !== null && !props.confirmedStale ? (
-          <Badge tone="success">{`確定済み：${formatYen(props.confirmedActual)}`}</Badge>
-        ) : null}
+      <div className="flex flex-col gap-1">
+        <h2 className="font-bold text-sm text-text">今の残高</h2>
+        <p className="text-muted text-xs">
+          銀行アプリなどに出ている今の残高を写します。使っていない場所は 0 円のままで構いません。
+        </p>
       </div>
-      <p className="font-bold text-hero text-text tabular-nums wrap-anywhere">
-        {formatYen(props.recordedTotal)}
-      </p>
-
-      <div className="flex flex-col gap-2 border-t border-border pt-3">
-        <h2 className="font-bold text-xs text-muted">カテゴリ別内訳（参考）</h2>
-        {props.byCategory.length === 0 ? (
-          <p className="text-muted text-xs">このサイクルの記録はありません（0円）。</p>
-        ) : (
-          <ul className="flex flex-col gap-1.5">
-            {props.byCategory.map((item) => (
-              <li
-                key={item.categoryId}
-                className="flex min-w-0 items-baseline justify-between gap-2 text-sm"
-              >
-                <span className="min-w-0 flex-1 break-words text-text">{item.name}</span>
-                <span className="shrink-0 font-medium text-text tabular-nums">
-                  {formatYen(item.total)}
-                </span>
-              </li>
-            ))}
-          </ul>
-        )}
-      </div>
-
-      <button
-        type="button"
-        disabled={props.busy}
-        onClick={props.onConfirmRecorded}
-        className="min-h-11 w-full break-words rounded-control bg-primary px-4 py-2 font-bold text-on-primary text-sm tabular-nums disabled:opacity-50"
-      >
-        {`この金額（${formatYen(props.recordedTotal)}）で確定`}
-      </button>
+      {PLACE_ORDER.map((place) => (
+        <YenField
+          key={place}
+          label={PLACE_LABELS[place]}
+          placeholder="0"
+          value={props.places[place]}
+          error={props.placeErrors[place] ?? null}
+          disabled={props.busy}
+          onChange={(text) => props.onPlaceChange(place, text)}
+        />
+      ))}
     </Card>
 
-    <AccordionSection
-      title="実際の利用額とズレがある場合は修正"
-      defaultOpen={props.confirmedActual !== null && props.confirmedActual !== props.recordedTotal}
-    >
-      <YenField
-        label={`${props.externalLabel} の実際の利用額`}
-        placeholder="例：12,000"
-        value={props.externalActualText}
-        hint="実際の利用額とズレがある場合のみ入力してください（0円〜1兆円）。"
-        error={props.externalActualError}
-        disabled={props.busy}
-        onChange={props.onExternalActualChange}
-      />
-      <div className="flex">
-        <Button variant="secondary" disabled={props.busy} onClick={props.onConfirmEdited}>
-          修正した金額で確定
-        </Button>
+    <Card>
+      <div className="flex flex-col gap-1">
+        <h2 className="font-bold text-sm text-text">カードの未払い</h2>
+        <p className="text-muted text-xs">
+          カード会社のアプリに出ている「次回請求額」と「未確定の利用額」を、それぞれそのまま入れます。足し算はアプリがします。
+        </p>
       </div>
-    </AccordionSection>
+      {props.cards.length === 0 ? (
+        <p className="text-muted text-sm">使っているカードはありません。</p>
+      ) : (
+        <ul className="flex min-w-0 flex-col gap-3">
+          {props.cards.map((card) => (
+            <li
+              key={card.cardId}
+              className="min-w-0 rounded-control border border-border bg-surface-subtle p-3"
+            >
+              <fieldset className="flex min-w-0 flex-col gap-3">
+                <legend className="mb-3 max-w-full break-words font-bold text-sm text-text">
+                  {card.name}
+                </legend>
+                {card.savedTotal === null ? null : (
+                  <p className="text-muted text-xs">
+                    {`前に写した合計は ${formatYen(card.savedTotal)} です。変わっていなければ、2 つとも空欄のままで構いません。直すときは、2 つとも入れ直してください。`}
+                  </p>
+                )}
+                <YenField
+                  label="次回請求額"
+                  {...(card.savedTotal === null ? { placeholder: "0" } : {})}
+                  value={card.billedText}
+                  error={card.billedError}
+                  disabled={props.busy}
+                  onChange={(text) => props.onCardChange(card.cardId, "billed", text)}
+                />
+                <YenField
+                  label="未確定の利用額"
+                  {...(card.savedTotal === null ? { placeholder: "0" } : {})}
+                  value={card.pendingText}
+                  error={card.pendingError}
+                  disabled={props.busy}
+                  onChange={(text) => props.onCardChange(card.cardId, "pending", text)}
+                />
+              </fieldset>
+            </li>
+          ))}
+        </ul>
+      )}
+    </Card>
   </fieldset>
 );

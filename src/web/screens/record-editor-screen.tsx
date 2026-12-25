@@ -7,6 +7,7 @@ import { ConfirmDialog } from "../ui/dialog";
 import { Banner } from "../ui/feedback";
 import { DateField, YenField } from "../ui/fields";
 import { Button, ErrorText, TextField } from "../ui/parts";
+import { PointsField } from "../ui/points-field";
 import { UnavailableView } from "../ui/status-view";
 
 export const RecordFailure = ({
@@ -51,6 +52,7 @@ type Props = {
   row: RecordRow;
   dashboard: DashboardData;
   categories: readonly ActiveCategory[];
+  settlementStep3Done: boolean;
   onDone: () => void;
   onTransition: (to: string) => void;
   onReload: () => void;
@@ -61,6 +63,7 @@ export const RecordEditorScreen = ({
   visible = true,
   dashboard,
   categories,
+  settlementStep3Done,
   onDone,
   onTransition,
   onReload,
@@ -86,8 +89,17 @@ export const RecordEditorScreen = ({
     return failure;
   return (
     <>
+      {settlementStep3Done ? (
+        <Banner tone="warning" message="精算中です。変更すると、残高を写し直す必要があります" />
+      ) : null}
       {form.failure?.pattern === "banner" ? failure : null}
       <YenField label="金額" value={form.amount} onChange={form.setAmount} disabled={form.busy} />
+      <PointsField
+        value={form.points}
+        paidAmount={form.paidAmount}
+        disabled={form.busy}
+        onChange={form.setPoints}
+      />
       <ChipGroup
         legend="カテゴリ"
         options={categories

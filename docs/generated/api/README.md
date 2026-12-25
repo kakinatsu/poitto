@@ -11,8 +11,10 @@
 
 - [POST /api/shortcut/expenses](#scalar-operation-post-apishortcutexpenses)
 - [GET /api/statement](#scalar-operation-get-apistatement)
+- [GET /api/push-subscriptions/public-key](#scalar-operation-get-apipush-subscriptionspublic-key)
 - [POST /api/push-subscriptions](#scalar-operation-post-apipush-subscriptions)
 - [DELETE /api/push-subscriptions](#scalar-operation-delete-apipush-subscriptions)
+- [GET /api/setup/first-cycle](#scalar-operation-get-apisetupfirst-cycle)
 - [POST /api/setup](#scalar-operation-post-apisetup)
 - [GET /api/budget-boxes](#scalar-operation-get-apibudget-boxes)
 - [PUT /api/budget-boxes](#scalar-operation-put-apibudget-boxes)
@@ -27,6 +29,7 @@
 - [GET /api/dashboard](#scalar-operation-get-apidashboard)
 - [GET /api/recurring-costs](#scalar-operation-get-apirecurring-costs)
 - [PUT /api/recurring-costs](#scalar-operation-put-apirecurring-costs)
+- [GET /api/recurring-costs/markdown](#scalar-operation-get-apirecurring-costsmarkdown)
 - [GET /api/settings](#scalar-operation-get-apisettings)
 - [PUT /api/settings](#scalar-operation-put-apisettings)
 - [POST /api/settlement/draft/complete](#scalar-operation-post-apisettlementdraftcomplete)
@@ -156,6 +159,40 @@ no additional properties
 
 - **`error` (required)**: [ApiError](#scalar-schema-apierror)
 
+<a id="scalar-operation-get-apipush-subscriptionspublic-key"></a>
+
+### 端末で購読するときに使う VAPID の公開鍵を返す
+
+- **Method:** `GET`
+- **Path:** `/api/push-subscriptions/public-key`
+- **Operation ID:** `getApiPushSubscriptionsPublicKey`
+
+#### Responses
+
+##### 200 公開鍵。未登録か形が正しくなければ null
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`publicKey` (required)**: `string | null`, pattern: `^B[A-Za-z0-9_-]{86}$`
+
+##### 500 想定外の失敗（type は InternalError）
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`error` (required)**: [ApiError](#scalar-schema-apierror)
+
+##### 4XX 要求の不備・対象がない・競合など（種類と状態コードは domain-design §8）
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`error` (required)**: [ApiError](#scalar-schema-apierror)
+
 <a id="scalar-operation-post-apipush-subscriptions"></a>
 
 ### プッシュ通知の購読を登録する
@@ -219,6 +256,47 @@ no additional properties
 #### Responses
 
 ##### 204 削除した
+
+##### 500 想定外の失敗（type は InternalError）
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`error` (required)**: [ApiError](#scalar-schema-apierror)
+
+##### 4XX 要求の不備・対象がない・競合など（種類と状態コードは domain-design §8）
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`error` (required)**: [ApiError](#scalar-schema-apierror)
+
+<a id="scalar-operation-get-apisetupfirst-cycle"></a>
+
+### 初回サイクルの今日・目安日・日数
+
+- **Method:** `GET`
+- **Path:** `/api/setup/first-cycle`
+- **Operation ID:** `getApiSetupFirstCycle`
+
+#### Query parameters
+
+- **`payday` (required)**: `string`, pattern: `^[1-9][0-9]?$`
+
+#### Responses
+
+##### 200 今セットアップしたときの初回サイクル
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`days` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+- **`settlementTargetDate` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
+- **`today` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
+- **`weekdays` (required)**: `integer`, minimum: `0`, maximum: `9007199254740991`
 
 ##### 500 想定外の失敗（type は InternalError）
 
@@ -751,25 +829,30 @@ no additional properties
   **One of:**
   - `object`, no additional properties
     - **`budgetBoxId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+    - **`carriedOver` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
     - **`cycleAmount` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
-    - **`cycleRemaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
     - **`dailyAmount` (required)**: `integer`, minimum: `0`, maximum: `100000000`
     - **`kind` (required)**: `string`, const: `"weekday"`
     - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+    - **`overflowToday` (required)**: `object | null`, no additional properties
+      - **`amount` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+      - **`fromBoxName` (required)**: `string`, minLength: `1`, maxLength: `50`
     - **`today` (required)**
 
       **One of:**
       - `object`, no additional properties
         - **`kind` (required)**: `string`, const: `"weekday"`
-        - **`remaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+        - **`remaining` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
       - `object`, no additional properties
         - **`kind` (required)**: `string`, const: `"not_weekday"`
   - `object`, no additional properties
     - **`budgetBoxId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
     - **`cycleAmount` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
     - **`cycleRemaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+    - **`dailyGuide` (required)**: `integer | null`, minimum: `0`, maximum: `9007199254740991`
     - **`kind` (required)**: `string`, const: `"period"`
     - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+    - **`overflowReceived` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
     - **`weekAllowance` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
     - **`weekRemaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
 - **`expense` (required)**: `object`, no additional properties
@@ -910,25 +993,30 @@ no additional properties
   **One of:**
   - `object`, no additional properties
     - **`budgetBoxId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+    - **`carriedOver` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
     - **`cycleAmount` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
-    - **`cycleRemaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
     - **`dailyAmount` (required)**: `integer`, minimum: `0`, maximum: `100000000`
     - **`kind` (required)**: `string`, const: `"weekday"`
     - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+    - **`overflowToday` (required)**: `object | null`, no additional properties
+      - **`amount` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+      - **`fromBoxName` (required)**: `string`, minLength: `1`, maxLength: `50`
     - **`today` (required)**
 
       **One of:**
       - `object`, no additional properties
         - **`kind` (required)**: `string`, const: `"weekday"`
-        - **`remaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+        - **`remaining` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
       - `object`, no additional properties
         - **`kind` (required)**: `string`, const: `"not_weekday"`
   - `object`, no additional properties
     - **`budgetBoxId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
     - **`cycleAmount` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
     - **`cycleRemaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+    - **`dailyGuide` (required)**: `integer | null`, minimum: `0`, maximum: `9007199254740991`
     - **`kind` (required)**: `string`, const: `"period"`
     - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+    - **`overflowReceived` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
     - **`weekAllowance` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
     - **`weekRemaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
 - **`cycleId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
@@ -1127,6 +1215,40 @@ no additional properties
     - **`kind` (required)**: `string`, const: `"occasional"`
     - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
     - **`referenceAmount` (required)**: `integer | null`, minimum: `0`, maximum: `100000000`
+
+##### 500 想定外の失敗（type は InternalError）
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`error` (required)**: [ApiError](#scalar-schema-apierror)
+
+##### 4XX 要求の不備・対象がない・競合など（種類と状態コードは domain-design §8）
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`error` (required)**: [ApiError](#scalar-schema-apierror)
+
+<a id="scalar-operation-get-apirecurring-costsmarkdown"></a>
+
+### 定期支出マスタを Markdown で出力する
+
+- **Method:** `GET`
+- **Path:** `/api/recurring-costs/markdown`
+- **Operation ID:** `getApiRecurringCostsMarkdown`
+
+#### Responses
+
+##### 200 定期支出マスタの Markdown
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`markdown` (required)**: `string`, minLength: `1`
 
 ##### 500 想定外の失敗（type は InternalError）
 
@@ -1446,6 +1568,13 @@ no additional properties
 
   **One of:**
   - `object`, no additional properties
+    - **`chargesToday` (required)**: `array`
+
+      **Items:**
+
+      no additional properties
+      - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+      - **`recurringCostId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
     - **`kind` (required)**: `string`, const: `"ready"`
     - **`needsUnrecordedConfirmation` (required)**: `boolean`
     - **`result` (required)**: `object`, no additional properties
@@ -1663,6 +1792,13 @@ no additional properties
 
   **One of:**
   - `object`, no additional properties
+    - **`chargesToday` (required)**: `array`
+
+      **Items:**
+
+      no additional properties
+      - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+      - **`recurringCostId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
     - **`kind` (required)**: `string`, const: `"ready"`
     - **`needsUnrecordedConfirmation` (required)**: `boolean`
     - **`result` (required)**: `object`, no additional properties
@@ -1886,6 +2022,13 @@ no additional properties
 
   **One of:**
   - `object`, no additional properties
+    - **`chargesToday` (required)**: `array`
+
+      **Items:**
+
+      no additional properties
+      - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+      - **`recurringCostId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
     - **`kind` (required)**: `string`, const: `"ready"`
     - **`needsUnrecordedConfirmation` (required)**: `boolean`
     - **`result` (required)**: `object`, no additional properties
@@ -2154,6 +2297,13 @@ no additional properties
 
   **One of:**
   - `object`, no additional properties
+    - **`chargesToday` (required)**: `array`
+
+      **Items:**
+
+      no additional properties
+      - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+      - **`recurringCostId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
     - **`kind` (required)**: `string`, const: `"ready"`
     - **`needsUnrecordedConfirmation` (required)**: `boolean`
     - **`result` (required)**: `object`, no additional properties

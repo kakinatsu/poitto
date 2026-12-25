@@ -1,11 +1,11 @@
 // 精算ハブ＆履歴一覧画面（/settlements、要件 §5.3-6・§5.6、ui-design §6.7）
-import { formatInstantDate, formatShortDate } from "../format/date";
+import { formatSettlementTitle, formatShortDate } from "../format/date";
 import { formatSignedYen } from "../format/yen";
 import { ConfirmDialog } from "./dialog";
 import { Badge, Banner, EmptyState } from "./feedback";
 import { ChevronRightIcon } from "./icons";
 import { Button, Card } from "./parts";
-import type { SweepAllocationView } from "./settlement-summary-view";
+import { type SweepAllocationView, sweepTone } from "./settlement-summary-view";
 import { type ChecklistTransferItem, SettlementTransferList } from "./settlement-transfer-list";
 import { AppShell, type NavTab } from "./shell";
 
@@ -13,6 +13,8 @@ export type SettlementHubHistoryItem = {
   readonly id: number;
   readonly cycleId: number;
   readonly completedAt: string;
+  readonly payMonth: { readonly year: number; readonly month: number } | null;
+  readonly unrecordedAmount: number;
   readonly totalSweep: number;
   readonly allocationKind: SweepAllocationView["kind"];
   readonly transfers: readonly ChecklistTransferItem[];
@@ -45,29 +47,12 @@ type Props = {
   readonly onReload: () => void;
 };
 
-const sweepTone = (
-  totalSweep: number,
-  allocationKind: SweepAllocationView["kind"],
-): {
-  readonly label: string;
-  readonly badgeTone: "danger" | "success" | "neutral";
-  readonly textClass: string;
-} => {
-  if (allocationKind === "deficit" || totalSweep < 0) {
-    return { label: "赤字補填", badgeTone: "danger", textClass: "text-danger" };
-  }
-  if (totalSweep > 0) {
-    return { label: "余剰配分", badgeTone: "success", textClass: "text-success" };
-  }
-  return { label: "収支ゼロ", badgeTone: "neutral", textClass: "text-text" };
-};
-
 const clampWizardStep = (step: number): number => {
   if (step < 1) {
     return 1;
   }
-  if (step > 6) {
-    return 6;
+  if (step > 5) {
+    return 5;
   }
   return step;
 };
@@ -138,7 +123,7 @@ export const SettlementHubView = (props: Props) => {
           </div>
           <p className="text-muted text-sm tabular-nums">
             {clampedDraftStep !== null
-              ? `Step ${clampedDraftStep} / 6 まで入力済みです。続きから精算を再開できます（精算目安 ${shortTarget}）。`
+              ? `Step ${clampedDraftStep} / 5 まで進んでいます。続きから精算を再開できます（精算目安 ${shortTarget}）。`
               : props.settlementDue
                 ? `精算時期です（目安 ${shortTarget}）。今月の精算を進められます。`
                 : `精算目安は ${shortTarget} です。必要なときはいつでも精算を始められます。`}
@@ -150,7 +135,7 @@ export const SettlementHubView = (props: Props) => {
             className="min-h-11 w-full break-words rounded-control bg-primary px-4 py-2 font-bold text-on-primary text-sm tabular-nums disabled:opacity-50"
           >
             {clampedDraftStep !== null
-              ? `下書きから再開する（Step ${clampedDraftStep} / 6）`
+              ? `下書きから再開する（Step ${clampedDraftStep} / 5）`
               : "今月の精算をはじめる"}
           </button>
         </Card>
@@ -166,7 +151,10 @@ export const SettlementHubView = (props: Props) => {
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-control bg-surface-subtle p-3">
               <div className="flex min-w-0 flex-1 flex-col gap-0.5">
                 <span className="font-bold text-sm text-text tabular-nums">
-                  {`${formatInstantDate(latest.completedAt)} 確定の精算`}
+                  {formatSettlementTitle(latest.payMonth, latest.completedAt)}
+                </span>
+                <span className="text-sm text-text tabular-nums">
+                  {`記録漏れ ${formatSignedYen(latest.unrecordedAmount)}`}
                 </span>
                 <span className="text-sm text-text tabular-nums">
                   {"総スイープ額 "}
@@ -199,7 +187,7 @@ export const SettlementHubView = (props: Props) => {
 
             <div className="flex flex-col gap-2 border-t border-border pt-3">
               <p className="text-muted text-xs">
-                次のサイクルに支出や途中補充をまだ記録していない場合に限り、直近の精算を取り消して下書きへ戻せます。
+                次のサイクルに支出をまだ記録していない場合に限り、直近の精算を取り消して下書きへ戻せます。
               </p>
               <div className="flex">
                 <Button
@@ -240,12 +228,15 @@ export const SettlementHubView = (props: Props) => {
                       <div className="flex min-w-0 flex-1 flex-col gap-1">
                         <div className="flex flex-wrap items-center gap-1.5">
                           <span className="font-bold text-sm text-text tabular-nums">
-                            {`${formatInstantDate(item.completedAt)} 確定の精算`}
+                            {formatSettlementTitle(item.payMonth, item.completedAt)}
                           </span>
                           {index === 0 ? <Badge tone="primary">最新</Badge> : null}
                           <Badge tone={tone.badgeTone}>{tone.label}</Badge>
                           <HistoryTransferBadge transfers={item.transfers} />
                         </div>
+                        <span className="text-muted text-xs tabular-nums">
+                          {`記録漏れ ${formatSignedYen(item.unrecordedAmount)}`}
+                        </span>
                       </div>
                       <div className="flex shrink-0 items-center gap-2">
                         <span className={`font-bold text-base tabular-nums ${tone.textClass}`}>

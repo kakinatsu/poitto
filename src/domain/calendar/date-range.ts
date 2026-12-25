@@ -33,6 +33,11 @@ export const DateRange = {
 
   contains: (range: DateRange, date: PlainDate): boolean => range.from <= date && date <= range.to,
 
+  /** 範囲の日を、古い順に並べる。空の範囲なら空 */
+  days: (range: DateRange): readonly PlainDate[] =>
+    // どの日も from 以上 to 以下なので、PlainDate の範囲の外に出ない。Array.from は負の長さを 0 とみなす
+    Array.from({ length: range.to - range.from + 1 }, (_, i) => (range.from + i) as PlainDate),
+
   /** 範囲の日が属する月を、古い順に並べる。空の範囲なら空 */
   months: (range: DateRange): readonly PlainMonth[] => {
     if (range.from > range.to) {

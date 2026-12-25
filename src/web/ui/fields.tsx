@@ -118,6 +118,7 @@ export const DateField = ({
       <label htmlFor={inputId} className="font-medium text-sm text-text">
         {label}
       </label>
+      {/* iOS の Safari は標準の見た目の日付入力を content-box にし、余白の分だけ枠からはみ出させるので、見た目を外す */}
       <input
         id={inputId}
         type="date"
@@ -128,7 +129,7 @@ export const DateField = ({
         aria-invalid={error !== null}
         aria-describedby={describedBy === "" ? undefined : describedBy}
         onChange={(event) => onChange(event.target.value)}
-        className={`min-h-11 w-full min-w-0 rounded-control border bg-surface px-3 py-2 text-base text-text tabular-nums disabled:bg-surface-subtle disabled:opacity-50 ${
+        className={`min-h-11 appearance-none w-full min-w-0 rounded-control border bg-surface px-3 py-2 text-base text-text tabular-nums disabled:bg-surface-subtle disabled:opacity-50 ${
           error !== null ? "border-danger" : "border-border-strong"
         }`}
       />

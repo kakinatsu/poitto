@@ -1,10 +1,10 @@
 // 精算詳細画面（/settlements/:id、要件 §5.6、ui-design §6.7）。個別 ID 画面には取り消しボタンを置かない
-import { formatInstantDate } from "../format/date";
+import { formatSettlementTitle } from "../format/date";
 import { formatSignedYen, formatYen } from "../format/yen";
 import { Badge, Banner } from "./feedback";
 import { Card } from "./parts";
 import type { CostGroupLabelKey } from "./settlement-steps-view";
-import type { SweepAllocationView } from "./settlement-summary-view";
+import { type SweepAllocationView, sweepTone } from "./settlement-summary-view";
 import { type ChecklistTransferItem, SettlementTransferList } from "./settlement-transfer-list";
 import { FocusShell } from "./shell";
 
@@ -15,8 +15,7 @@ export type ConfirmedCostLineSourceView =
       readonly ruleKind: "fixed" | "annual_reserve" | "variable" | "occasional";
       readonly costGroup: CostGroupLabelKey;
     }
-  | { readonly kind: "adhoc" }
-  | { readonly kind: "pre_start" };
+  | { readonly kind: "adhoc" };
 
 export type ConfirmedCostLineView = {
   readonly source: ConfirmedCostLineSourceView;
@@ -24,27 +23,39 @@ export type ConfirmedCostLineView = {
   readonly amount: number;
 };
 
+/** 写した残高一式（要件 §5.3-3） */
+export type SettlementBalancesView = {
+  readonly main: number;
+  readonly debit: number;
+  readonly suica: number;
+  readonly paypay: number;
+  readonly cash: number;
+  readonly cards: readonly {
+    readonly cardId: number;
+    readonly name: string;
+    readonly unpaid: number;
+  }[];
+};
+
 export type SettlementDetailViewData = {
   readonly id: number;
-  readonly cycleId: number;
   readonly completedAt: string;
+  readonly payMonth: { readonly year: number; readonly month: number } | null;
   readonly input: {
     readonly salary: number;
     readonly extraIncome: number;
     readonly extraIncomeMemo: string | null;
     readonly costLines: readonly ConfirmedCostLineView[];
-    readonly debitActualBalance: number;
-    readonly externalRecordedTotal: number;
-    readonly externalActual: number;
+    readonly balances: SettlementBalancesView;
     readonly nextVariableBudget: number;
   };
   readonly result: {
-    readonly debitSpent: number;
+    readonly netBalance: number;
+    readonly expectedNetBalance: number;
     readonly unrecordedAmount: number;
-    readonly mainSurplus: number;
-    readonly variableSurplus: number;
     readonly totalSweep: number;
-    readonly debitRefill: number;
+    readonly mainRequired: number;
+    readonly mainRemaining: number;
     readonly allocation: SweepAllocationView;
   };
   readonly transfers: readonly ChecklistTransferItem[];
@@ -52,30 +63,12 @@ export type SettlementDetailViewData = {
 
 type Props = {
   readonly settlement: SettlementDetailViewData;
-  readonly externalLabel: string;
   readonly checkingTransferId: number | null;
   readonly bannerError: string | null;
   readonly bannerReload: boolean;
   readonly onToggleTransfer: (transferId: number, checked: boolean) => void;
   readonly onBack: () => void;
   readonly onReload: () => void;
-};
-
-const sweepTone = (
-  totalSweep: number,
-  allocationKind: SweepAllocationView["kind"],
-): {
-  readonly label: string;
-  readonly badgeTone: "danger" | "success" | "neutral";
-  readonly textClass: string;
-} => {
-  if (allocationKind === "deficit" || totalSweep < 0) {
-    return { label: "赤字補填", badgeTone: "danger", textClass: "text-danger" };
-  }
-  if (totalSweep > 0) {
-    return { label: "余剰配分", badgeTone: "success", textClass: "text-success" };
-  }
-  return { label: "収支ゼロ", badgeTone: "neutral", textClass: "text-text" };
 };
 
 const ruleKindLabel = (
@@ -112,8 +105,6 @@ const costLineBadges = (source: ConfirmedCostLineSourceView): readonly string[] 
       return [ruleKindLabel(source.ruleKind), costGroupLabel(source.costGroup)];
     case "adhoc":
       return ["臨時固定費"];
-    case "pre_start":
-      return ["使い始める前の利用分"];
   }
 };
 
@@ -125,9 +116,7 @@ const keyCostLines = (
     const base =
       line.source.kind === "recurring_cost"
         ? `rc-${line.source.recurringCostId}`
-        : line.source.kind === "pre_start"
-          ? "pre_start"
-          : `adhoc-${line.name}-${line.amount}`;
+        : `adhoc-${line.name}-${line.amount}`;
     const seen = counts.get(base) ?? 0;
     counts.set(base, seen + 1);
     return { key: seen === 0 ? base : `${base}-${seen}`, line };
@@ -140,14 +129,11 @@ export const SettlementDetailView = (props: Props) => {
   const doneCount = settlement.transfers.filter((item) => item.checkedAt !== null).length;
   const totalCount = settlement.transfers.length;
   const extraRepayTransfer = settlement.transfers.find((item) => item.kind === "extra_repayment");
-  const externalEdited = settlement.input.externalActual !== settlement.input.externalRecordedTotal;
+  const title = formatSettlementTitle(settlement.payMonth, settlement.completedAt);
+  const { balances } = settlement.input;
 
   return (
-    <FocusShell
-      title={`${formatInstantDate(settlement.completedAt)} 確定の精算`}
-      backLabel="精算"
-      onBack={props.onBack}
-    >
+    <FocusShell title={title} backLabel="精算" onBack={props.onBack}>
       {props.bannerError === null ? null : (
         <Banner
           tone="danger"
@@ -161,9 +147,7 @@ export const SettlementDetailView = (props: Props) => {
       {/* 1. 総スイープ額・配分サマリ */}
       <Card>
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <span className="text-muted text-xs tabular-nums">
-            {`${formatInstantDate(settlement.completedAt)} 確定`}
-          </span>
+          <span className="text-muted text-xs">総スイープ額</span>
           <Badge tone={tone.badgeTone}>{tone.label}</Badge>
         </div>
         <p className={`font-bold text-hero tabular-nums wrap-anywhere ${tone.textClass}`}>
@@ -209,7 +193,7 @@ export const SettlementDetailView = (props: Props) => {
           ) : null}
         </div>
         <p className="text-muted text-xs">
-          チェック状態は自動で保存されるため、銀行アプリと往復しても保持されます。
+          チェックはすぐに保存されるので、銀行アプリと行き来しても消えません。
         </p>
         <SettlementTransferList
           mode="checklist"
@@ -219,64 +203,55 @@ export const SettlementDetailView = (props: Props) => {
         />
       </Card>
 
-      {/* 3. 計算結果 */}
+      {/* 3. 計算結果（API の値をそのまま表示する。ui-design §7.2） */}
       <Card>
         <h2 className="font-bold text-sm text-text">計算結果</h2>
         <dl className="flex flex-col gap-2 text-sm">
           <div className="flex items-baseline justify-between gap-2">
-            <dt className="text-muted">メイン口座の余り</dt>
-            <dd
-              className={`font-medium tabular-nums ${
-                settlement.result.mainSurplus < 0 ? "text-danger" : "text-text"
-              }`}
-            >
-              {formatSignedYen(settlement.result.mainSurplus)}
-            </dd>
-          </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <dt className="text-muted">変動費の余り</dt>
-            <dd
-              className={`font-medium tabular-nums ${
-                settlement.result.variableSurplus < 0 ? "text-danger" : "text-text"
-              }`}
-            >
-              {formatSignedYen(settlement.result.variableSurplus)}
-            </dd>
-          </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <dt className="text-muted">デビット支払い実績</dt>
+            <dt className="text-muted">正味残高（写した残高から）</dt>
             <dd className="font-medium text-text tabular-nums">
-              {formatYen(settlement.result.debitSpent)}
+              {formatSignedYen(settlement.result.netBalance)}
+            </dd>
+          </div>
+          <div className="flex items-baseline justify-between gap-2">
+            <dt className="text-muted">見込み</dt>
+            <dd className="font-medium text-text tabular-nums">
+              {formatSignedYen(settlement.result.expectedNetBalance)}
             </dd>
           </div>
           <div className="flex flex-wrap items-baseline justify-between gap-2">
             <dt className="flex min-w-0 flex-wrap items-center gap-1.5 text-muted">
-              <span>未記録分</span>
-              {settlement.result.unrecordedAmount < 0 ? <Badge tone="neutral">調整分</Badge> : null}
+              <span>記録漏れ</span>
+              {settlement.result.unrecordedAmount < 0 ? (
+                <Badge tone="warning">マイナス</Badge>
+              ) : null}
             </dt>
             <dd className="shrink-0 font-medium text-text tabular-nums">
               {formatSignedYen(settlement.result.unrecordedAmount)}
             </dd>
           </div>
-          <div className="flex items-baseline justify-between gap-2 border-t border-border pt-2">
-            <dt className="text-muted">来月の変動費枠</dt>
+          <div className="flex items-baseline justify-between gap-2">
+            <dt className="text-muted">総スイープ額</dt>
             <dd className="font-medium text-text tabular-nums">
-              {formatYen(settlement.input.nextVariableBudget)}
+              {formatSignedYen(settlement.result.totalSweep)}
             </dd>
           </div>
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <dt className="flex min-w-0 flex-wrap items-center gap-1.5 text-muted">
-              <span>デビット口座への来月補充額</span>
-              {settlement.result.debitRefill < 0 ? <Badge tone="warning">余剰回収</Badge> : null}
-            </dt>
-            <dd className="shrink-0 font-bold text-text tabular-nums">
-              {formatSignedYen(settlement.result.debitRefill)}
+          <div className="flex items-baseline justify-between gap-2">
+            <dt className="text-muted">メイン口座に必要な額</dt>
+            <dd className="font-medium text-text tabular-nums">
+              {formatYen(settlement.result.mainRequired)}
+            </dd>
+          </div>
+          <div className="flex items-baseline justify-between gap-2">
+            <dt className="text-muted">メイン口座に残る額</dt>
+            <dd className="font-medium text-text tabular-nums">
+              {formatSignedYen(settlement.result.mainRemaining)}
             </dd>
           </div>
         </dl>
       </Card>
 
-      {/* 4. 確定時の入力スナップショット */}
+      {/* 4. 確定時の入力 */}
       <Card>
         <h2 className="font-bold text-sm text-text">確定時の入力</h2>
         <dl className="flex flex-col gap-2 text-sm">
@@ -301,30 +276,7 @@ export const SettlementDetailView = (props: Props) => {
             </div>
           ) : null}
           <div className="flex items-baseline justify-between gap-2">
-            <dt className="text-muted">デビット精算時実残高</dt>
-            <dd className="font-medium text-text tabular-nums">
-              {formatYen(settlement.input.debitActualBalance)}
-            </dd>
-          </div>
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <dt className="flex min-w-0 flex-wrap items-center gap-1.5 text-muted">
-              <span className="break-words">{`${props.externalLabel} 実績`}</span>
-              {externalEdited ? <Badge tone="warning">修正あり</Badge> : null}
-            </dt>
-            <dd className="shrink-0 font-medium text-text tabular-nums">
-              {formatYen(settlement.input.externalActual)}
-            </dd>
-          </div>
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <dt className="break-words text-muted text-xs">
-              {`（参考：${props.externalLabel} 日次入力合計）`}
-            </dt>
-            <dd className="shrink-0 text-muted text-xs tabular-nums">
-              {formatYen(settlement.input.externalRecordedTotal)}
-            </dd>
-          </div>
-          <div className="flex items-baseline justify-between gap-2 border-t border-border pt-2">
-            <dt className="text-muted">来月の変動費枠</dt>
+            <dt className="text-muted">来月の変動費の枠</dt>
             <dd className="font-medium text-text tabular-nums">
               {formatYen(settlement.input.nextVariableBudget)}
             </dd>
@@ -332,7 +284,42 @@ export const SettlementDetailView = (props: Props) => {
         </dl>
       </Card>
 
-      {/* 5. 確定した定期支出・臨時固定費（合計計算は画面で行わない：ui-design §7.2） */}
+      {/* 5. 写した残高 */}
+      <Card>
+        <h2 className="font-bold text-sm text-text">写した残高</h2>
+        <dl className="flex flex-col gap-2 text-sm">
+          <div className="flex items-baseline justify-between gap-2">
+            <dt className="text-muted">メイン口座</dt>
+            <dd className="font-medium text-text tabular-nums">{formatYen(balances.main)}</dd>
+          </div>
+          <div className="flex items-baseline justify-between gap-2">
+            <dt className="text-muted">デビット口座</dt>
+            <dd className="font-medium text-text tabular-nums">{formatYen(balances.debit)}</dd>
+          </div>
+          <div className="flex items-baseline justify-between gap-2">
+            <dt className="text-muted">Suica</dt>
+            <dd className="font-medium text-text tabular-nums">{formatYen(balances.suica)}</dd>
+          </div>
+          <div className="flex items-baseline justify-between gap-2">
+            <dt className="text-muted">PayPay</dt>
+            <dd className="font-medium text-text tabular-nums">{formatYen(balances.paypay)}</dd>
+          </div>
+          <div className="flex items-baseline justify-between gap-2">
+            <dt className="text-muted">現金</dt>
+            <dd className="font-medium text-text tabular-nums">{formatYen(balances.cash)}</dd>
+          </div>
+          {balances.cards.map((card) => (
+            <div key={card.cardId} className="flex min-w-0 items-baseline justify-between gap-2">
+              <dt className="min-w-0 flex-1 break-words text-muted">{`${card.name}の未払い`}</dt>
+              <dd className="shrink-0 font-medium text-text tabular-nums">
+                {formatYen(card.unpaid)}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      </Card>
+
+      {/* 6. 確定した定期支出・臨時固定費（合計計算は画面で行わない：ui-design §7.2） */}
       <Card>
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <h2 className="font-bold text-sm text-text">確定した定期支出・臨時固定費</h2>

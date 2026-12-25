@@ -9,43 +9,35 @@ import { LoadingView, UnavailableView } from "../ui/status-view";
 
 type Props = {
   readonly settlementId: number;
-  readonly externalLabel: string;
   readonly onNavigate: (to: string, replace?: boolean) => void;
   readonly onNotSetUp: () => Promise<void>;
 };
 
 const toDetailData = (settlement: CompletedSettlementData): SettlementDetailViewData => ({
   id: settlement.id,
-  cycleId: settlement.cycleId,
   completedAt: settlement.completedAt,
+  payMonth: settlement.payMonth,
   input: {
     salary: settlement.input.salary,
     extraIncome: settlement.input.extraIncome,
     extraIncomeMemo: settlement.input.extraIncomeMemo,
     costLines: settlement.input.costLines,
-    debitActualBalance: settlement.input.balances.debit,
-    externalRecordedTotal: 0,
-    externalActual: 0,
+    balances: settlement.input.balances,
     nextVariableBudget: settlement.input.nextVariableBudget,
   },
   result: {
-    debitSpent: 0,
+    netBalance: settlement.result.netBalance,
+    expectedNetBalance: settlement.result.expectedNetBalance,
     unrecordedAmount: settlement.result.unrecordedAmount,
-    mainSurplus: settlement.result.flowSweep,
-    variableSurplus: 0,
     totalSweep: settlement.result.totalSweep,
-    debitRefill: settlement.result.debitRefill,
+    mainRequired: settlement.result.mainRequired,
+    mainRemaining: settlement.result.mainRemaining,
     allocation: settlement.result.allocation,
   },
   transfers: settlement.transfers,
 });
 
-export const SettlementDetailScreen = ({
-  settlementId,
-  externalLabel,
-  onNavigate,
-  onNotSetUp,
-}: Props) => {
+export const SettlementDetailScreen = ({ settlementId, onNavigate, onNotSetUp }: Props) => {
   const detail = useSettlementDetail({ settlementId, onNavigate, onNotSetUp });
   const onNotSetUpRef = useRef(onNotSetUp);
   onNotSetUpRef.current = onNotSetUp;
@@ -88,7 +80,6 @@ export const SettlementDetailScreen = ({
       return (
         <SettlementDetailView
           settlement={toDetailData(detail.state.settlement)}
-          externalLabel={externalLabel}
           checkingTransferId={detail.checkingTransferId}
           bannerError={detail.bannerError}
           bannerReload={detail.bannerReload}

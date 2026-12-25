@@ -7,7 +7,18 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const box = {
+const lunchBox = {
+  kind: "weekday" as const,
+  budgetBoxId: 1,
+  name: "昼ごはん",
+  dailyAmount: 600,
+  cycleAmount: 12_000,
+  today: { kind: "weekday" as const, remaining: 600 },
+  carriedOver: 0,
+  overflowToday: null,
+};
+
+const periodBox = {
   kind: "period" as const,
   budgetBoxId: 2,
   name: "それ以外",
@@ -15,6 +26,8 @@ const box = {
   weekAllowance: 12_000,
   weekRemaining: 12_000,
   cycleRemaining: 20_000,
+  overflowReceived: 0,
+  dailyGuide: 1_000,
 };
 
 const dashboard = {
@@ -22,7 +35,7 @@ const dashboard = {
   today: "2026-12-10",
   cycleStartedOn: "2026-11-25",
   settlementTargetDate: "2026-12-25",
-  boxes: [box],
+  boxes: [lunchBox, periodBox],
   settlementDue: false,
 };
 
@@ -34,7 +47,7 @@ const food = {
 };
 
 describe("DashboardScreen（ホームとクイック記録シートの接続）", () => {
-  it("記録ボタンからシートを開き、不正入力はシートを閉じず、成功後だけ閉じてトーストと再取得を行う", async () => {
+  it("ホームに予算の枠カードを描画し、記録シートの不正入力拒否・成功後のトースト（枠の残り）と再取得を行う", async () => {
     const fetchExpense = vi.fn<typeof fetch>(() =>
       Promise.resolve(
         Response.json(
@@ -49,7 +62,7 @@ describe("DashboardScreen（ホームとクイック記録シートの接続）"
               createdAt: "2026-12-10T09:00:00.000Z",
               source: "web",
             },
-            box,
+            box: { ...periodBox, weekRemaining: 10_800, cycleRemaining: 18_800 },
           },
           { status: 201 },
         ),
@@ -67,6 +80,11 @@ describe("DashboardScreen（ホームとクイック記録シートの接続）"
       />,
     );
 
+    expect(screen.getByRole("heading", { name: "昼ごはん" })).toBeDefined();
+    expect(screen.getByText("600円")).toBeDefined();
+    expect(screen.getByRole("heading", { name: "それ以外" })).toBeDefined();
+    expect(screen.getByText("今週の枠 12,000円")).toBeDefined();
+
     fireEvent.click(screen.getByRole("button", { name: "記録" }));
     expect(screen.getByRole("dialog", { name: "記録する" })).toBeDefined();
 
@@ -82,35 +100,45 @@ describe("DashboardScreen（ホームとクイック記録シートの接続）"
       target: { value: "1200" },
     });
     fireEvent.click(screen.getByRole("button", { name: "記録する" }));
-    expect((await screen.findByRole("status")).textContent).toContain(
-      "1,200円（食費）を記録しました",
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "記録 1,200円（食費）\n今週の残り 10,800円",
     );
     await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
     expect(fetchExpense).toHaveBeenCalledOnce();
     expect(refresh).toHaveBeenCalledOnce();
   });
 
-  it("詳細を展開して発生日・メモを変えて送信できる", async () => {
-    const fetchExpense = vi.fn<typeof fetch>(() =>
-      Promise.resolve(
+  it("発生日・メモ・ポイントを変えて送信でき、API 失敗時はシートを閉じずにエラーを出す", async () => {
+    let failOnce = true;
+    const fetchExpense = vi.fn<typeof fetch>(() => {
+      if (failOnce) {
+        failOnce = false;
+        return Promise.resolve(
+          Response.json(
+            { error: { type: "AboveTotalLimit", scope: "cycle_expenses" } },
+            { status: 422 },
+          ),
+        );
+      }
+      return Promise.resolve(
         Response.json(
           {
             expense: {
               id: 2,
               occurredOn: "2026-12-08",
               amount: 850,
-              pointsUsed: 0,
+              pointsUsed: 200,
               categoryId: 1,
               memo: "電車代",
               createdAt: "2026-12-10T09:00:00.000Z",
               source: "web",
             },
-            box,
+            box: { ...periodBox, weekRemaining: 11_150, cycleRemaining: 19_150 },
           },
           { status: 201 },
         ),
-      ),
-    );
+      );
+    });
     vi.stubGlobal("fetch", fetchExpense);
 
     render(
@@ -124,19 +152,30 @@ describe("DashboardScreen（ホームとクイック記録シートの接続）"
 
     fireEvent.click(screen.getByRole("button", { name: "記録" }));
     fireEvent.change(screen.getByRole("textbox", { name: "金額" }), {
-      target: { value: "850" },
+      target: { value: "1050" },
     });
-    fireEvent.click(screen.getByRole("button", { name: /今日 ・ メモなし/ }));
     fireEvent.change(screen.getByLabelText("発生日"), { target: { value: "2026-12-08" } });
     fireEvent.change(screen.getByRole("textbox", { name: "メモ（任意）" }), {
       target: { value: "電車代" },
     });
+    fireEvent.change(screen.getByRole("textbox", { name: "使ったポイント（任意）" }), {
+      target: { value: "200" },
+    });
+    expect(screen.getByText("支払額 850円")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "記録する" }));
 
-    await waitFor(() => expect(fetchExpense).toHaveBeenCalledOnce());
-    expect(fetchExpense.mock.calls[0]?.[1]?.body).toBe(
+    expect((await screen.findByRole("alert")).textContent).toContain("上限（1兆円）");
+    expect(screen.getByRole("dialog", { name: "記録する" })).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "記録する" }));
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "記録 850円（食費・ポイント 200）\n今週の残り 11,150円",
+    );
+    await waitFor(() => expect(screen.queryByRole("dialog")).toBeNull());
+    expect(fetchExpense.mock.calls[1]?.[1]?.body).toBe(
       JSON.stringify({
         amount: 850,
+        pointsUsed: 200,
         categoryId: 1,
         occurredOn: "2026-12-08",
         memo: "電車代",

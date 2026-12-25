@@ -5,9 +5,10 @@ import { AccordionSection, ChipGroup } from "./controls";
 import { BottomSheet, ConfirmDialog } from "./dialog";
 import { Badge, Banner, EmptyState, Toast } from "./feedback";
 import { YenField } from "./fields";
-import { ArrowDownIcon, ArrowUpIcon, PlusIcon } from "./icons";
+import { ArrowDownIcon, ArrowUpIcon } from "./icons";
 import { Button, Card, Note, TextField } from "./parts";
 import { FocusShell, StickyActionBar } from "./shell";
+import { useRevealAddedRow } from "./use-reveal-added-row";
 
 export type CostGroupView = "living" | "subscription" | "debt_minimum" | "other";
 export type RecurringCostKindView = "fixed" | "annual_reserve" | "variable" | "occasional";
@@ -17,6 +18,7 @@ export type RecurringCostRowView = {
   readonly id: number | null;
   readonly name: string;
   readonly costGroup: CostGroupView;
+  readonly chargeDay: number;
   readonly kind: RecurringCostKindView;
   readonly amount: number;
   readonly annualAmount: number;
@@ -29,6 +31,7 @@ export type RecurringCostEditorView = {
   readonly mode: "add" | "edit";
   readonly name: string;
   readonly costGroup: CostGroupView;
+  readonly chargeDayText: string;
   readonly kind: RecurringCostKindView;
   readonly amountText: string;
   readonly annualAmountText: string;
@@ -37,6 +40,7 @@ export type RecurringCostEditorView = {
   readonly originalAnnualAmount: number | null;
   readonly originalInstallment: number | null;
   readonly nameError: string | null;
+  readonly chargeDayError: string | null;
   readonly amountError: string | null;
   readonly annualAmountError: string | null;
   readonly renewalMonthError: string | null;
@@ -97,6 +101,11 @@ const itemAmountSummary = (item: RecurringCostRowView): string => {
   }
 };
 
+const chargeDaySummary = (item: RecurringCostRowView): string =>
+  item.kind === "annual_reserve"
+    ? `引き落とし日：${item.renewalMonth}月${item.chargeDay}日`
+    : `引き落とし日：毎月 ${item.chargeDay}日`;
+
 type Props = {
   readonly mode: "settings" | "onboarding";
   readonly activeItems: readonly RecurringCostRowView[];
@@ -109,6 +118,7 @@ type Props = {
   readonly editor: RecurringCostEditorView | null;
   readonly discardConfirmOpen: boolean;
   readonly onRequestBack: () => void;
+  readonly onOpenExport: () => void;
   readonly onSkipOnboarding: () => void;
   readonly onReload: () => void;
   readonly onDismissSavedNotice: () => void;
@@ -117,6 +127,7 @@ type Props = {
   readonly onCloseEditor: () => void;
   readonly onChangeName: (name: string) => void;
   readonly onChangeCostGroup: (group: CostGroupView) => void;
+  readonly onChangeChargeDayText: (text: string) => void;
   readonly onChangeKind: (kind: RecurringCostKindView) => void;
   readonly onChangeAmountText: (text: string) => void;
   readonly onChangeAnnualAmountText: (text: string) => void;
@@ -153,10 +164,19 @@ const annualEditorInstallmentNote = (editor: RecurringCostEditorView): string =>
 };
 
 export const RecurringCostEditorView = (props: Props) => {
+  // 出力するのは使用中の、保存済みの内容なので、未保存の変更があるあいだは出さない（同じ場所に「未保存」を出す）
+  const canExport = props.activeItems.length > 0;
   const monthFieldId = useId();
   const isOnboarding = props.mode === "onboarding";
+  const listRef = useRevealAddedRow(props.activeItems.length, props.editor?.mode === "add");
+  const addAction = {
+    label: "定期支出を追加",
+    onClick: props.onOpenAdd,
+    disabled: props.saving,
+  };
   const footer = isOnboarding ? (
     <StickyActionBar
+      addAction={addAction}
       secondaryLabel="あとで登録する"
       onSecondary={props.onSkipOnboarding}
       secondaryDisabled={props.saving}
@@ -166,6 +186,7 @@ export const RecurringCostEditorView = (props: Props) => {
     />
   ) : (
     <StickyActionBar
+      addAction={addAction}
       primaryLabel={props.saving ? "保存しています…" : "保存する"}
       onPrimary={props.onSave}
       primaryDisabled={props.saving || !props.dirty}
@@ -182,6 +203,10 @@ export const RecurringCostEditorView = (props: Props) => {
             <Badge tone="neutral">導入 3 / 3</Badge>
           ) : props.dirty ? (
             <Badge tone="warning">未保存</Badge>
+          ) : canExport ? (
+            <Button variant="secondary" onClick={props.onOpenExport}>
+              出力
+            </Button>
           ) : undefined
         }
         footer={footer}
@@ -202,7 +227,7 @@ export const RecurringCostEditorView = (props: Props) => {
               毎月の決まった支払いを登録できます
             </h2>
             <Note>
-              家賃・光熱費・サブスク・借り入れや奨学金の最低返済額など、メイン口座から差し引く定期支出を登録します。スキップしてあとから「設定
+              家賃・光熱費・サブスク・借り入れや奨学金の最低返済額など、毎月の決まった支払い（口座引き落とし・カード払い）を登録します。スキップしてあとから「設定
               → 定期支出マスタ」でいつでも追加・編集できます。
             </Note>
           </Card>
@@ -214,7 +239,7 @@ export const RecurringCostEditorView = (props: Props) => {
             description="家賃・光熱費・サブスク・最低返済などがある場合は下のボタンから追加できます。"
           />
         ) : (
-          <ul className="flex min-w-0 flex-col gap-3">
+          <ul ref={listRef} className="flex min-w-0 flex-col gap-3">
             {props.activeItems.map((item, index) => (
               <li key={item.key}>
                 <Card>
@@ -228,6 +253,9 @@ export const RecurringCostEditorView = (props: Props) => {
                     </div>
                     <p className="break-words text-sm text-text tabular-nums">
                       {itemAmountSummary(item)}
+                    </p>
+                    <p className="break-words text-muted text-xs tabular-nums">
+                      {chargeDaySummary(item)}
                     </p>
                     {item.kind === "annual_reserve" ? (
                       <p className="break-words text-muted text-xs tabular-nums">
@@ -283,15 +311,6 @@ export const RecurringCostEditorView = (props: Props) => {
           </ul>
         )}
 
-        <div className="flex">
-          <Button variant="secondary" disabled={props.saving} onClick={props.onOpenAdd}>
-            <span className="inline-flex items-center justify-center gap-1.5">
-              <PlusIcon size="sm" />
-              <span>定期支出を追加</span>
-            </span>
-          </Button>
-        </div>
-
         {props.archivedItems.length > 0 ? (
           <AccordionSection
             title="アーカイブ済み"
@@ -313,7 +332,7 @@ export const RecurringCostEditorView = (props: Props) => {
                   </div>
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <span className="text-muted text-xs tabular-nums">
-                      {itemAmountSummary(item)}
+                      {`${itemAmountSummary(item)} ・ ${chargeDaySummary(item)}`}
                     </span>
                     <button
                       type="button"
@@ -431,6 +450,18 @@ export const RecurringCostEditorView = (props: Props) => {
                   onChange={props.onChangeReferenceAmountText}
                 />
               ) : null}
+
+              <TextField
+                label="引き落とし日"
+                placeholder="例：27"
+                inputMode="numeric"
+                suffix="日"
+                hint="1〜31 日。カード払いなら、カードで決済される日を入れてください（その月にない日は月末日扱い）。"
+                value={props.editor.chargeDayText}
+                error={props.editor.chargeDayError}
+                disabled={props.saving}
+                onChange={props.onChangeChargeDayText}
+              />
 
               <div className="flex gap-2">
                 <Button variant="secondary" onClick={props.onCloseEditor} disabled={props.saving}>

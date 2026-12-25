@@ -119,4 +119,55 @@ describe("dialog（BottomSheet / ConfirmDialog）", () => {
     expect(screen.getByRole("button", { name: "やめる" }).hasAttribute("disabled")).toBe(true);
     expect(screen.getByRole("button", { name: "削除中…" }).hasAttribute("disabled")).toBe(true);
   });
+
+  it("BottomSheet は開いたときだけ自分にフォーカスし、onClose が変わる再描画では入力欄から奪わない", () => {
+    const firstClose = vi.fn();
+    const latestClose = vi.fn();
+    const sheet = (onClose: () => void, dismissible = true) => (
+      <BottomSheet open={true} title="編集" dismissible={dismissible} onClose={onClose}>
+        <input aria-label="項目名" />
+      </BottomSheet>
+    );
+    const { rerender } = render(sheet(firstClose));
+    expect(document.activeElement).toBe(screen.getByRole("dialog"));
+
+    const input = screen.getByRole("textbox", { name: "項目名" });
+    input.focus();
+    rerender(sheet(latestClose));
+    expect(document.activeElement).toBe(input);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(firstClose).not.toHaveBeenCalled();
+    expect(latestClose).toHaveBeenCalledOnce();
+
+    rerender(sheet(latestClose, false));
+    expect(document.activeElement).toBe(input);
+  });
+
+  it("ConfirmDialog は開いたときだけ自分にフォーカスし、onCancel が変わる再描画ではボタンから奪わない", () => {
+    const firstCancel = vi.fn();
+    const latestCancel = vi.fn();
+    const confirm = (onCancel: () => void) => (
+      <ConfirmDialog
+        open={true}
+        title="削除しますか？"
+        description="この記録を削除します。"
+        confirmLabel="削除する"
+        dismissible={true}
+        onConfirm={vi.fn()}
+        onCancel={onCancel}
+      />
+    );
+    const { rerender } = render(confirm(firstCancel));
+    expect(document.activeElement).toBe(screen.getByRole("dialog"));
+
+    const button = screen.getByRole("button", { name: "削除する" });
+    button.focus();
+    rerender(confirm(latestCancel));
+    expect(document.activeElement).toBe(button);
+
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(firstCancel).not.toHaveBeenCalled();
+    expect(latestCancel).toHaveBeenCalledOnce();
+  });
 });

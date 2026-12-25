@@ -1,44 +1,56 @@
 import { useState } from "react";
 import useSWR from "swr";
-import { INPUT_AMOUNT_LIMIT } from "../../contract/amount";
 import { ListCategoriesResponse } from "../../contract/category";
 import { ErrorResponse } from "../../contract/error";
 import { EditExpenseResponse, type Expense, ListExpensesResponse } from "../../contract/expense";
+import { GetSettlementDraftResponse } from "../../contract/settlement-draft";
 import { MEMO_MAX_LENGTH } from "../../contract/text";
-import { parseYen } from "../format/yen";
+import { formatDate } from "../format/date";
 import { api } from "./api-client";
 import { type CallResult, call } from "./call";
 import { classifyFailure, type UiErrorAction } from "./error-message";
+import { paidAmountToShow, readPayment, savedPriceText } from "./payment-input";
 
 export type RecordRow = Expense & { readonly kind: "expense" };
 const recordsKey = "current-cycle-records";
+const ISO_DATE = /^\d{4}-\d{2}-\d{2}$/u;
 
 const loadRecords = async () => {
-  const [expenses, categories] = await Promise.all([
+  const [expenses, categories, draft] = await Promise.all([
     call(() => api.expenses.$get(), ListExpensesResponse),
     call(() => api.categories.$get(), ListCategoriesResponse),
+    call(() => api.settlement.draft.$get(), GetSettlementDraftResponse),
   ]);
   if (expenses.kind !== "ok") return { kind: "failed", action: classifyFailure(expenses) } as const;
   if (categories.kind !== "ok")
     return { kind: "failed", action: classifyFailure(categories) } as const;
+  if (draft.kind !== "ok" && !(draft.kind === "failed" && draft.error.type === "NotFound")) {
+    return { kind: "failed", action: classifyFailure(draft) } as const;
+  }
+  const settlementStep3Done = draft.kind === "ok" && draft.value.step3.balances !== null;
   const rows: RecordRow[] = expenses.value.expenses.map((row) => ({
     ...row,
     kind: "expense" as const,
   }));
   rows.sort(
-    (a, b) => b.occurredOn.localeCompare(a.occurredOn) || b.createdAt.localeCompare(a.createdAt),
+    (a, b) =>
+      b.occurredOn.localeCompare(a.occurredOn) ||
+      b.createdAt.localeCompare(a.createdAt) ||
+      b.id - a.id,
   );
-  const groups = new Map<string, RecordRow[]>();
+  // SWR は中身を比べて再描画を決めるが、Map の中身は見ない。Map で返すと修正が一覧に出ないため、配列で返す
+  const groups: { readonly date: string; readonly rows: RecordRow[] }[] = [];
   for (const row of rows) {
-    const group = groups.get(row.occurredOn);
-    if (group) group.push(row);
-    else groups.set(row.occurredOn, [row]);
+    const last = groups.at(-1);
+    if (last?.date === row.occurredOn) last.rows.push(row);
+    else groups.push({ date: row.occurredOn, rows: [row] });
   }
   return {
     kind: "ready",
     groups,
     categories: categories.value.categories,
     expenses: expenses.value.expenses.length,
+    settlementStep3Done,
   } as const;
 };
 export const useRecords = () => useSWR(recordsKey, loadRecords);
@@ -57,20 +69,27 @@ const remove = async (row: RecordRow): Promise<CallResult<null>> => {
 };
 
 export const useRecordEditor = (row: RecordRow, today: string, earliest: string) => {
-  const [amount, setAmount] = useState(String(row.amount));
+  const [amount, setAmount] = useState(savedPriceText(row));
+  const [points, setPoints] = useState(String(row.pointsUsed));
   const [date, setDate] = useState(row.occurredOn);
   const [memo, setMemo] = useState(row.memo ?? "");
   const [category, setCategory] = useState(row.categoryId);
   const [failure, setFailure] = useState<UiErrorAction | null>(null);
   const [busy, setBusy] = useState(false);
-  const parsed = parseYen(amount);
+
+  const payment = readPayment(amount, points);
+
   const patch = {
-    ...(parsed.ok && parsed.value !== row.amount ? { amount: parsed.value } : {}),
+    ...(payment.ok && payment.amount !== row.amount ? { amount: payment.amount } : {}),
+    ...(payment.ok && payment.pointsUsed !== row.pointsUsed
+      ? { pointsUsed: payment.pointsUsed }
+      : {}),
     ...(date !== row.occurredOn ? { occurredOn: date } : {}),
     ...((memo.trim() || null) !== (row.memo ?? null) ? { memo: memo.trim() || null } : {}),
     ...(category !== row.categoryId ? { categoryId: category } : {}),
   };
-  const changed = Object.keys(patch).length > 0 || !parsed.ok;
+  const changed = Object.keys(patch).length > 0 || !payment.ok;
+
   const run = async (request: () => Promise<CallResult<unknown>>) => {
     setBusy(true);
     setFailure(null);
@@ -80,31 +99,39 @@ export const useRecordEditor = (row: RecordRow, today: string, earliest: string)
     setFailure(classifyFailure(result));
     return false;
   };
+
   const save = async () => {
-    if (!parsed.ok || parsed.value < 1 || parsed.value > INPUT_AMOUNT_LIMIT) {
-      setFailure({ pattern: "inline", message: "金額は1円から1億円で入力してください。" });
+    if (!payment.ok) {
+      setFailure({ pattern: "inline", message: payment.message });
       return false;
     }
-    if (date < earliest || date > today) {
+    if (!ISO_DATE.test(date) || date < earliest || date > today) {
       setFailure({
         pattern: "inline",
-        message: `日付は ${earliest}〜${today} の間で選んでください。`,
+        message: `日付は ${formatDate(earliest)}〜${formatDate(today)} の間で選んでください。`,
       });
       return false;
     }
     if (memo.trim().length > MEMO_MAX_LENGTH) {
-      setFailure({ pattern: "inline", message: "メモは200文字以内で入力してください。" });
+      setFailure({
+        pattern: "inline",
+        message: `メモは ${MEMO_MAX_LENGTH} 文字以内で入力してください。`,
+      });
       return false;
     }
-    if (!changed) return false;
+    if (Object.keys(patch).length === 0) return false;
     const param = { id: String(row.id) };
     return run(() =>
       call(() => api.expenses[":id"].$patch({ param, json: patch }), EditExpenseResponse),
     );
   };
+
   return {
     amount,
     setAmount,
+    points,
+    setPoints,
+    paidAmount: paidAmountToShow(payment),
     date,
     setDate,
     memo,

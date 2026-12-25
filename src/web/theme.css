@@ -61,9 +61,14 @@ progress::-moz-progress-bar {
   border-radius: inherit;
 }
 
-/* iPhone のホームインジケータ余白（tsx に任意値や style を書かないため theme.css に定義） */
-@layer utilities {
-  .pb-safe {
-    padding-bottom: env(safe-area-inset-bottom, 0px);
-  }
+/*
+ * iPhone のホームインジケータを避ける余白（tsx に任意値や style を書かないため theme.css に定義）。
+ * pb-* と併用すると片方が打ち消されるので、通常の余白も数値で受け取って足す（pb-safe-3 = pb-3 ＋ 余白）
+ */
+@utility pb-safe-* {
+  padding-bottom: calc(--spacing(--value(number)) + env(safe-area-inset-bottom, 0px));
+}
+
+@utility bottom-safe-* {
+  bottom: calc(--spacing(--value(number)) + env(safe-area-inset-bottom, 0px));
 }

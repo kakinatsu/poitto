@@ -1,30 +1,18 @@
-import type { ActiveCategory } from "../state/session/use-app-state";
 import { type DraftStep, useSettlementWizard } from "../state/settlement/use-settlement-wizard";
 import { SettlementWizardView } from "../ui/settlement-wizard-view";
 import { LoadingView, UnavailableView } from "../ui/status-view";
 
 type Props = {
-  readonly externalLabel: string;
-  readonly categories: readonly ActiveCategory[];
   readonly onAppStateChanged: () => Promise<void>;
   readonly onNavigate: (to: string, replace?: boolean) => void;
 };
 
-const toDraftStep = (step: number): DraftStep => {
-  if (step === 2 || step === 3 || step === 4 || step === 5) {
-    return step;
-  }
-  return 1;
-};
+/** ステップバーから選べるのは下書きのステップ（1〜4）だけ。Step 5 は確定のあとに出る */
+const toDraftStep = (step: number): DraftStep | null =>
+  step === 1 || step === 2 || step === 3 || step === 4 ? step : null;
 
-export const SettlementWizardScreen = ({
-  externalLabel,
-  categories,
-  onAppStateChanged,
-  onNavigate,
-}: Props) => {
+export const SettlementWizardScreen = ({ onAppStateChanged, onNavigate }: Props) => {
   const wizard = useSettlementWizard(onAppStateChanged, onNavigate);
-  const categoryNames = new Map(categories.map((category) => [category.id, category.name]));
 
   if (wizard.unavailableOverlay !== null) {
     return (
@@ -45,21 +33,12 @@ export const SettlementWizardScreen = ({
     );
   }
 
-  if (
-    wizard.draft === null ||
-    wizard.step1 === null ||
-    wizard.step2 === null ||
-    wizard.step3 === null ||
-    wizard.step4 === null
-  ) {
-    if (wizard.phase === "completed" && wizard.completed !== null) {
-      // Undo 以外の経由で completed のみが存在する状態でも描画できるようそのまま進む
-    } else {
-      return <LoadingView message="精算の下書きを読み込んでいます…" />;
-    }
+  const { draft, step1, step2, step3, completed } = wizard;
+  if (draft === null || step1 === null || step2 === null || step3 === null) {
+    return <LoadingView message="精算の下書きを読み込んでいます…" />;
   }
 
-  const { draft, step1, step2, step3, step4 } = wizard;
+  const preview = draft.preview;
 
   return (
     <SettlementWizardView
@@ -74,92 +53,74 @@ export const SettlementWizardScreen = ({
       undoConfirmOpen={wizard.undoConfirmOpen}
       discardConfirmOpen={wizard.discardConfirmOpen}
       step1={{
-        salaryText: step1?.salaryText ?? "",
-        salaryWasUnset: step1?.salaryWasUnset ?? false,
-        extraIncomeText: step1?.extraIncomeText ?? "",
-        extraIncomeMemo: step1?.extraIncomeMemo ?? "",
-        salaryError: step1?.salaryError ?? null,
-        extraIncomeError: step1?.extraIncomeError ?? null,
-        extraIncomeMemoError: step1?.extraIncomeMemoError ?? null,
+        salaryText: step1.salaryText,
+        salaryWasUnset: step1.salaryWasUnset,
+        extraIncomeText: step1.extraIncomeText,
+        extraIncomeMemo: step1.extraIncomeMemo,
+        salaryError: step1.salaryError,
+        extraIncomeError: step1.extraIncomeError,
+        extraIncomeMemoError: step1.extraIncomeMemoError,
         onSalaryChange: wizard.setSalaryText,
         onExtraIncomeChange: wizard.setExtraIncomeText,
         onExtraIncomeMemoChange: wizard.setExtraIncomeMemo,
       }}
       step2={{
-        rows: step2?.rows ?? [],
-        rowErrors: step2?.rowErrors ?? {},
+        rows: step2.rows,
+        rowErrors: step2.rowErrors,
         unconfirmedCount: wizard.unconfirmedStep2Count,
         renewalReminders: wizard.renewalReminders,
-        newAdhocName: step2?.newAdhocName ?? "",
-        newAdhocAmountText: step2?.newAdhocAmountText ?? "",
-        adhocNameError: step2?.adhocNameError ?? null,
-        adhocAmountError: step2?.adhocAmountError ?? null,
-        adhocSubmitError: step2?.adhocSubmitError ?? null,
+        newAdhocName: step2.newAdhocName,
+        newAdhocAmountText: step2.newAdhocAmountText,
+        adhocNameError: step2.adhocNameError,
+        adhocAmountError: step2.adhocAmountError,
+        adhocSubmitError: step2.adhocSubmitError,
         onAmountChange: wizard.setStep2Amount,
         onFillVariablePrevious: wizard.fillStep2VariablePrevious,
         onResetMaster: wizard.resetStep2Master,
         onToggleOccasional: wizard.toggleStep2OccasionalRow,
-        onSetPreStartZero: wizard.setPreStartZero,
         onAdhocNameChange: wizard.changeAdhocName,
         onAdhocAmountChange: wizard.changeAdhocAmount,
         onAddAdhoc: wizard.submitAddAdhoc,
         onRemoveAdhoc: wizard.deleteAdhoc,
       }}
       step3={{
-        debitOpeningBalance: step3?.debitOpeningBalance ?? 0,
-        topUpTotal: step3?.topUpTotal ?? 0,
-        debitRecordedTotal: step3?.debitRecordedTotal ?? 0,
-        debitTheoreticalBalance: step3?.debitTheoreticalBalance ?? 0,
-        actualBalanceStale: step3?.actualBalanceStale ?? false,
-        debitActualText: step3?.debitActualText ?? "",
-        debitActualError: step3?.debitActualError ?? null,
-        onDebitActualChange: wizard.setDebitActualText,
+        places: step3.places,
+        placeErrors: step3.placeErrors,
+        cards: step3.cards,
+        stale: draft.step3.stale,
+        cardsChanged: draft.step3.cardsChanged,
+        onPlaceChange: wizard.setBalanceText,
+        onCardChange: wizard.setCardAmountText,
       }}
       step4={{
-        externalLabel,
-        recordedTotal: step4?.recordedTotal ?? 0,
-        byCategory: (step4?.byCategory ?? []).map((entry) => ({
-          categoryId: entry.categoryId,
-          name: categoryNames.get(entry.categoryId) ?? "アーカイブ済みカテゴリ",
-          total: entry.total,
-        })),
-        confirmedActual: step4?.confirmedActual ?? null,
-        confirmedStale: step4?.confirmedStale ?? false,
-        externalActualText: step4?.externalActualText ?? "",
-        externalActualError: step4?.externalActualError ?? null,
-        onConfirmRecorded: () => void wizard.confirmRecordedExternal(),
-        onExternalActualChange: wizard.setExternalActualText,
-        onConfirmEdited: () => void wizard.confirmEditedExternal(),
-      }}
-      step5={{
         blockingItems: wizard.blockingErrors,
         previewReady:
-          draft !== null && draft.preview.kind === "ready"
+          preview.kind === "ready"
             ? {
-                debitSpent: 0,
-                unrecordedAmount: draft.preview.result.unrecordedAmount,
-                mainSurplus: draft.preview.result.flowSweep,
-                variableSurplus: 0,
-                totalSweep: draft.preview.result.totalSweep,
-                debitRefill: draft.preview.result.debitRefill,
-                allocation: draft.preview.result.allocation,
-                transfers: draft.preview.result.transfers,
+                netBalance: preview.result.netBalance,
+                expectedNetBalance: preview.result.expectedNetBalance,
+                unrecordedAmount: preview.result.unrecordedAmount,
+                totalSweep: preview.result.totalSweep,
+                sweepReduction: preview.result.sweepReduction,
+                mainRemaining: preview.result.mainRemaining,
+                mainRequired: preview.result.mainRequired,
+                allocation: preview.result.allocation,
+                transfers: preview.result.transfers,
               }
             : null,
-        nextVariableBudget: draft?.nextVariableBudget ?? 0,
-        sweepRule: draft?.sweepRule ?? { kind: "savings_only" },
-        canComplete:
-          draft !== null && draft.preview.kind === "ready" && wizard.blockingErrors.length === 0,
+        sweepRule: draft.sweepRule,
+        canComplete: preview.kind === "ready" && wizard.blockingErrors.length === 0,
       }}
-      step6={
-        wizard.completed === null
+      step5={
+        completed === null
           ? null
           : {
-              totalSweep: wizard.completed.result.totalSweep,
-              debitRefill: wizard.completed.result.debitRefill,
-              nextVariableBudget: wizard.completed.input.nextVariableBudget,
-              allocation: wizard.completed.result.allocation,
-              transfers: wizard.completed.transfers,
+              unrecordedAmount: completed.result.unrecordedAmount,
+              totalSweep: completed.result.totalSweep,
+              nextVariableBudget: completed.input.nextVariableBudget,
+              mainRemaining: completed.result.mainRemaining,
+              allocation: completed.result.allocation,
+              transfers: completed.transfers,
               checkingTransferId: wizard.checkingTransferId,
               onToggleTransfer: (transferId, checked) =>
                 void wizard.toggleTransfer(transferId, checked),
@@ -167,8 +128,9 @@ export const SettlementWizardScreen = ({
             }
       }
       onSelectStep={(stepNumber) => {
-        if (stepNumber >= 1 && stepNumber <= 5) {
-          void wizard.goToStep(toDraftStep(stepNumber));
+        const target = toDraftStep(stepNumber);
+        if (target !== null) {
+          void wizard.goToStep(target);
         }
       }}
       onNext={() => void wizard.nextStep()}

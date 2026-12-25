@@ -1,12 +1,14 @@
-// クイック記録シートの中身（要件 §5.2、ui-design §6.3）：支出の記録
-import { formatShortDate } from "../format/date";
-import { AccordionSection, ChipGroup } from "./controls";
+// クイック記録シートの中身（要件 §5.2、ui-design §6.3）：支出の記録（支払い方法なし・ポイント欄あり）
+import { ChipGroup } from "./controls";
 import { Banner, EmptyState } from "./feedback";
 import { DateField, YenField } from "./fields";
 import { Button, TextField } from "./parts";
+import { PointsField } from "./points-field";
 
 type Props = {
   readonly amountText: string;
+  readonly pointsText: string;
+  readonly paidAmount: number | null;
   readonly categories: readonly { readonly id: number; readonly name: string }[];
   readonly categoryId: number | null;
   readonly occurredOn: string;
@@ -14,11 +16,13 @@ type Props = {
   readonly cycleStartedOn: string;
   readonly memo: string;
   readonly amountError: string | null;
+  readonly pointsError: string | null;
   readonly occurredOnError: string | null;
   readonly memoError: string | null;
   readonly bannerError: string | null;
   readonly submitting: boolean;
   readonly onAmount: (text: string) => void;
+  readonly onPoints: (text: string) => void;
   readonly onCategory: (id: number) => void;
   readonly onOccurredOn: (date: string) => void;
   readonly onMemo: (text: string) => void;
@@ -27,12 +31,6 @@ type Props = {
 };
 
 export const ExpenseFormView = (props: Props) => {
-  const dateText = props.occurredOn === props.today ? "今日" : formatShortDate(props.occurredOn);
-  const trimmedMemo = props.memo.trim();
-  const memoText = trimmedMemo === "" ? "メモなし" : trimmedMemo;
-  const detailSummary = `${dateText} ・ ${memoText}`;
-  const detailBanner = props.occurredOnError ?? props.memoError;
-
   return (
     <div className="flex flex-col gap-4">
       {props.categories.length === 0 ? (
@@ -71,27 +69,30 @@ export const ExpenseFormView = (props: Props) => {
               disabled={props.submitting}
               onChange={props.onCategory}
             />
-            {detailBanner === null ? null : <Banner tone="danger" message={detailBanner} />}
-            <AccordionSection title={detailSummary} summary="変更" defaultOpen={false}>
-              <DateField
-                label="発生日"
-                value={props.occurredOn}
-                min={props.cycleStartedOn}
-                max={props.today}
-                error={props.occurredOnError}
-                disabled={props.submitting}
-                onChange={props.onOccurredOn}
-              />
-              <TextField
-                label="メモ（任意）"
-                value={props.memo}
-                maxLength={200}
-                hint="200 文字以内"
-                error={props.memoError}
-                disabled={props.submitting}
-                onChange={props.onMemo}
-              />
-            </AccordionSection>
+            <DateField
+              label="発生日"
+              value={props.occurredOn}
+              min={props.cycleStartedOn}
+              max={props.today}
+              error={props.occurredOnError}
+              disabled={props.submitting}
+              onChange={props.onOccurredOn}
+            />
+            <TextField
+              label="メモ（任意）"
+              value={props.memo}
+              maxLength={200}
+              error={props.memoError}
+              disabled={props.submitting}
+              onChange={props.onMemo}
+            />
+            <PointsField
+              value={props.pointsText}
+              paidAmount={props.paidAmount}
+              error={props.pointsError}
+              disabled={props.submitting}
+              onChange={props.onPoints}
+            />
             <div className="flex">
               <Button type="submit" disabled={props.submitting}>
                 {props.submitting ? "記録しています…" : "記録する"}

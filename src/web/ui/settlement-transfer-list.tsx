@@ -1,4 +1,4 @@
-// Step 5 の振替予定リストと Step 6 の振替チェックリスト（要件 §5.3-5・§5.3-6、ui-design §6.6）
+// Step 4 の振替予定リストと Step 5 の振替チェックリスト（要件 §5.3-4・§5.3-5、ui-design §6.6）
 import { formatYen } from "../format/yen";
 import { Badge } from "./feedback";
 

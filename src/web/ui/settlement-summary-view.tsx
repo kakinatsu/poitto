@@ -1,4 +1,4 @@
-// 月次精算ウィザード Step 5（見込み確認・確定）と Step 6（完了・振替チェックリスト・直近取り消し）（ui-design §6.6）
+// 月次精算ウィザード Step 4（見込みの確認）と Step 5（完了とチェックリスト・直近取り消し）（ui-design §6.6）
 import { formatSignedYen, formatYen } from "../format/yen";
 import { Badge, Banner } from "./feedback";
 import { Button, Card } from "./parts";
@@ -10,7 +10,7 @@ import {
 
 export type BlockingReasonItem = {
   readonly message: string;
-  readonly targetStep: 1 | 2 | 3 | 4 | null;
+  readonly targetStep: 1 | 2 | 3 | null;
 };
 
 export type SweepAllocationView =
@@ -22,27 +22,20 @@ export type SweepRuleDisplay =
   | { readonly kind: "fixed"; readonly label: string; readonly amount: number }
   | { readonly kind: "ratio"; readonly label: string; readonly ratioBp: number };
 
+/** Step 4 に出す見込み（API の SettlementResult の値をそのまま渡す。画面では計算しない） */
 export type PreviewResultView = {
-  readonly debitSpent: number;
+  readonly netBalance: number;
+  readonly expectedNetBalance: number;
   readonly unrecordedAmount: number;
-  readonly mainSurplus: number;
-  readonly variableSurplus: number;
   readonly totalSweep: number;
-  readonly debitRefill: number;
+  readonly sweepReduction: number;
+  readonly mainRemaining: number;
+  readonly mainRequired: number;
   readonly allocation: SweepAllocationView;
   readonly transfers: readonly PlannedTransferItem[];
 };
 
-type Step5Props = {
-  readonly blockingItems: readonly BlockingReasonItem[];
-  readonly previewReady: PreviewResultView | null;
-  readonly nextVariableBudget: number;
-  readonly sweepRule: SweepRuleDisplay;
-  readonly onJumpToStep: (step: 1 | 2 | 3 | 4) => void;
-  readonly onReload: () => void;
-};
-
-const sweepTone = (
+export const sweepTone = (
   totalSweep: number,
   allocationKind: SweepAllocationView["kind"],
 ): {
@@ -59,7 +52,61 @@ const sweepTone = (
   return { label: "収支ゼロ", badgeTone: "neutral", textClass: "text-text" };
 };
 
-export const Step5PreviewView = (props: Step5Props) => {
+/** 記録漏れの 1 行と、その意味の補足（ui-design §6.6 Step 4 の 1） */
+export const UnrecordedCard = (props: {
+  readonly expectedNetBalance: number;
+  readonly netBalance: number;
+  readonly unrecordedAmount: number;
+}) => (
+  <Card>
+    <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+      <h2 className="font-bold text-sm text-text">記録漏れ</h2>
+      {props.unrecordedAmount < 0 ? <Badge tone="warning">マイナス</Badge> : null}
+    </div>
+    <p className="break-words text-sm text-text tabular-nums">
+      {`見込み ${formatSignedYen(props.expectedNetBalance)} − 写した正味残高 ${formatSignedYen(props.netBalance)} ＝ 記録漏れ ${formatSignedYen(props.unrecordedAmount)}`}
+    </p>
+    <p className="text-muted text-xs">記録しなかった支出として、今月の変動費に入れます。</p>
+    {props.unrecordedAmount < 0 ? (
+      <p className="rounded-control bg-warning-soft p-3 text-warning text-xs">
+        記録の重複・返金・臨時収入の入れ忘れなどの可能性があります。
+      </p>
+    ) : null}
+  </Card>
+);
+
+const AllocationRows = (props: {
+  readonly allocation: Extract<SweepAllocationView, { readonly kind: "surplus" }>;
+  readonly repaymentLabel: string | null;
+}) => (
+  <dl className="flex flex-col gap-1.5 border-t border-border pt-3 text-sm">
+    {props.repaymentLabel === null ? null : (
+      <div className="flex min-w-0 items-baseline justify-between gap-2">
+        <dt className="min-w-0 flex-1 break-words text-muted">
+          {`追加返済（${props.repaymentLabel}）`}
+        </dt>
+        <dd className="shrink-0 font-bold text-text tabular-nums">
+          {formatYen(props.allocation.extraRepayment)}
+        </dd>
+      </div>
+    )}
+    <div className="flex min-w-0 items-baseline justify-between gap-2">
+      <dt className="text-muted">貯金</dt>
+      <dd className="font-bold text-text tabular-nums">{formatYen(props.allocation.savings)}</dd>
+    </div>
+  </dl>
+);
+
+type Step4Props = {
+  readonly blockingItems: readonly BlockingReasonItem[];
+  readonly previewReady: PreviewResultView | null;
+  readonly sweepRule: SweepRuleDisplay;
+  readonly onJumpToStep: (step: 1 | 2 | 3) => void;
+  readonly onReload: () => void;
+};
+
+/** Step 4「見込みの確認」（ui-design §6.6） */
+export const Step4PreviewView = (props: Step4Props) => {
   if (props.blockingItems.length > 0) {
     return (
       <div className="flex min-w-0 flex-col gap-4">
@@ -91,11 +138,17 @@ export const Step5PreviewView = (props: Step5Props) => {
     return null;
   }
 
-  const { previewReady: result } = props;
+  const result = props.previewReady;
   const tone = sweepTone(result.totalSweep, result.allocation.kind);
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
+      <UnrecordedCard
+        expectedNetBalance={result.expectedNetBalance}
+        netBalance={result.netBalance}
+        unrecordedAmount={result.unrecordedAmount}
+      />
+
       <Card>
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
           <span className="font-medium text-muted text-sm">今月の総スイープ額</span>
@@ -104,82 +157,40 @@ export const Step5PreviewView = (props: Step5Props) => {
         <p className={`font-bold text-hero tabular-nums wrap-anywhere ${tone.textClass}`}>
           {formatSignedYen(result.totalSweep)}
         </p>
-
+        {result.sweepReduction > 0 ? (
+          <p className="text-muted text-xs">
+            {`メイン口座にカードの未払いと、まだ引き落とされていない定期支出の分を残すため、${formatYen(result.sweepReduction)} 減らしました。`}
+          </p>
+        ) : null}
         {result.allocation.kind === "deficit" ? (
           <p className="rounded-control bg-danger-soft p-3 text-danger text-xs">
             {`来月枠は削らず貯金口座から補填します（補填額 ${formatYen(result.allocation.shortfall)}）。`}
           </p>
         ) : (
-          <dl className="flex flex-col gap-1.5 border-t border-border pt-3 text-sm">
-            {props.sweepRule.kind === "savings_only" ? null : (
-              <div className="flex min-w-0 items-baseline justify-between gap-2">
-                <dt className="min-w-0 flex-1 break-words text-muted">
-                  {`追加返済（${props.sweepRule.label}）`}
-                </dt>
-                <dd className="shrink-0 font-bold text-text tabular-nums">
-                  {formatYen(result.allocation.extraRepayment)}
-                </dd>
-              </div>
-            )}
-            <div className="flex min-w-0 items-baseline justify-between gap-2">
-              <dt className="text-muted">貯金</dt>
-              <dd className="font-bold text-text tabular-nums">
-                {formatYen(result.allocation.savings)}
-              </dd>
-            </div>
-          </dl>
+          <AllocationRows
+            allocation={result.allocation}
+            repaymentLabel={props.sweepRule.kind === "savings_only" ? null : props.sweepRule.label}
+          />
         )}
       </Card>
 
       <Card>
-        <h2 className="font-bold text-sm text-text">計算の内訳</h2>
+        <h2 className="font-bold text-sm text-text">メイン口座に残す額</h2>
         <dl className="flex flex-col gap-2 text-sm">
           <div className="flex items-baseline justify-between gap-2">
-            <dt className="text-muted">メイン口座の余り</dt>
+            <dt className="text-muted">振替のあとに残る額</dt>
             <dd
-              className={`font-medium tabular-nums ${
-                result.mainSurplus < 0 ? "text-danger" : "text-text"
-              }`}
+              className={`font-bold tabular-nums ${result.mainRemaining < 0 ? "text-danger" : "text-text"}`}
             >
-              {formatSignedYen(result.mainSurplus)}
+              {formatSignedYen(result.mainRemaining)}
             </dd>
           </div>
           <div className="flex items-baseline justify-between gap-2">
-            <dt className="text-muted">変動費の余り</dt>
-            <dd
-              className={`font-medium tabular-nums ${
-                result.variableSurplus < 0 ? "text-danger" : "text-text"
-              }`}
-            >
-              {formatSignedYen(result.variableSurplus)}
-            </dd>
-          </div>
-          <div className="flex items-baseline justify-between gap-2">
-            <dt className="text-muted">デビット支払い実績</dt>
-            <dd className="font-medium text-text tabular-nums">{formatYen(result.debitSpent)}</dd>
-          </div>
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <dt className="flex min-w-0 flex-wrap items-center gap-1.5 text-muted">
-              <span>未記録分</span>
-              {result.unrecordedAmount < 0 ? <Badge tone="neutral">調整分</Badge> : null}
+            <dt className="min-w-0 flex-1 break-words text-muted">
+              うちカードの未払いなどに充てる額
             </dt>
             <dd className="shrink-0 font-medium text-text tabular-nums">
-              {formatSignedYen(result.unrecordedAmount)}
-            </dd>
-          </div>
-          <div className="flex items-baseline justify-between gap-2 border-t border-border pt-2">
-            <dt className="text-muted">来月の変動費枠</dt>
-            <dd className="font-medium text-text tabular-nums">
-              {formatYen(props.nextVariableBudget)}
-            </dd>
-          </div>
-          <div className="flex flex-wrap items-baseline justify-between gap-2">
-            <dt className="flex min-w-0 flex-wrap items-center gap-1.5 text-muted">
-              <span>デビット口座への来月補充額</span>
-              {result.debitRefill < 0 ? <Badge tone="warning">余剰回収</Badge> : null}
-            </dt>
-            <dd className="shrink-0 font-bold text-text tabular-nums">
-              {formatSignedYen(result.debitRefill)}
+              {formatYen(result.mainRequired)}
             </dd>
           </div>
         </dl>
@@ -198,10 +209,11 @@ export const Step5PreviewView = (props: Step5Props) => {
   );
 };
 
-type Step6Props = {
+type Step5Props = {
+  readonly unrecordedAmount: number;
   readonly totalSweep: number;
-  readonly debitRefill: number;
   readonly nextVariableBudget: number;
+  readonly mainRemaining: number;
   readonly allocation: SweepAllocationView;
   readonly transfers: readonly ChecklistTransferItem[];
   readonly checkingTransferId: number | null;
@@ -210,11 +222,11 @@ type Step6Props = {
   readonly onOpenUndo: () => void;
 };
 
-export const Step6CompleteView = (props: Step6Props) => {
+/** Step 5「完了とチェックリスト」（ui-design §6.6） */
+export const Step5CompleteView = (props: Step5Props) => {
   const tone = sweepTone(props.totalSweep, props.allocation.kind);
   const doneCount = props.transfers.filter((item) => item.checkedAt !== null).length;
   const totalCount = props.transfers.length;
-  const extraRepayTransfer = props.transfers.find((item) => item.kind === "extra_repayment");
 
   return (
     <div className="flex min-w-0 flex-col gap-4">
@@ -226,10 +238,16 @@ export const Step6CompleteView = (props: Step6Props) => {
 
       <Card>
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
-          <h2 className="font-bold text-sm text-text">今月のサマリ</h2>
+          <h2 className="font-bold text-sm text-text">今月のまとめ</h2>
           <Badge tone={tone.badgeTone}>{tone.label}</Badge>
         </div>
         <dl className="flex flex-col gap-2 text-sm">
+          <div className="flex items-baseline justify-between gap-2">
+            <dt className="text-muted">記録漏れ</dt>
+            <dd className="font-medium text-text tabular-nums">
+              {formatSignedYen(props.unrecordedAmount)}
+            </dd>
+          </div>
           <div className="flex items-baseline justify-between gap-2">
             <dt className="text-muted">総スイープ額</dt>
             <dd className={`font-bold text-lg tabular-nums ${tone.textClass}`}>
@@ -237,47 +255,19 @@ export const Step6CompleteView = (props: Step6Props) => {
             </dd>
           </div>
           <div className="flex items-baseline justify-between gap-2">
-            <dt className="text-muted">来月の変動費枠</dt>
+            <dt className="text-muted">来月の変動費の枠</dt>
             <dd className="font-bold text-text tabular-nums">
               {formatYen(props.nextVariableBudget)}
             </dd>
           </div>
           <div className="flex items-baseline justify-between gap-2">
-            <dt className="text-muted">デビット口座への来月補充額</dt>
-            <dd className="font-medium text-text tabular-nums">
-              {formatSignedYen(props.debitRefill)}
+            <dt className="text-muted">メイン口座に残る額</dt>
+            <dd
+              className={`font-medium tabular-nums ${props.mainRemaining < 0 ? "text-danger" : "text-text"}`}
+            >
+              {formatSignedYen(props.mainRemaining)}
             </dd>
           </div>
-          {props.allocation.kind === "deficit" ? (
-            <div className="flex items-baseline justify-between gap-2">
-              <dt className="text-muted">貯金口座からの補填額</dt>
-              <dd className="font-bold text-danger tabular-nums">
-                {formatYen(props.allocation.shortfall)}
-              </dd>
-            </div>
-          ) : (
-            <>
-              {extraRepayTransfer !== undefined || props.allocation.extraRepayment > 0 ? (
-                <div className="flex min-w-0 items-baseline justify-between gap-2">
-                  <dt className="min-w-0 flex-1 break-words text-muted">
-                    {extraRepayTransfer !== undefined &&
-                    extraRepayTransfer.kind === "extra_repayment"
-                      ? `追加返済（${extraRepayTransfer.label}）`
-                      : "追加返済"}
-                  </dt>
-                  <dd className="shrink-0 font-medium text-text tabular-nums">
-                    {formatYen(props.allocation.extraRepayment)}
-                  </dd>
-                </div>
-              ) : null}
-              <div className="flex items-baseline justify-between gap-2">
-                <dt className="text-muted">貯金</dt>
-                <dd className="font-medium text-text tabular-nums">
-                  {formatYen(props.allocation.savings)}
-                </dd>
-              </div>
-            </>
-          )}
         </dl>
       </Card>
 
@@ -291,7 +281,10 @@ export const Step6CompleteView = (props: Step6Props) => {
           ) : null}
         </div>
         <p className="text-muted text-xs">
-          チェック状態は自動で保存されるため、銀行アプリと往復しても保持されます。
+          チェックはすぐに保存されるので、銀行アプリと行き来しても消えません。
+        </p>
+        <p className="text-muted text-xs">
+          チェックした振替は、次回の精算で「前回の外への振替」として使います。
         </p>
         <SettlementTransferList
           mode="checklist"
@@ -304,7 +297,7 @@ export const Step6CompleteView = (props: Step6Props) => {
       <Card variant="subtle">
         <h2 className="font-bold text-sm text-text">精算をやり直す</h2>
         <p className="text-muted text-xs">
-          次のサイクルに支出や途中補充をまだ記録していない場合に限り、直近の精算を取り消して下書きへ戻せます。
+          次のサイクルに支出をまだ記録していない場合に限り、直近の精算を取り消して下書きへ戻せます。
         </p>
         <div className="flex">
           <Button variant="secondary" disabled={props.busy} onClick={props.onOpenUndo}>

@@ -1,11 +1,28 @@
-import { cleanup, fireEvent, render, screen } from "@testing-library/react";
+import { cleanup, fireEvent, render, screen, within } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { SettlementWizardView } from "./settlement-wizard-view";
 
 afterEach(cleanup);
 
-const baseWizardProps = () => ({
-  activeStep: 1 as const,
+type WizardProps = Parameters<typeof SettlementWizardView>[0];
+
+const readyPreview: NonNullable<WizardProps["step4"]["previewReady"]> = {
+  netBalance: 118_000,
+  expectedNetBalance: 120_000,
+  unrecordedAmount: 2000,
+  totalSweep: 45_000,
+  sweepReduction: 0,
+  mainRemaining: 30_000,
+  mainRequired: 70_000,
+  allocation: { kind: "surplus", extraRepayment: 0, savings: 45_000 },
+  transfers: [
+    { kind: "debit_refill", amount: 35_000 },
+    { kind: "savings", amount: 45_000 },
+  ],
+};
+
+const baseWizardProps = (): WizardProps => ({
+  activeStep: 1,
   busy: false,
   bannerError: null,
   bannerReload: false,
@@ -30,25 +47,21 @@ const baseWizardProps = () => ({
   step2: {
     rows: [
       {
-        key: "pre_start",
-        kind: "pre_start" as const,
-        name: "使い始める前の利用分",
-        amountText: "",
-      },
-      {
         key: "rc-1",
-        kind: "variable" as const,
+        kind: "variable",
         recurringCostId: 1,
-        costGroup: "living" as const,
+        costGroup: "living",
+        chargeDay: 27,
         name: "電気代",
         amountText: "",
         previousAmount: 6200,
       },
       {
         key: "rc-2",
-        kind: "occasional" as const,
+        kind: "occasional",
         recurringCostId: 2,
-        costGroup: "living" as const,
+        costGroup: "living",
+        chargeDay: 10,
         name: "水道代",
         enabled: false,
         amountText: "",
@@ -56,19 +69,20 @@ const baseWizardProps = () => ({
       },
       {
         key: "rc-3",
-        kind: "fixed_or_annual" as const,
-        ruleKind: "annual_reserve" as const,
+        kind: "fixed_or_annual",
+        ruleKind: "annual_reserve",
         recurringCostId: 3,
-        costGroup: "subscription" as const,
+        costGroup: "subscription",
+        chargeDay: 31,
         name: "年払いクラウド",
-        entryMode: "master" as const,
+        entryMode: "master",
         amountText: "1000",
         masterAmount: 1000,
         renewalReminder: true,
       },
     ],
     rowErrors: {},
-    unconfirmedCount: 2,
+    unconfirmedCount: 1,
     renewalReminders: ["年払いクラウド"],
     newAdhocName: "",
     newAdhocAmountText: "",
@@ -79,54 +93,46 @@ const baseWizardProps = () => ({
     onFillVariablePrevious: vi.fn(),
     onResetMaster: vi.fn(),
     onToggleOccasional: vi.fn(),
-    onSetPreStartZero: vi.fn(),
     onAdhocNameChange: vi.fn(),
     onAdhocAmountChange: vi.fn(),
     onAddAdhoc: vi.fn(),
     onRemoveAdhoc: vi.fn(),
   },
   step3: {
-    debitOpeningBalance: 50_000,
-    topUpTotal: 5000,
-    debitRecordedTotal: 40_000,
-    debitTheoreticalBalance: 15_000,
-    actualBalanceStale: false,
-    debitActualText: "",
-    debitActualError: null,
-    onDebitActualChange: vi.fn(),
+    places: { main: "", debit: "", suica: "", paypay: "", cash: "" },
+    placeErrors: {},
+    cards: [
+      {
+        cardId: 7,
+        name: "メインカード",
+        savedTotal: null,
+        billedText: "",
+        pendingText: "",
+        billedError: null,
+        pendingError: null,
+      },
+      {
+        cardId: 8,
+        name: "カ".repeat(50),
+        savedTotal: 12_000,
+        billedText: "",
+        pendingText: "",
+        billedError: null,
+        pendingError: "未確定の欄のエラー",
+      },
+    ],
+    stale: false,
+    cardsChanged: false,
+    onPlaceChange: vi.fn(),
+    onCardChange: vi.fn(),
   },
   step4: {
-    externalLabel: "Suica",
-    recordedTotal: 8000,
-    byCategory: [{ categoryId: 1, name: "交通費", total: 8000 }],
-    confirmedActual: null,
-    confirmedStale: false,
-    externalActualText: "8000",
-    externalActualError: null,
-    onConfirmRecorded: vi.fn(),
-    onExternalActualChange: vi.fn(),
-    onConfirmEdited: vi.fn(),
-  },
-  step5: {
     blockingItems: [],
-    previewReady: {
-      debitSpent: 35_000,
-      unrecordedAmount: 0,
-      mainSurplus: 40_000,
-      variableSurplus: 5000,
-      totalSweep: 45_000,
-      debitRefill: 35_000,
-      allocation: { kind: "surplus" as const, extraRepayment: 0, savings: 45_000 },
-      transfers: [
-        { kind: "debit_refill" as const, amount: 35_000 },
-        { kind: "savings" as const, amount: 45_000 },
-      ],
-    },
-    nextVariableBudget: 50_000,
-    sweepRule: { kind: "savings_only" as const },
+    previewReady: readyPreview,
+    sweepRule: { kind: "savings_only" },
     canComplete: true,
   },
-  step6: null,
+  step5: null,
   onSelectStep: vi.fn(),
   onNext: vi.fn(),
   onInterrupt: vi.fn(),
@@ -144,233 +150,184 @@ const baseWizardProps = () => ({
 });
 
 describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", () => {
-  it("集中シェル（ボトムバーなし）で Step 1 の給料と臨時収入折りたたみ・中断を描画する", () => {
+  it("集中シェル（ボトムバーなし）で Step 1 / 5 を描画し、臨時収入に返金・立替の入金を案内する", () => {
     const props = baseWizardProps();
     render(<SettlementWizardView {...props} />);
 
     expect(screen.queryByRole("navigation")).toBeNull();
     expect(screen.getByRole("heading", { name: "収入の確認" })).toBeDefined();
-    expect(screen.getByText("Step 1 / 6")).toBeDefined();
+    expect(screen.getByText("Step 1 / 5")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: /臨時収入を追加する/ }));
+    expect(screen.getByText(/返金や立替分の入金も/)).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "中断" }));
     expect(props.onInterrupt).toHaveBeenCalledOnce();
-
-    fireEvent.click(screen.getByRole("button", { name: /臨時収入を追加する/ }));
-    fireEvent.change(screen.getByRole("textbox", { name: "臨時収入" }), {
-      target: { value: "5000" },
-    });
-    expect(props.step1.onExtraIncomeChange).toHaveBeenCalledWith("5000");
+    fireEvent.click(screen.getByRole("button", { name: "Step 3" }));
+    expect(props.onSelectStep).toHaveBeenCalledWith(3);
   });
 
-  it("Step 2 で未確定件数・pre_start・毎月変動・不定期ヒント・定額折りたたみと更新月リマインドを描画する", () => {
-    const props = baseWizardProps();
-    render(<SettlementWizardView {...props} activeStep={2} />);
+  it("Step 2 で各行に引き落とし日を出し、臨時固定費に「支払い済みのもの」と添える", () => {
+    render(<SettlementWizardView {...baseWizardProps()} activeStep={2} />);
 
-    expect(screen.getByText("未確定の項目：あと 2 件")).toBeDefined();
-    expect(screen.getByText("更新月リマインド：年払いクラウド")).toBeDefined();
+    expect(screen.getByText("未確定の項目：あと 1 件")).toBeDefined();
+    expect(screen.getByText("27日")).toBeDefined();
+    expect(screen.getByText(/^10日・今月なし/)).toBeDefined();
     expect(screen.getByText("今月請求の可能性あり")).toBeDefined();
-
-    // 定額・年払いは既定で折りたたまれている
-    expect(screen.queryByText("今月が更新月")).toBeNull();
-
-    // 「なし（0円）」「前月 6,200円 を入力」「定額展開」「手動変更とリセット」が動く
-    fireEvent.click(screen.getByRole("button", { name: "なし（0円）" }));
-    expect(props.step2.onSetPreStartZero).toHaveBeenCalledOnce();
-
-    fireEvent.click(screen.getByRole("button", { name: "前月 6,200円 を入力" }));
-    expect(props.step2.onFillVariablePrevious).toHaveBeenCalledWith("rc-1", 6200);
-
-    fireEvent.click(screen.getByRole("button", { name: /毎月定額・年払い積立/ }));
-    expect(screen.getByText("今月が更新月")).toBeDefined();
-
-    // 手動変更済み行の「マスタ額に戻す」と臨時固定費の追加・削除
-    cleanup();
-    const withManualAndAdhoc = baseWizardProps();
-    render(
-      <SettlementWizardView
-        {...withManualAndAdhoc}
-        activeStep={2}
-        step2={{
-          ...withManualAndAdhoc.step2,
-          rows: [
-            {
-              key: "rc-10",
-              kind: "fixed_or_annual",
-              ruleKind: "fixed",
-              recurringCostId: 10,
-              costGroup: "living",
-              name: "家賃",
-              entryMode: "manual",
-              amountText: "72000",
-              masterAmount: 70_000,
-              renewalReminder: false,
-            },
-            {
-              key: "adhoc-0",
-              kind: "adhoc",
-              name: "掃除代",
-              amountText: "3000",
-            },
-          ],
-        }}
-      />,
-    );
-    fireEvent.click(screen.getByRole("button", { name: /毎月定額・年払い積立/ }));
-    expect(screen.getByText("手動変更")).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "マスタ額に戻す" }));
-    expect(withManualAndAdhoc.step2.onResetMaster).toHaveBeenCalledWith("rc-10");
-
-    fireEvent.click(screen.getByRole("button", { name: "掃除代を削除" }));
-    expect(withManualAndAdhoc.step2.onRemoveAdhoc).toHaveBeenCalledWith("adhoc-0");
-
-    fireEvent.click(screen.getByRole("button", { name: "臨時固定費を追加" }));
-    expect(withManualAndAdhoc.step2.onAddAdhoc).toHaveBeenCalledOnce();
+    expect(screen.getByText("更新月リマインド：年払いクラウド")).toBeDefined();
+    expect(screen.getByText(/今回の期間中に支払い済みのものを入れます/)).toBeDefined();
+    expect(screen.getByText("確定後の見込みは Step 4 で表示されます。")).toBeDefined();
   });
 
-  it("Step 3 の stale 警告・マイナス理論残高と、Step 4 の 50 文字カテゴリ・1 兆円修正欄を描画する", () => {
-    const longCat = "あ".repeat(50);
+  it("Step 3 は振替の前に写す案内を常に出し、stale・cardsChanged の警告と、カードごとの欄を出す", () => {
     const props = baseWizardProps();
-    render(
+    const { rerender } = render(<SettlementWizardView {...props} activeStep={3} />);
+
+    expect(screen.getByRole("heading", { name: "残高を写す" })).toBeDefined();
+    expect(screen.getByText("振替をする前に写してください")).toBeDefined();
+    expect(screen.queryByText(/今の残高を写し直してください/)).toBeNull();
+    expect(screen.queryByText(/カードの欄を確かめてください/)).toBeNull();
+    for (const label of ["メイン口座", "デビット口座", "Suica", "PayPay", "現金"]) {
+      expect(screen.getByLabelText(label)).toBeDefined();
+    }
+    // カードごとに 2 つの欄を出し、足し算はさせない
+    const mainCard = within(screen.getByRole("group", { name: "メインカード" }));
+    const savedCard = within(screen.getByRole("group", { name: "カ".repeat(50) }));
+    expect(screen.getByText(/足し算はアプリがします/)).toBeDefined();
+    expect(mainCard.queryByText(/前に写した合計/)).toBeNull();
+    expect(mainCard.getByLabelText("次回請求額").getAttribute("placeholder")).toBe("0");
+    // 前に写した合計しか分からないカードは、合計を文で見せ、欄には「0」を見せない
+    expect(savedCard.getByText(/前に写した合計は 12,000円 です/)).toBeDefined();
+    expect(savedCard.getByLabelText("次回請求額").getAttribute("placeholder")).toBeNull();
+    expect(savedCard.getByRole("alert").textContent).toBe("未確定の欄のエラー");
+    // 計算結果はこのステップでは出さない
+    expect(screen.queryByText(/＝ 記録漏れ/)).toBeNull();
+
+    fireEvent.change(screen.getByLabelText("Suica"), { target: { value: "2500" } });
+    expect(props.step3.onPlaceChange).toHaveBeenCalledWith("suica", "2500");
+    fireEvent.change(mainCard.getByLabelText("次回請求額"), { target: { value: "30000" } });
+    expect(props.step3.onCardChange).toHaveBeenCalledWith(7, "billed", "30000");
+    fireEvent.change(mainCard.getByLabelText("未確定の利用額"), { target: { value: "15000" } });
+    expect(props.step3.onCardChange).toHaveBeenCalledWith(7, "pending", "15000");
+
+    rerender(
       <SettlementWizardView
         {...props}
         activeStep={3}
         step3={{
           ...props.step3,
-          debitTheoreticalBalance: -3000,
-          actualBalanceStale: true,
+          stale: true,
+          cardsChanged: true,
+          cards: [],
+          placeErrors: { main: "0 円以上 1 億円以下の整数で入れてください（例：120,000）。" },
         }}
       />,
     );
+    expect(screen.getByText(/今の残高を写し直してください/)).toBeDefined();
+    expect(screen.getByText(/カードの欄を確かめてください/)).toBeDefined();
+    expect(screen.getByText("使っているカードはありません。")).toBeDefined();
+    expect(screen.getByText(/例：120,000/)).toBeDefined();
+  });
 
-    expect(screen.getByRole("alert").textContent).toContain("入れ直してください");
-    expect(screen.getByText("マイナス")).toBeDefined();
-    expect(screen.getByText("-3,000円")).toBeDefined();
-    expect(screen.getByText(/Step 5 の見込み確認で確認できます/)).toBeDefined();
+  it("Step 4 の見込みで、記録漏れの式・メイン口座に残す額・振替リストを出し、確定ボタンを押せる", () => {
+    const props = baseWizardProps();
+    render(<SettlementWizardView {...props} activeStep={4} />);
 
-    cleanup();
+    expect(screen.getByRole("heading", { name: "見込みの確認" })).toBeDefined();
+    expect(
+      screen.getByText("見込み +120,000円 − 写した正味残高 +118,000円 ＝ 記録漏れ +2,000円"),
+    ).toBeDefined();
+    expect(screen.getByText("記録しなかった支出として、今月の変動費に入れます。")).toBeDefined();
+    expect(screen.queryByText(/記録の重複・返金/)).toBeNull();
+    expect(screen.getByText("+45,000円")).toBeDefined();
+    expect(screen.queryByText(/減らしました/)).toBeNull();
+    expect(screen.getByText("+30,000円")).toBeDefined();
+    expect(screen.getByText("70,000円")).toBeDefined();
+    expect(screen.getByText("メイン口座 → デビット口座")).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: "精算を確定する" }));
+    expect(props.onNext).toHaveBeenCalledOnce();
+  });
+
+  it("Step 4 で、マイナスの記録漏れ・減らした額・赤字補填を描画する", () => {
+    const props = baseWizardProps();
     render(
       <SettlementWizardView
         {...props}
         activeStep={4}
         step4={{
           ...props.step4,
-          confirmedStale: true,
-          recordedTotal: 1_000_000_000_000,
-          byCategory: [{ categoryId: 1, name: longCat, total: 1_000_000_000_000 }],
+          previewReady: {
+            ...readyPreview,
+            expectedNetBalance: 100_000,
+            netBalance: 103_000,
+            unrecordedAmount: -3000,
+            totalSweep: -15_000,
+            sweepReduction: 12_000,
+            mainRemaining: -1_000,
+            allocation: { kind: "deficit", shortfall: 15_000 },
+            transfers: [],
+          },
         }}
       />,
     );
 
-    expect(screen.getByRole("alert").textContent).toContain("確認し直してください");
-    expect(screen.getByText(longCat)).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "この金額（1,000,000,000,000円）で確定" }));
-    expect(props.step4.onConfirmRecorded).toHaveBeenCalledOnce();
+    expect(screen.getByText(/＝ 記録漏れ -3,000円/)).toBeDefined();
+    expect(
+      screen.getByText("記録の重複・返金・臨時収入の入れ忘れなどの可能性があります。"),
+    ).toBeDefined();
+    expect(screen.getByText("赤字補填")).toBeDefined();
+    expect(screen.getByText(/来月枠は削らず貯金口座から補填します/)).toBeDefined();
+    expect(screen.getByText(/12,000円 減らしました/)).toBeDefined();
+    expect(screen.getByText("-1,000円")).toBeDefined();
+    expect(screen.getByText("振替が必要な項目はありません（すべて 0 円です）。")).toBeDefined();
   });
 
-  it("Step 5 で確定不可一括リストとジャンプ、赤字月・余剰回収・0 件振替を描画する", () => {
+  it("Step 4 の確定できない理由は、各ステップへのジャンプと再読み込みを出し、確定ボタンを無効にする", () => {
     const props = baseWizardProps();
     render(
       <SettlementWizardView
         {...props}
-        activeStep={5}
-        step5={{
-          ...props.step5,
+        activeStep={4}
+        step4={{
           blockingItems: [
             { message: "今月の給料が未入力です（Step 1）。", targetStep: 1 },
-            { message: "状態が変わりました。", targetStep: null },
+            { message: "残高とカードの未払いが未入力です（Step 3）。", targetStep: 3 },
+            { message: "別の操作で精算状態が変わりました。", targetStep: null },
           ],
           previewReady: null,
+          sweepRule: { kind: "savings_only" },
           canComplete: false,
         }}
       />,
     );
 
     expect(screen.getByText("まだ精算を確定できません")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "Step 3 へ" }));
+    expect(props.onSelectStep).toHaveBeenCalledWith(3);
+    fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
+    expect(props.onReload).toHaveBeenCalledOnce();
     expect(screen.getByRole("button", { name: "精算を確定する" }).hasAttribute("disabled")).toBe(
       true,
     );
-
-    fireEvent.click(screen.getByRole("button", { name: "Step 1 へ" }));
-    expect(props.onSelectStep).toHaveBeenCalledWith(1);
-
-    fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
-    expect(props.onReload).toHaveBeenCalledOnce();
-
-    cleanup();
-    render(
-      <SettlementWizardView
-        {...props}
-        activeStep={5}
-        step5={{
-          ...props.step5,
-          blockingItems: [],
-          previewReady: {
-            debitSpent: 10_000,
-            unrecordedAmount: -500,
-            mainSurplus: -20_000,
-            variableSurplus: 5000,
-            totalSweep: -15_000,
-            debitRefill: -10_000,
-            allocation: { kind: "deficit", shortfall: 15_000 },
-            transfers: [
-              { kind: "debit_return", amount: 10_000 },
-              { kind: "savings_withdrawal", amount: 15_000 },
-            ],
-          },
-        }}
-      />,
-    );
-
-    expect(screen.getAllByText("赤字補填").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText("-15,000円")).toBeDefined();
-    expect(screen.getByText(/来月枠は削らず貯金口座から補填します/)).toBeDefined();
-    expect(screen.getByText("調整分")).toBeDefined();
-    expect(screen.getAllByText("余剰回収").length).toBeGreaterThanOrEqual(2);
-    expect(screen.getByText("デビット口座 → メイン口座")).toBeDefined();
-    expect(screen.getByText("貯金口座 → メイン口座")).toBeDefined();
-
-    cleanup();
-    render(
-      <SettlementWizardView
-        {...props}
-        activeStep={5}
-        step5={{
-          ...props.step5,
-          blockingItems: [],
-          previewReady: {
-            debitSpent: 0,
-            unrecordedAmount: 0,
-            mainSurplus: 0,
-            variableSurplus: 0,
-            totalSweep: 0,
-            debitRefill: 0,
-            allocation: { kind: "surplus", extraRepayment: 0, savings: 0 },
-            transfers: [],
-          },
-        }}
-      />,
-    );
-    expect(screen.getByText("振替が必要な項目はありません（すべて 0 円です）。")).toBeDefined();
   });
 
-  it("Step 6 でチェックリスト操作と確認ダイアログ（開始時・確定時・取消時）を扱う", () => {
+  it("Step 5 でまとめ（記録漏れ・総スイープ額・来月の枠・メイン口座に残る額）とチェックリストを描画する", () => {
+    const props = baseWizardProps();
     const onToggleTransfer = vi.fn();
     const onOpenUndo = vi.fn();
-    const props = baseWizardProps();
-
     render(
       <SettlementWizardView
         {...props}
-        activeStep={6}
-        step6={{
-          totalSweep: 60_000,
-          debitRefill: 32_000,
+        activeStep={5}
+        step5={{
+          unrecordedAmount: 2000,
+          totalSweep: 45_000,
           nextVariableBudget: 50_000,
-          allocation: { kind: "surplus", extraRepayment: 18_000, savings: 42_000 },
+          mainRemaining: 30_000,
+          allocation: { kind: "surplus", extraRepayment: 0, savings: 45_000 },
           transfers: [
-            { id: 1, kind: "debit_refill", amount: 32_000, checkedAt: "2026-12-25T09:00:00.000Z" },
-            { id: 2, kind: "extra_repayment", label: "返済先", amount: 18_000, checkedAt: null },
-            { id: 3, kind: "savings", amount: 42_000, checkedAt: null },
+            { id: 101, kind: "debit_refill", amount: 35_000, checkedAt: null },
+            { id: 102, kind: "savings", amount: 45_000, checkedAt: "2026-12-25T09:00:00.000Z" },
           ],
           checkingTransferId: null,
           onToggleTransfer,
@@ -379,32 +336,131 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
       />,
     );
 
+    expect(screen.getByText("Step 5 / 5")).toBeDefined();
+    expect(screen.queryByRole("button", { name: "Step 1" })).toBeNull();
     expect(screen.getByText("今月の精算を確定しました")).toBeDefined();
-    expect(screen.getByText("1 / 3 件完了")).toBeDefined();
-    expect(screen.getByText(/銀行アプリと往復しても保持されます/)).toBeDefined();
+    expect(screen.getByText("+2,000円")).toBeDefined();
+    expect(screen.getByText("50,000円")).toBeDefined();
+    expect(screen.getByText("+30,000円")).toBeDefined();
+    expect(screen.getByText("1 / 2 件完了")).toBeDefined();
+    expect(screen.getByText(/銀行アプリと行き来しても消えません/)).toBeDefined();
+    expect(screen.getByText(/次回の精算で「前回の外への振替」として使います/)).toBeDefined();
 
-    fireEvent.click(screen.getByRole("checkbox", { name: /メイン口座 → 返済先/ }));
-    expect(onToggleTransfer).toHaveBeenCalledWith(2, true);
-
+    fireEvent.click(screen.getByRole("checkbox", { name: /メイン口座 → デビット口座/ }));
+    expect(onToggleTransfer).toHaveBeenCalledWith(101, true);
     fireEvent.click(screen.getByRole("button", { name: "直近の精算を取り消す" }));
     expect(onOpenUndo).toHaveBeenCalledOnce();
+    fireEvent.click(screen.getByRole("button", { name: "精算一覧へ" }));
+    expect(props.onInterrupt).toHaveBeenCalledOnce();
+  });
 
-    // 確認ダイアログ（低い変動費＋同一給料期間）
-    cleanup();
+  it("記録漏れだけの確認ダイアログに、額と原因の候補を出す", () => {
+    const props = baseWizardProps();
     render(
       <SettlementWizardView
         {...props}
-        activeStep={5}
+        activeStep={4}
         completeConfirm={{
-          lowVariableWarnings: [{ recurringCostId: 1, name: "電気代", amount: 0, previous: 6200 }],
-          samePayPeriod: true,
+          lowVariableWarnings: [],
+          samePayPeriod: false,
+          unrecordedAmount: 8000,
+          chargeTodayNames: [],
         }}
       />,
     );
 
-    expect(screen.getByRole("dialog", { name: /変動費の金額・同一給料期間/ })).toBeDefined();
-    expect(screen.getByText("電気代：今回 0円（前回 6,200円）")).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "確認して精算を確定する" }));
+    const dialog = screen.getByRole("dialog", { name: "記録漏れが +8,000円 あります" });
+    for (const cause of [
+      "支出の記録のし忘れ",
+      "臨時収入の入れ忘れ",
+      "土日などでずれた引き落とし",
+      "カード明細の反映遅れ",
+    ]) {
+      expect(within(dialog).getByText(`原因の候補：${cause}`)).toBeDefined();
+    }
+    fireEvent.click(within(dialog).getByRole("button", { name: "戻って直す" }));
+    expect(props.onCancelCompleteDialog).toHaveBeenCalledOnce();
+    fireEvent.click(within(dialog).getByRole("button", { name: "このまま確定する" }));
     expect(props.onConfirmCompleteDialog).toHaveBeenCalledOnce();
+  });
+
+  it("確認の理由が 3 つ同時のダイアログは、すべての理由を一覧にする", () => {
+    render(
+      <SettlementWizardView
+        {...baseWizardProps()}
+        activeStep={4}
+        completeConfirm={{
+          lowVariableWarnings: [{ recurringCostId: 1, name: "電気代", amount: 0, previous: 6200 }],
+          samePayPeriod: true,
+          unrecordedAmount: -1500,
+          chargeTodayNames: [],
+        }}
+      />,
+    );
+
+    const dialog = screen.getByRole("dialog", { name: "確定の前に確かめてください" });
+    expect(within(dialog).getByText("電気代：今回 0円（前回 6,200円）")).toBeDefined();
+    expect(
+      within(dialog).getByText("前回の精算から給料日を迎えていません（同じ給料期間の再精算）"),
+    ).toBeDefined();
+    expect(within(dialog).getByText("記録漏れ：-1,500円")).toBeDefined();
+  });
+
+  it("定期支出の引き落とし日当日のダイアログに、反映を確かめる案内と項目名を出す（Issue #122）", () => {
+    const props = baseWizardProps();
+    const { rerender } = render(
+      <SettlementWizardView
+        {...props}
+        activeStep={4}
+        completeConfirm={{
+          lowVariableWarnings: [],
+          samePayPeriod: false,
+          unrecordedAmount: null,
+          chargeTodayNames: ["年払いクラウド", "車検"],
+        }}
+      />,
+    );
+    const dialog = screen.getByRole("dialog", { name: "今日は定期支出の引き落とし日です" });
+    expect(
+      within(dialog).getByText(/銀行アプリの残高に反映されているか確かめてください/),
+    ).toBeDefined();
+    expect(within(dialog).getByText("今日が引き落とし日：年払いクラウド")).toBeDefined();
+    expect(within(dialog).getByText("今日が引き落とし日：車検")).toBeDefined();
+
+    rerender(
+      <SettlementWizardView
+        {...props}
+        activeStep={4}
+        completeConfirm={{
+          lowVariableWarnings: [],
+          samePayPeriod: false,
+          unrecordedAmount: 8000,
+          chargeTodayNames: ["年払いクラウド"],
+        }}
+      />,
+    );
+    const both = screen.getByRole("dialog", { name: "確定の前に確かめてください" });
+    expect(within(both).getByText("記録漏れ：+8,000円")).toBeDefined();
+    expect(
+      within(both).getByText(/銀行アプリの残高に反映されているか確かめてください/),
+    ).toBeDefined();
+    expect(within(both).getByText("今日が引き落とし日：年払いクラウド")).toBeDefined();
+  });
+
+  it("開始時・取り消し・破棄の確認ダイアログを扱う", () => {
+    const props = baseWizardProps();
+    render(<SettlementWizardView {...props} startConfirmOpen={true} />);
+    fireEvent.click(screen.getByRole("button", { name: "理解して精算を続ける" }));
+    expect(props.onConfirmStartSamePayPeriod).toHaveBeenCalledOnce();
+    cleanup();
+
+    render(<SettlementWizardView {...props} undoConfirmOpen={true} />);
+    fireEvent.click(screen.getByRole("button", { name: "取り消して下書きへ戻す" }));
+    expect(props.onConfirmUndo).toHaveBeenCalledOnce();
+    cleanup();
+
+    render(<SettlementWizardView {...props} discardConfirmOpen={true} />);
+    fireEvent.click(screen.getByRole("button", { name: "破棄して移動する" }));
+    expect(props.onConfirmDiscard).toHaveBeenCalledOnce();
   });
 });

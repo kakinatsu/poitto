@@ -99,6 +99,7 @@ const previewResponse = (preview: DraftView["preview"]): SettlementPreview =>
           transfers: [...preview.value.result.transfers],
         },
         needsUnrecordedConfirmation: preview.value.needsUnrecordedConfirmation,
+        chargesToday: [...preview.value.chargesToday],
       }
     : {
         kind: "not_ready",

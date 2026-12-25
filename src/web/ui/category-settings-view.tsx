@@ -1,35 +1,34 @@
 // カテゴリ管理画面（/settings/categories）の表示部品（要件 §5.4、ui-design §5.2・§6.8）
-import { formatYen } from "../format/yen";
-import type { PaymentKindOption } from "./category-setup-view";
-import { AccordionSection, ChipGroup, SwitchRow } from "./controls";
+import { AccordionSection, SegmentedToggle } from "./controls";
 import { BottomSheet, ConfirmDialog } from "./dialog";
 import { Badge, Banner, EmptyState, Toast } from "./feedback";
-import { YenField } from "./fields";
-import { ArrowDownIcon, ArrowUpIcon, PlusIcon } from "./icons";
+import { ArrowDownIcon, ArrowUpIcon } from "./icons";
 import { Button, Card, TextField } from "./parts";
 import { FocusShell, StickyActionBar } from "./shell";
+import { useRevealAddedRow } from "./use-reveal-added-row";
+
+export type CategoryBudgetBoxView = {
+  readonly id: number;
+  readonly name: string;
+};
 
 export type CategoryRowView = {
   readonly key: string;
   readonly id: number | null;
   readonly name: string;
-  readonly defaultPaymentKind: PaymentKindOption;
-  readonly cycleLimit: number | null;
-  readonly countsTowardDailyCap: boolean;
+  readonly budgetBoxId: number;
 };
 
 export type CategoryEditorView = {
   readonly mode: "add" | "edit";
   readonly name: string;
-  readonly defaultPaymentKind: PaymentKindOption;
-  readonly cycleLimitText: string;
-  readonly countsTowardDailyCap: boolean;
+  readonly budgetBoxId: number | null;
   readonly nameError: string | null;
-  readonly cycleLimitError: string | null;
+  readonly budgetBoxError: string | null;
 };
 
 type Props = {
-  readonly externalLabel: string;
+  readonly budgetBoxes: readonly CategoryBudgetBoxView[];
   readonly activeItems: readonly CategoryRowView[];
   readonly archivedItems: readonly CategoryRowView[];
   readonly dirty: boolean;
@@ -46,9 +45,7 @@ type Props = {
   readonly onOpenEdit: (key: string) => void;
   readonly onCloseEditor: () => void;
   readonly onChangeName: (name: string) => void;
-  readonly onChangePaymentKind: (kind: PaymentKindOption) => void;
-  readonly onChangeCycleLimitText: (text: string) => void;
-  readonly onChangeCountsTowardDailyCap: (checked: boolean) => void;
+  readonly onChangeBudgetBoxId: (budgetBoxId: number) => void;
   readonly onApplyEditor: () => void;
   readonly onMoveUp: (key: string) => void;
   readonly onMoveDown: (key: string) => void;
@@ -59,11 +56,11 @@ type Props = {
   readonly onCancelDiscard: () => void;
 };
 
+const budgetBoxName = (boxes: readonly CategoryBudgetBoxView[], id: number): string =>
+  boxes.find((box) => box.id === id)?.name ?? "未設定";
+
 export const CategorySettingsView = (props: Props) => {
-  const paymentOptions: readonly { readonly value: PaymentKindOption; readonly label: string }[] = [
-    { value: "debit", label: "デビット" },
-    { value: "external", label: props.externalLabel },
-  ];
+  const listRef = useRevealAddedRow(props.activeItems.length, props.editor?.mode === "add");
 
   return (
     <>
@@ -74,6 +71,11 @@ export const CategorySettingsView = (props: Props) => {
         topTrailing={props.dirty ? <Badge tone="warning">未保存</Badge> : undefined}
         footer={
           <StickyActionBar
+            addAction={{
+              label: "カテゴリを追加",
+              onClick: props.onOpenAdd,
+              disabled: props.saving,
+            }}
             primaryLabel={props.saving ? "保存しています…" : "保存する"}
             onPrimary={props.onSave}
             primaryDisabled={props.saving || !props.dirty}
@@ -96,27 +98,17 @@ export const CategorySettingsView = (props: Props) => {
             description="支出を記録するにはカテゴリが 1 つ以上必要です。下のボタンから追加してください。"
           />
         ) : (
-          <ul className="flex min-w-0 flex-col gap-3">
+          <ul ref={listRef} className="flex min-w-0 flex-col gap-3">
             {props.activeItems.map((item, index) => (
               <li key={item.key}>
                 <Card>
-                  <div className="flex min-w-0 flex-col gap-1">
-                    <div className="flex min-w-0 flex-wrap items-center gap-1.5">
-                      <span className="min-w-0 break-words font-bold text-base text-text">
-                        {item.name}
-                      </span>
-                      <Badge tone="neutral">
-                        {item.defaultPaymentKind === "debit" ? "デビット" : props.externalLabel}
-                      </Badge>
-                      {item.countsTowardDailyCap ? (
-                        <Badge tone="primary">1日キャップ対象</Badge>
-                      ) : null}
-                    </div>
-                    <p className="break-words text-muted text-xs tabular-nums">
-                      {item.cycleLimit !== null
-                        ? `個別枠 ${formatYen(item.cycleLimit)}`
-                        : "個別枠なし"}
-                    </p>
+                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                    <span className="min-w-0 break-words font-bold text-base text-text">
+                      {item.name}
+                    </span>
+                    <Badge tone="primary">
+                      {budgetBoxName(props.budgetBoxes, item.budgetBoxId)}
+                    </Badge>
                   </div>
                   <div className="flex flex-wrap items-center gap-2 border-t border-border pt-2">
                     <button
@@ -164,15 +156,6 @@ export const CategorySettingsView = (props: Props) => {
           </ul>
         )}
 
-        <div className="flex">
-          <Button variant="secondary" disabled={props.saving} onClick={props.onOpenAdd}>
-            <span className="inline-flex items-center justify-center gap-1.5">
-              <PlusIcon size="sm" />
-              <span>カテゴリを追加</span>
-            </span>
-          </Button>
-        </div>
-
         {props.archivedItems.length > 0 ? (
           <AccordionSection
             title="アーカイブ済み"
@@ -183,32 +166,25 @@ export const CategorySettingsView = (props: Props) => {
               {props.archivedItems.map((item) => (
                 <li
                   key={item.key}
-                  className="flex min-w-0 flex-col gap-2 rounded-control border border-border bg-surface p-3"
+                  className="flex min-w-0 flex-wrap items-center justify-between gap-2 rounded-control border border-border bg-surface p-3"
                 >
-                  <div className="flex min-w-0 flex-wrap items-center gap-1.5">
+                  <div className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
                     <span className="min-w-0 break-words font-medium text-sm text-text">
                       {item.name}
                     </span>
                     <Badge tone="neutral">
-                      {item.defaultPaymentKind === "debit" ? "デビット" : props.externalLabel}
+                      {budgetBoxName(props.budgetBoxes, item.budgetBoxId)}
                     </Badge>
                   </div>
-                  <div className="flex flex-wrap items-center justify-between gap-2">
-                    <span className="text-muted text-xs tabular-nums">
-                      {item.cycleLimit !== null
-                        ? `個別枠 ${formatYen(item.cycleLimit)}`
-                        : "個別枠なし"}
-                    </span>
-                    <button
-                      type="button"
-                      aria-label={`${item.name}を復元`}
-                      disabled={props.saving}
-                      onClick={() => props.onRestore(item.key)}
-                      className="min-h-11 shrink-0 rounded-control border border-border-strong bg-surface px-3 py-2 font-medium text-primary text-xs disabled:opacity-50"
-                    >
-                      復元
-                    </button>
-                  </div>
+                  <button
+                    type="button"
+                    aria-label={`${item.name}を復元`}
+                    disabled={props.saving}
+                    onClick={() => props.onRestore(item.key)}
+                    className="min-h-11 shrink-0 rounded-control border border-border-strong bg-surface px-3 py-2 font-medium text-primary text-xs disabled:opacity-50"
+                  >
+                    復元
+                  </button>
                 </li>
               ))}
             </ul>
@@ -241,29 +217,20 @@ export const CategorySettingsView = (props: Props) => {
                 disabled={props.saving}
                 onChange={props.onChangeName}
               />
-              <ChipGroup
-                legend="デフォルト支払方法"
-                options={paymentOptions}
-                value={props.editor.defaultPaymentKind}
-                disabled={props.saving}
-                onChange={props.onChangePaymentKind}
-              />
-              <YenField
-                label="個別枠（任意）"
-                placeholder="例：10,000"
-                hint="空欄にすると「枠なし」になります。変更はホームに即時反映されます。"
-                value={props.editor.cycleLimitText}
-                error={props.editor.cycleLimitError}
-                disabled={props.saving}
-                onChange={props.onChangeCycleLimitText}
-              />
-              <SwitchRow
-                label="1 日キャップの対象に含める"
-                description="基本設定で 1 日上限を設定している場合、集計対象になります（即時反映）"
-                checked={props.editor.countsTowardDailyCap}
-                disabled={props.saving}
-                onChange={props.onChangeCountsTowardDailyCap}
-              />
+              <div className="flex min-w-0 flex-col gap-1.5">
+                <SegmentedToggle
+                  label="属する予算の枠"
+                  options={props.budgetBoxes.map((box) => ({ value: box.id, label: box.name }))}
+                  value={props.editor.budgetBoxId}
+                  disabled={props.saving}
+                  onChange={props.onChangeBudgetBoxId}
+                />
+                {props.editor.budgetBoxError === null ? null : (
+                  <span role="alert" className="text-danger text-xs">
+                    {props.editor.budgetBoxError}
+                  </span>
+                )}
+              </div>
               <div className="flex gap-2">
                 <Button variant="secondary" onClick={props.onCloseEditor} disabled={props.saving}>
                   キャンセル

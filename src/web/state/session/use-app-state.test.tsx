@@ -30,6 +30,8 @@ const makeDashboard = (cycleRemaining: number) => ({
       weekAllowance: 12_000,
       weekRemaining: 12_000,
       cycleRemaining,
+      overflowReceived: 0,
+      dailyGuide: 1_000,
     },
   ],
   settlementDue: false,
@@ -69,7 +71,7 @@ describe("useAppState（SWR によるセッション・ダッシュボード取�
 
     await waitFor(() => expect(result.current.state.kind).toBe("ready"));
     if (result.current.state.kind === "ready") {
-      expect(result.current.state.dashboard.boxes[0]?.cycleRemaining).toBe(42_000);
+      expect(result.current.state.dashboard.boxes[0]).toMatchObject({ cycleRemaining: 42_000 });
       expect(result.current.state.categories.map((c) => c.name)).toEqual(["食費"]);
     }
 
@@ -79,7 +81,7 @@ describe("useAppState（SWR によるセッション・ダッシュボード取�
     });
     expect(result.current.state.kind).toBe("ready");
     if (result.current.state.kind === "ready") {
-      expect(result.current.state.dashboard.boxes[0]?.cycleRemaining).toBe(40_800);
+      expect(result.current.state.dashboard.boxes[0]).toMatchObject({ cycleRemaining: 40_800 });
     }
   });
 
@@ -111,7 +113,7 @@ describe("useAppState（SWR によるセッション・ダッシュボード取�
     );
 
     const { result } = renderHook(() => useAppState(), { wrapper });
-    await waitFor(() => expect(result.current.state.kind).toBe("not_set_up"));
+    await waitFor(() => expect(result.current.state).toEqual({ kind: "not_set_up" }));
   });
 
   it("Unauthorized や通信失敗では unavailable になる", async () => {

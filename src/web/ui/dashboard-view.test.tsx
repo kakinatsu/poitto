@@ -1,86 +1,164 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DashboardView } from "./dashboard-view";
+import { type DashboardBoxView, DashboardView } from "./dashboard-view";
 
 afterEach(cleanup);
+
+const weekdayBox: DashboardBoxView = {
+  kind: "weekday",
+  budgetBoxId: 1,
+  name: "昼ごはん",
+  dailyAmount: 600,
+  cycleAmount: 12_600,
+  today: { kind: "weekday", remaining: 150 },
+  carriedOver: 750,
+};
+
+const periodBox: DashboardBoxView = {
+  kind: "period",
+  budgetBoxId: 2,
+  name: "それ以外",
+  cycleAmount: 38_000,
+  weekAllowance: 9_500,
+  weekRemaining: 6_200,
+  cycleRemaining: 24_700,
+  overflowReceived: 0,
+  dailyGuide: 1_000,
+};
+
+const boxes: readonly DashboardBoxView[] = [weekdayBox, periodBox];
 
 const baseProps = {
   cycleStartedOn: "2026-11-25",
   settlementTargetDate: "2026-12-28",
-  spendableRemaining: 42_000,
-  pace: { kind: "on_track" as const, daysLeft: 18, perDay: 2333 },
-  debitBalance: 45_000,
-  external: { label: "Suica", total: 3000 },
-  categoryLimits: [{ id: 1, name: "食費", limit: 30_000, remaining: 18_000, over: false }],
-  dailyCap: { amount: 1500, todayRemaining: 800, weekRemaining: 5000 },
+  boxes,
+  settlementDue: false,
   onNavigateTab: vi.fn(),
   onOpenQuickRecord: vi.fn(),
   onOpenSettlement: vi.fn(),
   quickRecordSheet: null,
 };
 
-describe("DashboardView（ui-design §6.2 ホーム 3 層）", () => {
-  it("3 層（実質あと使える額・1 日上限と個別枠・デビット理論残高と外部利用累計）を描画する", () => {
+describe("DashboardView（ui-design §6.2 予算の枠ごとのホーム）", () => {
+  it("平日型・期間型の枠カードと精算目安を描画し、枠どうしの合計は出さない", () => {
     render(<DashboardView {...baseProps} />);
 
     expect(screen.getByRole("heading", { name: "ホーム" })).toBeDefined();
     expect(screen.getByText("11/25〜")).toBeDefined();
-    expect(screen.getByText("42,000円")).toBeDefined();
-    expect(screen.getByText("12/28（あと 18 日）")).toBeDefined();
-    expect(screen.getByText("2,333円")).toBeDefined();
-    expect(screen.getByText("1 日上限 1,500円")).toBeDefined();
-    expect(screen.getByText("800円")).toBeDefined();
-    expect(screen.getByText("5,000円")).toBeDefined();
-    expect(screen.getByText("食費")).toBeDefined();
+    expect(screen.getByRole("heading", { name: "昼ごはん" })).toBeDefined();
+    expect(screen.getByText("今日の残り")).toBeDefined();
+    expect(screen.getByText("150円")).toBeDefined();
+    expect(screen.getByText("貯めた分")).toBeDefined();
+    expect(screen.getByText("750円")).toBeDefined();
+    // 平日型の枠には、先の日の分まで含む「サイクルの残り」を出さない
+    expect(screen.getAllByText("サイクルの残り")).toHaveLength(1);
+    expect(screen.queryByText(/の超過/u)).toBeNull();
+
+    expect(screen.getByRole("heading", { name: "それ以外" })).toBeDefined();
+    expect(screen.getByText("今週の残り")).toBeDefined();
+    expect(screen.getByText("6,200円")).toBeDefined();
+    expect(screen.getByText("今週の枠 9,500円")).toBeDefined();
+    expect(screen.getByText("24,700円")).toBeDefined();
+    expect(screen.getByText("1日の目安")).toBeDefined();
+    expect(screen.getByText("1,000円")).toBeDefined();
+
     expect(
-      screen.getByRole("progressbar", { name: "食費の枠の消化割合" }).getAttribute("value"),
-    ).toBe("40");
-    expect(screen.getByText("45,000円")).toBeDefined();
-    expect(screen.getByText("Suica 利用累計")).toBeDefined();
-    expect(screen.getByText("3,000円")).toBeDefined();
+      screen
+        .getByRole("progressbar", { name: "それ以外のサイクルの消化割合" })
+        .getAttribute("value"),
+    ).toBe("35");
+    expect(screen.getByText("精算目安：12/28")).toBeDefined();
+    expect(screen.queryByText("全体であといくら")).toBeNull();
+    expect(screen.queryByText("実質あと使える額")).toBeNull();
   });
 
-  it("settlement_due 時に警告バナー・精算へボタン・ボトムナビ通知を表示する", () => {
+  it("平日の対象外（休日）と、settlementDue 時の警告バナー・精算へボタンを表示する", () => {
     const onOpenSettlement = vi.fn();
     render(
       <DashboardView
         {...baseProps}
-        pace={{ kind: "settlement_due", perDay: 1200 }}
+        boxes={[
+          {
+            ...weekdayBox,
+            today: { kind: "not_weekday" },
+          },
+          { ...periodBox, dailyGuide: null },
+        ]}
+        settlementDue={true}
         onOpenSettlement={onOpenSettlement}
       />,
     );
 
+    expect(screen.getByText("今日は対象外")).toBeDefined();
+    expect(screen.getByText("750円")).toBeDefined();
+    expect(screen.queryByText("1日の目安")).toBeNull();
     expect(screen.getByRole("alert").textContent).toContain("精算時期です（目安 12/28）");
-    expect(screen.getByText("本日使える目安")).toBeDefined();
     expect(screen.getByRole("button", { name: /^精算（確認が必要）/ })).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "精算へ →" }));
     expect(onOpenSettlement).toHaveBeenCalledOnce();
   });
 
-  it("負数・枠超過・50 文字カテゴリ名・1 億円で適切なバッジとマイナス表示を出す", () => {
-    const longName = "あ".repeat(50);
+  it("昼ごはんの超過は、引き先のカードにだけラベルと金額で出す", () => {
     render(
       <DashboardView
         {...baseProps}
-        spendableRemaining={-100_000_000}
-        debitBalance={-5000}
-        dailyCap={{ amount: 1000, todayRemaining: -200, weekRemaining: -1000 }}
-        categoryLimits={[{ id: 1, name: longName, limit: 10_000, remaining: -1500, over: true }]}
+        boxes={[
+          {
+            ...weekdayBox,
+            today: { kind: "weekday", remaining: 0 },
+            carriedOver: 0,
+          },
+          { ...periodBox, overflowReceived: 350 },
+        ]}
+      />,
+    );
+    expect(screen.getAllByText(/の超過$/u)).toHaveLength(1);
+    expect(screen.getByText("昼ごはんの超過").nextElementSibling?.textContent).toBe("-350円");
+    expect(screen.queryByText("超過")).toBeNull();
+  });
+
+  it("負数・枠超過・0 円枠・50 文字枠名・大桁金額で適切な超過バッジと表示を出す", () => {
+    const longWeekday = "昼".repeat(50);
+    const longPeriod = "他".repeat(50);
+    render(
+      <DashboardView
+        {...baseProps}
+        boxes={[
+          {
+            kind: "weekday",
+            budgetBoxId: 1,
+            name: longWeekday,
+            dailyAmount: 0,
+            cycleAmount: 0,
+            today: { kind: "weekday", remaining: 0 },
+            carriedOver: 100_000_000,
+          },
+          {
+            kind: "period",
+            budgetBoxId: 2,
+            name: longPeriod,
+            cycleAmount: 0,
+            weekAllowance: -5_000,
+            weekRemaining: -12_000,
+            cycleRemaining: 0,
+            overflowReceived: 0,
+            dailyGuide: 1_000,
+          },
+        ]}
       />,
     );
 
-    expect(screen.getByText("予算超過")).toBeDefined();
-    expect(screen.getByText("-100,000,000円")).toBeDefined();
-    expect(screen.getByText("枠超過")).toBeDefined();
-    expect(screen.getByText("マイナス")).toBeDefined();
-    expect(screen.getAllByText("上限超過")).toHaveLength(2);
-    expect(screen.getByText(longName)).toBeDefined();
-    expect(screen.getByRole("progressbar").getAttribute("value")).toBe("100");
-  });
-
-  it("1 日上限と個別枠が両方空なら第 2 層を省略する", () => {
-    render(<DashboardView {...baseProps} dailyCap={null} categoryLimits={[]} />);
-    expect(screen.queryByText("今日の残り")).toBeNull();
+    expect(screen.getByText(longWeekday)).toBeDefined();
+    expect(screen.getByText(longPeriod)).toBeDefined();
+    expect(screen.getByText("100,000,000円")).toBeDefined();
+    expect(screen.getByText("-12,000円")).toBeDefined();
+    expect(screen.getByText("今週の枠 -5,000円")).toBeDefined();
+    expect(screen.getAllByText("超過")).toHaveLength(1);
+    expect(
+      screen
+        .getByRole("progressbar", { name: `${longPeriod}のサイクルの消化割合` })
+        .getAttribute("value"),
+    ).toBe("0");
   });
 });

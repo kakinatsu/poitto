@@ -6,30 +6,41 @@ import { api } from "../api-client";
 import { call } from "../call";
 import { classifyFailure, failureMessage } from "../error-message";
 
-type PaymentKind = "debit" | "external";
+export type BudgetBoxOption = {
+  readonly id: number;
+  readonly kind: "weekday" | "period";
+  readonly name: string;
+};
 
 export type CategoryDraft = {
   readonly name: string;
-  readonly paymentKind: PaymentKind;
+  readonly budgetBoxId: number;
   readonly selected: boolean;
 };
 
-/**
- * 最初に出す候補（要件 §2 の例）。迷わず始められるよう、すべて選んだ状態で出す。
- * 平日の昼ごはんと交通費は、Suica などで払うことが多いので外部払いにしておく
- */
-const SUGGESTIONS: readonly CategoryDraft[] = [
-  { name: "食費", paymentKind: "debit", selected: true },
-  { name: "平日の昼ごはん", paymentKind: "external", selected: true },
-  { name: "外食", paymentKind: "debit", selected: true },
-  { name: "日用品", paymentKind: "debit", selected: true },
-  { name: "交際", paymentKind: "debit", selected: true },
-  { name: "交通費", paymentKind: "external", selected: true },
-  { name: "予備", paymentKind: "debit", selected: true },
-];
+/** 最初に出す候補 7 件（要件 §4 の例・ui-design §6.1）。昼ごはんのみ平日型の枠、他は期間型の枠を初期設定する */
+const SUGGESTED_NAMES = ["昼ごはん", "食費", "外食", "日用品", "交際", "交通費", "予備"] as const;
 
-export const useCategorySetup = (onDone: () => Promise<void>, onNotSetUp: () => Promise<void>) => {
-  const [drafts, setDrafts] = useState<readonly CategoryDraft[]>(SUGGESTIONS);
+const buildInitialDrafts = (weekdayBoxId: number, periodBoxId: number): readonly CategoryDraft[] =>
+  SUGGESTED_NAMES.map((name) => ({
+    name,
+    budgetBoxId: name === "昼ごはん" ? weekdayBoxId : periodBoxId,
+    selected: true,
+  }));
+
+export const useCategorySetup = (
+  budgetBoxes: readonly BudgetBoxOption[],
+  onDone: () => Promise<void>,
+  onNotSetUp: () => Promise<void>,
+) => {
+  const weekdayBoxId =
+    budgetBoxes.find((box) => box.kind === "weekday")?.id ?? budgetBoxes[0]?.id ?? 1;
+  const periodBoxId =
+    budgetBoxes.find((box) => box.kind === "period")?.id ?? budgetBoxes[0]?.id ?? 1;
+
+  const [drafts, setDrafts] = useState<readonly CategoryDraft[]>(() =>
+    buildInitialDrafts(weekdayBoxId, periodBoxId),
+  );
   const [newName, setNewName] = useState("");
   const [addError, setAddError] = useState<string | null>(null);
   const [bannerError, setBannerError] = useState<string | null>(null);
@@ -57,7 +68,7 @@ export const useCategorySetup = (onDone: () => Promise<void>, onNotSetUp: () => 
       setAddError(`カテゴリは一度に ${CATEGORIES_MAX} 件まで追加できます。`);
       return;
     }
-    setDrafts([...drafts, { name, paymentKind: "debit", selected: true }]);
+    setDrafts([...drafts, { name, budgetBoxId: periodBoxId, selected: true }]);
     setNewName("");
     setAddError(null);
     setBannerError(null);
@@ -87,7 +98,7 @@ export const useCategorySetup = (onDone: () => Promise<void>, onNotSetUp: () => 
             categories: chosen.map((draft) => ({
               id: null,
               name: draft.name,
-              budgetBoxId: draft.name === "平日の昼ごはん" ? 1 : 2,
+              budgetBoxId: draft.budgetBoxId,
               archived: false,
             })),
           },
@@ -143,7 +154,7 @@ export const useCategorySetup = (onDone: () => Promise<void>, onNotSetUp: () => 
     unavailableError,
     submitting,
     toggle: (index: number) => update(index, { selected: !drafts[index]?.selected }),
-    setPaymentKind: (index: number, paymentKind: PaymentKind) => update(index, { paymentKind }),
+    setBudgetBoxId: (index: number, budgetBoxId: number) => update(index, { budgetBoxId }),
     setNewName: (text: string) => {
       setNewName(text);
       setAddError(null);

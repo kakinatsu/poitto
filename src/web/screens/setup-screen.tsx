@@ -23,11 +23,22 @@ export const SetupScreen = ({
       number={wizard.number}
       total={wizard.total}
       value={wizard.value}
-      budgetText={wizard.budgetText}
+      proration={wizard.proration}
+      declaration={wizard.declaration}
+      places={wizard.places}
+      placeErrors={wizard.placeErrors}
+      cards={wizard.cards}
+      canAddCard={wizard.canAddCard}
+      maxCards={wizard.maxCards}
       fieldError={wizard.fieldError}
       bannerError={wizard.bannerError}
       submitting={wizard.submitting}
       onChange={wizard.change}
+      onChangePlace={wizard.changePlace}
+      onAddCard={wizard.addCard}
+      onRemoveCard={wizard.removeCard}
+      onChangeCardName={wizard.changeCardName}
+      onChangeCardAmount={wizard.changeCardAmount}
       onBack={wizard.back}
       onNext={() => void wizard.next()}
     />

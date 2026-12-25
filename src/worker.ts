@@ -81,6 +81,7 @@ export default {
       clock: systemClock,
       access: accessConfig(env),
       ...(env.SHORTCUT_TOKEN === undefined ? {} : { shortcutToken: env.SHORTCUT_TOKEN }),
+      ...(env.VAPID_PUBLIC_KEY === undefined ? {} : { vapidPublicKey: env.VAPID_PUBLIC_KEY }),
     });
     return app.fetch(request, env, ctx);
   },

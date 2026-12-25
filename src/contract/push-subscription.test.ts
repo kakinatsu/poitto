@@ -4,6 +4,7 @@ import {
   DeletePushSubscriptionRequest,
   PUSH_ENDPOINT_MAX_LENGTH,
   PUSH_KEY_MAX_LENGTH,
+  PushPublicKeyResponse,
 } from "./push-subscription";
 
 // ダミーの値。実在する購読ではない
@@ -81,5 +82,31 @@ describe("DeletePushSubscriptionRequest", () => {
     expect(
       DeletePushSubscriptionRequest.safeParse({ endpoint: "http://push.example.com/a" }).success,
     ).toBe(false);
+  });
+});
+
+describe("PushPublicKeyResponse（GET /api/push-subscriptions/public-key）", () => {
+  // P-256 の非圧縮点（65 バイト）を base64url で書くと 87 文字になる。値はダミー
+  const publicKey = `B${"A".repeat(86)}`;
+  it("base64url の公開鍵と、未登録を表す null を受け付ける", () => {
+    expect(PushPublicKeyResponse.parse({ publicKey })).toEqual({ publicKey });
+    expect(PushPublicKeyResponse.parse({ publicKey: null })).toEqual({ publicKey: null });
+  });
+  it.each([
+    "",
+    "abc=",
+    "a+b/c",
+    `${publicKey}\n`,
+    ` ${publicKey}`,
+    `A${"A".repeat(86)}`,
+    `B${"A".repeat(85)}`,
+    `B${"A".repeat(87)}`,
+    "A".repeat(43),
+  ])("P-256 の公開鍵の形でない %j を拒む", (value) => {
+    expect(PushPublicKeyResponse.safeParse({ publicKey: value }).success).toBe(false);
+  });
+  it("項目の省略と余分な項目を拒む", () => {
+    expect(PushPublicKeyResponse.safeParse({}).success).toBe(false);
+    expect(PushPublicKeyResponse.safeParse({ publicKey, extra: 1 }).success).toBe(false);
   });
 });

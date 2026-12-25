@@ -77,7 +77,7 @@ describe("初回セットアップから支出の記録まで", () => {
     ]);
 
     const initial = GetDashboardResponse.parse((await call("GET", "/api/dashboard")).body);
-    expect(initial.boxes[1]?.cycleRemaining).toBe(20_000);
+    expect(initial.boxes[1]).toMatchObject({ cycleRemaining: 20_000 });
 
     clock.set(jst("2026-12-10T12:30"));
     const expense = await call("POST", "/api/expenses", {
@@ -105,6 +105,8 @@ describe("初回セットアップから支出の記録まで", () => {
         weekAllowance: 4_444,
         weekRemaining: 3_244,
         cycleRemaining: 18_800,
+        overflowReceived: 0,
+        dailyGuide: 1_111,
       },
     });
 
@@ -122,7 +124,8 @@ describe("初回セットアップから支出の記録まで", () => {
           dailyAmount: 600,
           cycleAmount: 7_200,
           today: { kind: "weekday", remaining: 600 },
-          cycleRemaining: 7_200,
+          carriedOver: 0,
+          overflowToday: null,
         },
         {
           kind: "period",
@@ -132,10 +135,58 @@ describe("初回セットアップから支出の記録まで", () => {
           weekAllowance: 4_444,
           weekRemaining: 3_244,
           cycleRemaining: 18_800,
+          overflowReceived: 0,
+          dailyGuide: 1_111,
         },
       ],
       settlementDue: false,
     });
+  });
+
+  it("昼ごはんの貯めた分と超過は、進行中のサイクルの過去の記録から求め、修正・削除にも追従する（Issue #147）", async () => {
+    const { call, clock } = await start();
+    clock.set(jst("2027-02-01T08:00")); // 月曜日。精算目安日は 2/22
+    await call("POST", "/api/setup", { ...setUpBody, payday: 19, firstCycleOtherAmount: 21_000 });
+    await call("PUT", "/api/categories", { categories: [category("昼ごはん", null, 1)] });
+    clock.set(jst("2027-02-04T20:00"));
+    const lunch = async (occurredOn: string, amount: number) =>
+      RecordExpenseResponse.parse(
+        (await call("POST", "/api/expenses", { amount, categoryId: 1, occurredOn })).body,
+      );
+    const boxes = async () =>
+      GetDashboardResponse.parse((await call("GET", "/api/dashboard")).body).boxes;
+
+    await lunch("2027-02-01", 450);
+    const wednesday = await lunch("2027-02-03", 1_200);
+    // 前の日までの記録だけがある状態（計算例の 2/4 の朝）
+    expect(await boxes()).toMatchObject([
+      { today: { kind: "weekday", remaining: 600 }, carriedOver: 150, overflowToday: null },
+      { cycleRemaining: 21_000, weekRemaining: 7_000, overflowReceived: 0, dailyGuide: 1_166 },
+    ]);
+    const thursday = await lunch("2027-02-04", 900);
+    expect(thursday.box).toMatchObject({
+      today: { kind: "weekday", remaining: 0 },
+      carriedOver: 0,
+      overflowToday: { fromBoxName: "それ以外", amount: 150 },
+    });
+    expect((await boxes())[1]).toMatchObject({
+      cycleRemaining: 20_850,
+      weekRemaining: 6_850,
+      overflowReceived: 150,
+      dailyGuide: 1_166,
+    });
+
+    await call("PATCH", `/api/expenses/${wednesday.expense.id}`, { amount: 1_400 });
+    expect(await boxes()).toMatchObject([
+      { carriedOver: 0, overflowToday: { amount: 300 } },
+      { cycleRemaining: 20_650, overflowReceived: 350 },
+    ]);
+    await call("DELETE", `/api/expenses/${wednesday.expense.id}`);
+    // 水曜の分の 600 が貯まり、150 + 600 + 600 から木曜の超えた 300 を使う
+    expect(await boxes()).toMatchObject([
+      { carriedOver: 1_050, overflowToday: null },
+      { cycleRemaining: 21_000, overflowReceived: 0 },
+    ]);
   });
 });
 

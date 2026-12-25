@@ -92,7 +92,6 @@ describe("SettlementDetailScreen（精算詳細画面の結合確認）", () => 
       <SWRConfig value={{ provider: () => new Map() }}>
         <SettlementDetailScreen
           settlementId={7}
-          externalLabel="Suica"
           onNavigate={onNavigate}
           onNotSetUp={async () => {}}
         />
@@ -100,7 +99,7 @@ describe("SettlementDetailScreen（精算詳細画面の結合確認）", () => 
     );
 
     expect(
-      await screen.findByRole("heading", { name: "2026年12月26日(土) 確定の精算" }),
+      await screen.findByRole("heading", { name: "2026年12月分（12月26日確定）" }),
     ).toBeDefined();
     expect(screen.queryByRole("button", { name: /取り消/ })).toBeNull();
     expect(screen.getByText("0 / 1 件完了")).toBeDefined();
@@ -127,7 +126,6 @@ describe("SettlementDetailScreen（精算詳細画面の結合確認）", () => 
       <SWRConfig value={{ provider: () => new Map() }}>
         <SettlementDetailScreen
           settlementId={999}
-          externalLabel="Suica"
           onNavigate={onNavigate}
           onNotSetUp={async () => {}}
         />
@@ -173,19 +171,14 @@ describe("SettlementDetailScreen（精算詳細画面の結合確認）", () => 
 
     render(
       <SWRConfig value={{ provider: () => new Map() }}>
-        <SettlementDetailScreen
-          settlementId={7}
-          externalLabel="Suica"
-          onNavigate={vi.fn()}
-          onNotSetUp={onNotSetUp}
-        />
+        <SettlementDetailScreen settlementId={7} onNavigate={vi.fn()} onNotSetUp={onNotSetUp} />
       </SWRConfig>,
     );
 
     expect(await screen.findByText(/サーバーで問題が起きました/)).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "もう一度読み込む" }));
     expect(
-      await screen.findByRole("heading", { name: "2026年12月26日(土) 確定の精算" }),
+      await screen.findByRole("heading", { name: "2026年12月分（12月26日確定）" }),
     ).toBeDefined();
 
     // 404 NotFound バナー＋再読み込み
@@ -200,7 +193,7 @@ describe("SettlementDetailScreen（精算詳細画面の結合確認）", () => 
     expect(await screen.findByText(/ログインの期限が切れました/)).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "もう一度読み込む" }));
     expect(
-      await screen.findByRole("heading", { name: "2026年12月26日(土) 確定の精算" }),
+      await screen.findByRole("heading", { name: "2026年12月分（12月26日確定）" }),
     ).toBeDefined();
 
     // 初期 NotSetUp
@@ -213,12 +206,7 @@ describe("SettlementDetailScreen（精算詳細画面の結合確認）", () => 
     );
     render(
       <SWRConfig value={{ provider: () => new Map() }}>
-        <SettlementDetailScreen
-          settlementId={7}
-          externalLabel="Suica"
-          onNavigate={vi.fn()}
-          onNotSetUp={onNotSetUp}
-        />
+        <SettlementDetailScreen settlementId={7} onNavigate={vi.fn()} onNotSetUp={onNotSetUp} />
       </SWRConfig>,
     );
     await waitFor(() => expect(onNotSetUp).toHaveBeenCalledOnce());

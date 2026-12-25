@@ -2,7 +2,9 @@
 import { type ReactNode, useId } from "react";
 
 export const Page = ({ children }: { readonly children: ReactNode }) => (
-  <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 py-6">{children}</main>
+  <main className="mx-auto flex min-h-dvh max-w-md flex-col gap-4 px-4 pt-6 pb-safe-6">
+    {children}
+  </main>
 );
 
 export const Card = ({
@@ -125,8 +127,8 @@ export const TextField = ({
         <input
           id={inputId}
           className={`min-h-11 w-full min-w-0 rounded-control border bg-surface px-3 py-2 text-base text-text disabled:bg-surface-subtle disabled:opacity-50 ${
-            error !== null ? "border-danger" : "border-border-strong"
-          }`}
+            inputMode === "numeric" ? "tabular-nums " : ""
+          }${error !== null ? "border-danger" : "border-border-strong"}`}
           value={value}
           placeholder={placeholder}
           inputMode={inputMode}
