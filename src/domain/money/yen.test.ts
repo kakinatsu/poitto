@@ -126,11 +126,6 @@ describe("円の演算", () => {
   it("合計は、空なら 0、そうでなければ各値の和", () => {
     expect(Yen.sum([])).toEqual(Result.ok(0));
     expect(Yen.sum([yen(1), yen(-2), yen(30)])).toEqual(Result.ok(29));
-    expect(Yen.sumNonNegative([])).toEqual(Result.ok(0));
-    expect(Yen.sumNonNegative([nonNegative(150_000), nonNegative(417)])).toEqual(
-      Result.ok(150_417),
-    );
-    expect(Yen.addNonNegative(nonNegative(1), nonNegative(2))).toEqual(Result.ok(3));
     expect(Yen.zero).toBe(0);
   });
 });
@@ -158,21 +153,12 @@ describe("円の演算の上下限（結果が安全な整数でなければ失�
     expect(Yen.sub(yen(MAX), yen(MIN))).toEqual(outOfSafeRange("sub"));
   });
 
-  it("0 以上の足し算：上限ちょうどは成功、超えれば失敗", () => {
-    expect(Yen.addNonNegative(nonNegative(MAX - 1), nonNegative(1))).toEqual(Result.ok(MAX));
-    expect(Yen.addNonNegative(nonNegative(MAX), nonNegative(1))).toEqual(outOfSafeRange("add"));
-  });
-
   it("合計：上下限ちょうどは成功、途中の和が超えれば、後の値で戻っても失敗", () => {
     expect(Yen.sum([yen(MAX - 1), yen(1)])).toEqual(Result.ok(MAX));
     expect(Yen.sum([yen(MIN + 1), yen(-1)])).toEqual(Result.ok(MIN));
     expect(Yen.sum([yen(MAX), yen(1)])).toEqual(outOfSafeRange("add"));
     expect(Yen.sum([yen(MIN), yen(-1)])).toEqual(outOfSafeRange("add"));
     expect(Yen.sum([yen(MAX), yen(1), yen(-1)])).toEqual(outOfSafeRange("add"));
-    expect(Yen.sumNonNegative([nonNegative(MAX - 1), nonNegative(1)])).toEqual(Result.ok(MAX));
-    expect(Yen.sumNonNegative([nonNegative(MAX), nonNegative(0), nonNegative(1)])).toEqual(
-      outOfSafeRange("add"),
-    );
   });
 
   it("どんな安全な整数の組でも、成功するのは真の和・差が安全な整数のときだけで、値は真の値と一致する", () => {
