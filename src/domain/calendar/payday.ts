@@ -43,9 +43,6 @@ export const dayIn = (month: PlainMonth, day: DayOfMonth): PlainDate => {
   return (PlainDate.firstDayOfMonth(month) + (clamped - 1)) as PlainDate;
 };
 
-/** その月の給料日の実日付（dayIn と同じ。呼び出し側の入れ替えまで、この名前も残す） */
-export const paydayIn = dayIn;
-
 /**
  * 給料月：date 以前で直近の給料日が属する月（要件 §4 用語、schema §3.1.1）。
  * 例：給料日 25 日で 1 月 2 日なら 12 月。
@@ -56,7 +53,7 @@ export const payMonth = (
   payday: DayOfMonth,
 ): Result<PlainMonth, PlainMonthError> => {
   const month = PlainMonthOps.of(date);
-  return paydayIn(month, payday) <= date ? Result.ok(month) : PlainMonthOps.previous(month);
+  return dayIn(month, payday) <= date ? Result.ok(month) : PlainMonthOps.previous(month);
 };
 
 /**
@@ -69,10 +66,10 @@ export const nextPaydayAfter = (
   payday: DayOfMonth,
 ): Result<PlainDate, PlainMonthError> => {
   const month = PlainMonthOps.of(date);
-  const thisMonth = paydayIn(month, payday);
+  const thisMonth = dayIn(month, payday);
   return thisMonth > date
     ? Result.ok(thisMonth)
-    : PlainMonthOps.next(month).map((next) => paydayIn(next, payday));
+    : PlainMonthOps.next(month).map((next) => dayIn(next, payday));
 };
 
 /** サイクル開始日の翌日から今日までに給料日がない（要件 §5.3）。 */
