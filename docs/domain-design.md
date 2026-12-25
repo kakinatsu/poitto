@@ -12,6 +12,7 @@
 改訂：2026-12-11（振り返り通知を精算ごとに 1 回にし、恒久的な送信失敗で購読を削除する動作を反映）
 改訂：2026-12-13（正味残高で精算し、予算を枠で分ける要件に合わせて、型・計算関数・API を改めた）
 改訂：2026-12-18（精算の下書きの `preview` に、今日が引き落とし日に当たる定期支出の一覧を加えた）
+改訂：2026-12-18（§7 の要求と応答の形と上限の値を、コードから生成した API の定義へのリンクに替えた）
 改訂：2026-12-23（ダッシュボードの平日型の貯めた分・超過と、期間型の 1日の目安に合わせて型・性質・API 応答を更新）
 
 本書は、[コード構成・コーディング規約](coding-guide.md) の層ごとに、型・計算関数・ユースケース・API の形を決める。業務要件と計算式の正本は [要件定義書](requirements.md)、テーブル定義の正本は [DBスキーマ](schema.md) である。計算式は転記せず、節番号で参照する。
@@ -724,6 +725,8 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 
 初回セットアップ（要件 §5.9）が完了するまでは、`POST /api/setup` 以外のエンドポイントは `NotSetUp` を返す。
 
+各エンドポイントの要求と応答の形（項目・型・必須か・値の範囲・文字数と件数の上限）と、成功時のステータスコードは、コードから生成した [API の定義](generated/api/README.md)（OpenAPI は [openapi.json](generated/api/openapi.json)）にある。失敗の種類とステータスコードの対応は §8 にある。この節には、生成した定義に表れない規則と、その理由を書く。説明に必要な項目名や応答の形には触れるが、範囲と上限の値は書かない。
+
 | メソッドとパス | ユースケース |
 | :--- | :--- |
 | `POST /api/setup` | `setUp`（設定レコードと初回サイクルを 1 バッチで作成。作成済みなら `AlreadySetUp`） |
@@ -743,19 +746,19 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 
 ### 7.1 契約の細部（`src/contract/`）
 
-- **初回セットアップ（`POST /api/setup`）**：要件 §5.9 の 6 点を送る。`payday`・`defaultSalary`・`lunchDailyAmount`（昼ごはんの 1 日の目安額）・`otherCycleAmount`（それ以外の 1 サイクルあたりの額）・`firstCycleOtherAmount`（初回サイクルのそれ以外の額）・`balances`（5 つの場所の残高と、カードの名前と未払いの一覧。カードは 0〜10 件、名前は重複不可）である。
+- **初回セットアップ（`POST /api/setup`）**：要件 §5.9 の 6 点を送る。`payday`・`defaultSalary`・`lunchDailyAmount`（昼ごはんの 1 日の目安額）・`otherCycleAmount`（それ以外の 1 サイクルあたりの額）・`firstCycleOtherAmount`（初回サイクルのそれ以外の額）・`balances`（5 つの場所の残高と、カードの名前と未払いの一覧。カードの名前は重複不可）である。
   - 1 回のバッチで、設定、予算の枠 2 つ（昼ごはん：`weekday`、それ以外：`period`）、カード、初回サイクルとその予算の枠を作る。初回サイクルの `opening_net_balance` は、送られた残高から求めた正味残高である。写した残高そのものは保存しない［schema §5.3］。
   - `firstCycleOtherAmount` の初期値（`floor(otherCycleAmount × 初回サイクルの日数 ÷ 30)`）は、画面が計算して入力欄に入れる。API は送られた値をそのまま使う。初回サイクルの日数は、今日から次回精算目安日の前日までである。
 - **マスタの更新（`PUT /api/budget-boxes`・`PUT /api/categories`・`PUT /api/recurring-costs`・`PUT /api/cards`・`PUT /api/settings`）**：
   - `PUT /api/budget-boxes` は、すべての枠を `{ id, name, amount }` の一覧で送る（`amount` は、平日型なら 1 日の目安額、期間型ならサイクルあたりの額）。枠の追加・削除と型の変更は受け付けない［要件 §5.4］。新規の `id: null`、知らない ID、枠の送り忘れは **400**（`InvalidRequest`）で拒む。
   - `PUT /api/categories` は、各カテゴリに属する枠（`budgetBoxId`、必須）を送る。存在しない枠は **404**（`NotFound`、`budget_box`）で拒む。
-  - `PUT /api/recurring-costs` は、各項目に引き落とし日（`chargeDay`、1〜31、必須）を送る。
-  - `PUT /api/categories`・`PUT /api/recurring-costs`・`PUT /api/cards` は、使っている（アーカイブしていない）項目の一覧を送る。配列の順が並び順になる。新規は `id: null`、アーカイブするときは `archived: true`、アーカイブ済みを戻すときは `archived: false` で送る。送らなかったアーカイブ済みの項目は変えない（物理削除はしない［schema §1.6］）。一方、使っている項目を送り忘れた場合は並び順が決まらないため 409 で拒み、同じ既存 ID を 2 回送った場合は 400（`InvalidRequest`）で拒む。1 回の送信上限は **100 件**（アーカイブ済みは送らなくてよいため、この枠を使わない）。カードは、`archived: true` でない項目を **10 件**までとし、超えたら **400**（`InvalidRequest`）で拒む［要件 §5.4、schema §7 A7］。
+  - `PUT /api/recurring-costs` は、各項目に引き落とし日（`chargeDay`、必須）を送る。
+  - `PUT /api/categories`・`PUT /api/recurring-costs`・`PUT /api/cards` は、使っている（アーカイブしていない）項目の一覧を送る。配列の順が並び順になる。新規は `id: null`、アーカイブするときは `archived: true`、アーカイブ済みを戻すときは `archived: false` で送る。送らなかったアーカイブ済みの項目は変えない（物理削除はしない［schema §1.6］）。一方、使っている項目を送り忘れた場合は並び順が決まらないため 409 で拒み、同じ既存 ID を 2 回送った場合は 400（`InvalidRequest`）で拒む。1 回に送れる件数には上限がある（アーカイブ済みは送らなくてよいため、この枠を使わない）。カードは、`archived: true` でない項目を **10 件**までとし、超えたら **400**（`InvalidRequest`）で拒む［要件 §5.4、schema §7 A7］。
   - `GET` および `PUT` の応答はアーカイブ済みを含めて全件を並び順で返し、件数の上限は設けない。`GET`・`PUT /api/recurring-costs` の応答では、`annual_reserve` に計算済みの 1 サイクルあたり積立額 `installment`（`ceil(年額 ÷ 12)`）を含める。
   - `PUT /api/settings` はすべての項目を送る（部分更新はしない）。
   - 同時更新の扱い、設定変更が反映されるタイミング、およびショートカット既定カテゴリとアーカイブの競合対策は、次の **§7.2** にまとめる。
 - **ダッシュボードの取得（`GET /api/dashboard`）**：`buildDashboard`（§3.6）の結果に、サイクル ID・今日・サイクル開始日・次回精算目安日と、各枠のマスタ上の現在の名前を添えて返す。平日型の枠は、今日の残り（`today`、平日の `remaining` は 0 以上、平日でない日は `not_weekday`）・貯めた分（`carriedOver`、0 以上）・今日の超過（`overflowToday`、`{ fromBoxName, amount }` または `null`。引き先の枠名をサーバーが返すことで、引き先の規則を画面に重複させない）を返す。期間型の枠は、今週の枠（`weekAllowance`）・今週の残り（`weekRemaining`）・サイクルの残り（`cycleRemaining`）に加え、平日型の超過で引いた合計（`overflowReceived`、0 以上）と 1日の目安（`dailyGuide`、0 以上、精算目安日の当日からは `null`）を返す。
-- **支出の記録（`POST /api/expenses`）**：`amount`（0〜1億円）・`pointsUsed`（0〜1億円、省略時 0）・`categoryId`・`occurredOn`（省略時は今日）・`memo` を送る。`amount + pointsUsed` が 0 なら **400**（`InvalidRequest`）で拒む［要件 §5.2］。応答には、記録した支出と、その支出が属する枠の最新の状態（`GET /api/dashboard` の `boxes` の 1 要素と同じ `DashboardBox` 型）を入れる。画面はこの値を使って、記録直後のトーストを表示する［要件 §5.2、ui-design §6.3］。
+- **支出の記録（`POST /api/expenses`）**：`amount`・`pointsUsed`（省略時 0）・`categoryId`・`occurredOn`（省略時は今日）・`memo` を送る。`amount + pointsUsed` が 0 なら **400**（`InvalidRequest`）で拒む［要件 §5.2］。応答には、記録した支出と、その支出が属する枠の最新の状態（`GET /api/dashboard` の `boxes` の 1 要素と同じ `DashboardBox` 型）を入れる。画面はこの値を使って、記録直後のトーストを表示する［要件 §5.2、ui-design §6.3］。
 - **部分更新の `PATCH`（`PATCH /api/expenses/:id`）**：送った項目だけを変更し、項目が 1 つもない空の本文（`{}`）は拒む。`memo` に `null` または空文字を送るとメモを消去する。支出額とポイントの扱いは §7.4 による。
 - **ショートカット（`POST /api/shortcut/expenses`）**：必須は `amount` のみ。発生日（`occurredOn`）のキーは受け付けない（常に登録日［要件 §5.2］）。iOS ショートカットは変数が空でもキーを空文字で送る場合があるため、`category`・`memo`・`clientRequestId` の 3 項目は前後の空白を除いて空になる文字列を「省略（`null`）」として扱う（`category: ""` は既定カテゴリ、`memo`・`clientRequestId` の空文字は `null`）。契約は未知のキーを拒む（`z.strictObject`）ので、`paymentKind` や `pointsUsed` を送ると **400**（`InvalidRequest`）になる。応答は `{ expense, categoryName, duplicated }` で、新規登録は `201`（`duplicated: false`）、同じ `clientRequestId` の再送は `200`（`duplicated: true`）を返す。
   - **同一 `clientRequestId` の再送と並行送信**：初回セットアップの確認後（未完了は `409 NotSetUp`）、同じ `clientRequestId` の支出がすでにあれば、現在のカテゴリ状態や合計上限を再検証しない。サイクルをまたいでいても、最初に記録した支出とそのカテゴリの現在の名前を `200`（`duplicated: true`）で返す。並行して同じ ID が届いた場合も、検証失敗時の再確認と DB の `UNIQUE` 制約（競合時は挿入せず既存行を読み直す）により、支出と支出の変更回数を二重に増やさず同じ応答を返す。
@@ -763,10 +766,10 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 - **精算の下書きと `preview`（`GET`・`POST /api/settlement/draft`、`PUT /api/settlement/draft/steps/:step`、`POST /api/settlements/latest/undo`）**：下書きの応答（`SettlementDraftResponse`）にステップ 4 の見込み表示用の `preview`（`{ kind: "ready", result, needsUnrecordedConfirmation, chargesToday }` または `{ kind: "not_ready", errors }`）を持たせる。`preview` の計算では確認ダイアログ（低い変動費・同一給料期間・記録漏れ）は同意済みとみなす。実際の同意は確定（`POST /api/settlement/draft/complete`）の要求 `{ acknowledged: { lowVariable, samePayPeriod, unrecorded } }` で改めて求める。`POST /api/settlement/draft` と `POST /api/settlements/latest/undo` の要求本文は空のオブジェクト `{}` とする。下書きの作成・再開、マスタ変更の反映、再開位置、およびステップ保存の整合性保護は、**§7.3** にまとめる。
 - **精算ステップ 1〜3 の入力（`PUT /api/settlement/draft/steps/:step`）**：パスパラメータ `:step` は入力のある `"1"`〜`"3"` のみ受け付ける。
   - ステップ 1：全項目（`salary`・`extraIncome`・`extraIncomeMemo`）を送る。
-  - ステップ 2：行の並びを配列でまるごと送り（配列の順が並び順、上限 **200 件**。使用中の定期支出をすべて含める。同じ定期支出 ID は重複させない）、行の種類（`kind`: `recurring_cost`・`adhoc`）で判別する。定期支出の行（`recurring_cost`）の `amount` は、`{ entry: "master" }`（マスタの額に従う。`edited = false` となり、下書き再開時にマスタの変更で更新される。`variable` はマスタに額がないため未確定のまま）か、`{ entry: "manual", value }`（手で入れた額で確定。`edited = true` となり、下書き再開時にマスタが変わっても保つ）で送る。マスタの既定額と同じ額を手で入力した場合も「マスタに従う」と区別できる［schema §5.2 の `edited`］。`adhoc` は `name`・`amount` を必須とする。
-  - ステップ 3：`main`・`debit`・`suica`・`paypay`・`cash`（どれも 0〜1億円）と、`cards`（`{ cardId, unpaid }` の配列。`unpaid` は 0〜1億円）を送る。カードの組は、アーカイブしていないカードの組と一致させる（§7.3.4）。
+  - ステップ 2：行の並びを配列でまるごと送り（配列の順が並び順。使用中の定期支出をすべて含める。同じ定期支出 ID は重複させない）、行の種類（`kind`: `recurring_cost`・`adhoc`）で判別する。定期支出の行（`recurring_cost`）の `amount` は、`{ entry: "master" }`（マスタの額に従う。`edited = false` となり、下書き再開時にマスタの変更で更新される。`variable` はマスタに額がないため未確定のまま）か、`{ entry: "manual", value }`（手で入れた額で確定。`edited = true` となり、下書き再開時にマスタが変わっても保つ）で送る。マスタの既定額と同じ額を手で入力した場合も「マスタに従う」と区別できる［schema §5.2 の `edited`］。`adhoc` は `name`・`amount` を必須とする。
+  - ステップ 3：`main`・`debit`・`suica`・`paypay`・`cash` と、`cards`（`{ cardId, unpaid }` の配列）を送る。カードの組は、アーカイブしていないカードの組と一致させる（§7.3.4）。
 - **暦日とパス ID の範囲**：暦日（`YYYY-MM-DD`）は `PlainDate` と同じ `1900-01-01`〜`9999-12-31` の実在する日付のみを受け付け、`api` で `PlainDate` に変換する際に失敗しないようにする。パスの ID（`:id`・`:transferId`）は先頭が `0` でない 10 進数字のみを受け付けて 1 以上の安全な整数に変換する（`"01"`・`"1e3"`・空白つき等を拒む）。
-- **文字数・件数の上限と文字列の扱い**：文字列は前後の空白を除いた（`trim`）うえで長さを数え（UTF-16 単位）、メモ・`clientRequestId` などの任意項目は空文字を `null` にそろえる。名前（予算の枠の名前・カテゴリ名・定期支出名・カード名・返済先名）は最大 **50 文字**、メモ・`clientRequestId` は最大 **200 文字**とする。Web Push 購読の `endpoint` は `https` のみで最大 **2,048 文字**、`keys.p256dh`・`keys.auth`（base64url）は最大 **200 文字**とする。配列の件数は、カテゴリ更新・定期支出更新・カード更新が **100 件**（カードは使用中 10 件まで）、精算ステップ 2 の行が **200 件**、ステップ 3 とセットアップのカードが **10 件**を上限とする（家計の実運用で届かない値とし、巨大な入力だけを入口で拒む）。
+- **文字数・件数の上限と文字列の扱い**：文字列は前後の空白を除いた（`trim`）うえで長さを数え（UTF-16 単位）、メモ・`clientRequestId` などの任意項目は空文字を `null` にそろえる。上限の値は、[API の定義](generated/api/README.md) の `maxLength`・`maxItems` にある。どの上限も家計の実運用で届かない値とし、巨大な入力だけを入口で拒む。使用中のカードを 10 件までとする制限は、1 つの項目では決まらないので、生成した定義には表れない（上のマスタの更新を参照）。
 - **明細の出力（`GET /api/statement`）**：クエリ `cycleId` でサイクルを 1 つ指定し、`200` で `{ markdown: string }` を返す。`markdown` はそのままコピーできる明細の本文である（§4.5）。`cycleId` はパスの ID と同じく、先頭が `0` でない 10 進数字だけを受け付ける。ほかのクエリを付けると `400`（`InvalidRequest`）で拒む。動作と失敗は **§7.6** にまとめる。
 - **未対応の契約**：明細の出力で任意の期間を指定する形は、期間をまたぐ調整分の扱いが未決のため、まだ契約にない。
 

@@ -8,6 +8,7 @@
 改訂：2026-12-10（PR #64 で決めた画面のライブラリ（wouter・swr・Testing Library・jsdom）、`web` のテストの書き方、`web` の lint と CSS の検査を反映）
 改訂：2026-12-11（CI で実行する項目に画面のビルドを追加（§6））
 改訂：2026-12-11（`runtime` で使える外部ライブラリに Web Push 用のライブラリを追加（§2.1・§2.3・§3.1））
+改訂：2026-12-18（コードから生成する文書の置き場所、tbls、および CI での生成物の照合を追加（§2.1・§3.1・§6））
 
 本書は、アプリのコードを書き始める前に、次の 4 点を決める。
 
@@ -59,6 +60,7 @@
 ```text
 .
 ├── docs/                      # 仕様と設計（正本）
+│   └── generated/             # コードから生成した文書（DB の表定義・API の定義）。手で書き換えない
 ├── migrations/                # D1 のマイグレーション（SQL）
 ├── biome-plugins/             # Biome の独自ルール（GritQL）
 ├── test/
@@ -295,6 +297,7 @@ src/web/
 | 入力の検証と API の定義 | Zod ＋ `hono-openapi` | 4.6.7 ／ 1.6.0 | スキーマから TS の型を作れるので、型・検証・ドキュメントが 1 か所で済む。`hono-openapi` の `validator` は、検証に使うスキーマから OpenAPI（`docs/generated/api/`）も作る。Hono RPC の型も保てる |
 | Worker のビルドを通すための依存 | `zod-to-json-schema` | 3.25.2 | 実行時には使わない。`hono-openapi` が使う `@standard-community/standard-json` が、Zod 3 向けにこのパッケージを動的に import する。無いと、wrangler（esbuild）が解決できずに Worker のビルドが失敗する。テストと `vite build` では失敗しないので、外すときは `wrangler deploy --dry-run` で確かめる |
 | API の定義の Markdown | `@scalar/openapi-to-markdown`（開発用） | 1.8.2 | OpenAPI を GitHub で読める Markdown にする。例の生成を止められる（`schemaReferences` の `linked`）ので、日付で生成物が変わらない |
+| DB の表定義の生成 | tbls（npm の依存ではなく、CI でリリースのアーカイブを入れる） | 1.94.4 | `migrations/` を当てた SQLite から、列・制約・インデックス・ER 図を Markdown（`docs/generated/db/`）にする。`tbls lint` で表と列の説明の書き忘れを、`tbls diff` で生成物とのずれを検出できる。CI はアーカイブを SHA-256 で照合してから使う。版が違うと出力の書式が変わるので、手元も同じ版にそろえる（[コードから生成した文書](generated/README.md)） |
 | D1 へのアクセス | Drizzle ORM ＋ drizzle-kit | 0.45.4 ／ 0.31.11 | 既定どおり。1.0 は RC のため、安定版を使う（本書 §3.3） |
 | Result 型 | better-result | 3.0.1 | Rust の Result に最も近い（本書 §3.3） |
 | テスト | Vitest ＋ `@vitest/coverage-istanbul` | 5.1.2 ／ 5.1.2 | 既定どおり。カバレッジの下限を CI で強制する。Workers 上のテストは V8 のカバレッジに対応せず、Istanbul を使うよう公式に案内されている（[Known issues](https://developers.cloudflare.com/workers/testing/vitest-integration/known-issues/)）。Node.js 側も同じ方式にそろえる |
@@ -696,13 +699,14 @@ Stryker は、`src/domain/`・`src/contract/` のコードをわざと壊し（�
 
 ## 6. 機械で強制するしくみ
 
-CI では、次の 5 つを実行する。どれか 1 つでも失敗したら、マージしない。
+CI では、次の 6 つを実行する。どれか 1 つでも失敗したら、マージしない。
 
 1. `biome ci --error-on-warnings .`（警告もエラーとして扱う）
 2. `tsc --noEmit`
 3. `vite build`（型チェックでは見つからない、CSS の読み込み失敗などを検出する）
-4. `vitest run --coverage`（本書 §5.1 のカバレッジの下限を、設定ファイルで強制する）
+4. `vitest run --coverage`（本書 §5.1 のカバレッジの下限を、設定ファイルで強制する）。API の定義の照合（`test/scenarios/api-docs.test.ts`）も、この中で動く
 5. `stryker run`（`src/domain/`・`src/contract/` の変異スコア 100%）
+6. `tbls lint` と `tbls diff`（DB の表定義の照合。`.github/scripts/build-schema-db.mjs` で `migrations/` を空の SQLite に当ててから動かす）
 
 architecture §5.2 の各項目を、具体的なコマンドと下限で書いたものである。Stryker は、`domain`・`contract` に変更がない PR でも動かす。`contract` のスキーマはモジュールの読み込み時に作られるため、その部分の変異では関連テストを絞れず全テストが走る。そのため、手元（4 コア）と CI のどちらでも約 9 分かかる（2026-12-07 時点）。
 
@@ -743,6 +747,8 @@ architecture §5.2 の各項目を、具体的なコマンドと下限で書い�
 | CSS のファイルは `src/web/theme.css` だけ | `.github/scripts/check-lint-rules.mjs` の中で、`git ls-files --cached --others --exclude-standard -- src/web` から CSS を拾い、`theme.css` の 1 つだけであることと、`theme.css` が実在することを確かめる。まだコミットしていない CSS も見つける | 作成済み（PR #64）。一時ファイル `src/web/extra.css` を置くと CI が落ちることを確かめた |
 | 抑制コメントを `domain`・`usecase` で使わない。Stryker の除外には理由を書く | CI のスクリプト（`.github/scripts/check-suppressions.sh`）で `git grep` し、等価な変異の除外以外があれば失敗させる。除外の行が `: <理由>` で終わっていなければ失敗させる | 作成済み（2026-12-05） |
 | `as` を許すファイル（本書 §4.1）を、レビューなしに変えない | CI のスクリプト（`.github/scripts/check-assertion-exempt-files.mjs`）で、`biome.json` のうち `noUnsafeTypeAssertion` を `off` にした `overrides` の `includes` に当たるファイル（未コミットを含む）の SHA-256 を、`.github/scripts/assertion-exempt-files.sha256` と照合する。ファイルが増えた・変わった・消えたら失敗させる。改行は LF にそろえてから計算する。一覧は `--update` で書き直す | 作成済み（2026-12-14）。`yen.ts` の変更、入れ子のフォルダへのファイルの追加、ファイルの削除を検出し、テストのファイルは対象にしないことを確かめた |
+| DB の表定義（`docs/generated/db/`）を `migrations/` と食い違わせない。表と列に説明を書く | `tbls diff` と `tbls lint`（`.tbls.yml` の `lint` で、`id`・`created_at`・`updated_at` を除く列と全テーブルに説明を求める）。文書だけの PR でも動かす | 作成済み（2026-12-17）。生成物の手での書き換えと、列の説明の削除で CI が落ちることを確かめた |
+| API の定義（`docs/generated/api/`）を、ルートと `contract` のスキーマと食い違わせない。すべてのルートを定義に載せる | `test/scenarios/api-docs.test.ts` の `toMatchFileSnapshot` と、ルートの一覧との照合。`docs/generated/api/` を変えた PR は文書だけの PR とみなさない | 作成済み（2026-12-17）。文字数の上限の変更と、`documented` の付け忘れでテストが落ちることを確かめた |
 
 nursery は、Biome の試験段階のルールである。Biome を更新すると、挙動や名前が変わる可能性があります。そのため Biome の版を固定し、更新するときは本書 §6.1 の確認をやり直す。
 
