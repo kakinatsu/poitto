@@ -15,7 +15,7 @@ import {
   renewalReminders,
 } from "../../domain/recurring-cost/cost-line";
 import type { RecurringCost, RecurringCostEntry } from "../../domain/recurring-cost/recurring-cost";
-import type { Balances } from "../../domain/settlement/balances";
+import { sameCards } from "../../domain/settlement/balances";
 import type { SettlementResult } from "../../domain/settlement/compute-settlement";
 import { computeSettlement } from "../../domain/settlement/compute-settlement";
 import { previousOutflow } from "../../domain/settlement/previous-outflow";
@@ -102,12 +102,6 @@ export type DraftView = {
 export const activeRecurringCosts = (
   costs: readonly RecurringCostEntry[],
 ): readonly RecurringCost[] => costs.filter((c) => c.archivedAt === null);
-
-export const sameCardIds = (balances: Balances, activeCardIds: readonly CardId[]): boolean => {
-  const written = balances.cards.map((c) => c.cardId).toSorted((a, b) => a - b);
-  const expected = activeCardIds.toSorted((a, b) => a - b);
-  return written.length === expected.length && written.every((id, i) => id === expected[i]);
-};
 
 export type PreparedCompletion = {
   readonly context: DraftContext;
@@ -234,7 +228,7 @@ export const buildDraft = (
     occasionalHints: occasionalHints(activeCosts, ctx.previousActuals),
     renewalReminders: pm.isOk() ? renewalReminders(activeCosts, pm.value) : [],
     stale: balances !== null && balances.atChangeCount !== cycle.expenseChangeCount,
-    cardsChanged: balances !== null && !sameCardIds(balances.balances, activeCardIds),
+    cardsChanged: balances !== null && !sameCards(balances.balances, activeCardIds),
     activeCards,
     nextVariableBudget: nextBudget.isOk() ? nextBudget.value.total : null,
     nextSweepRule: settings.sweepRule,

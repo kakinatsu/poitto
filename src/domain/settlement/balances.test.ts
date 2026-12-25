@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import { type CardId, Id } from "../ids";
 import { type BoundedYen, Yen } from "../money/yen";
 import { NonEmptyText } from "../non-empty-text";
-import { Balances, type BalancesFields, netBalance } from "./balances";
+import { Balances, type BalancesFields, netBalance, sameCards } from "./balances";
 
 const L = Yen.totalLimit;
 const yen = (n: number): BoundedYen => Yen.bounded(n).unwrap();
@@ -99,5 +99,29 @@ describe("netBalance（正味残高。要件 §4 用語・§6）", () => {
         expect(net(borrowed)).toBe(net(f));
       }),
     );
+  });
+});
+
+describe("sameCards（写したカードと今のカードの、ID の組が一致するか）", () => {
+  const same = (written: readonly number[], active: readonly number[]) =>
+    sameCards(
+      Balances.of({ ...fields(0, 0, 0, 0, 0, []), cards: written.map((n) => card(n, 0)) }).unwrap(),
+      active.map(cardId),
+    );
+
+  it.each([
+    { name: "同じ並び", written: [1, 2], active: [1, 2], expected: true },
+    { name: "どちらもカードなし", written: [], active: [], expected: true },
+    { name: "今のカードの並びが逆", written: [1, 2], active: [2, 1], expected: true },
+    { name: "写したカードの並びが逆", written: [2, 1], active: [1, 2], expected: true },
+    { name: "数字の大小と文字の順が違う ID", written: [10, 9], active: [9, 10], expected: true },
+    { name: "写した後にカードが増えた", written: [1], active: [1, 2], expected: false },
+    { name: "写した後にカードが減った", written: [1, 2], active: [1], expected: false },
+    { name: "枚数は同じで ID が違う", written: [1, 2], active: [1, 3], expected: false },
+    { name: "写した側に同じ ID が 2 回", written: [1, 1], active: [1, 2], expected: false },
+    { name: "今の側に同じ ID が 2 回", written: [1, 2], active: [1, 1], expected: false },
+    { name: "重複した ID が違う", written: [1, 1, 2], active: [1, 2, 2], expected: false },
+  ])("$name：$written と $active は $expected", ({ written, active, expected }) => {
+    expect(same(written, active)).toBe(expected);
   });
 });

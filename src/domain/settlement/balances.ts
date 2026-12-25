@@ -82,3 +82,13 @@ export class Balances {
  */
 export const netBalance = (balances: Balances): LinearYen =>
   Yen.linear([balances.assets], [balances.cardsUnpaid]);
+
+/**
+ * 残高を写したカードと、今のカードの、ID の組が一致するか。並び順は問わず、同じ ID が 2 回あれば別の組とみなす。
+ * 下書きの cardsChanged と、確定の検証（BalancesCardsChanged）が、同じ判定になるようにここで持つ。
+ */
+export const sameCards = (balances: Balances, active: readonly CardId[]): boolean => {
+  const written = balances.cards.map((card) => card.cardId).toSorted((a, b) => a - b);
+  const expected = active.toSorted((a, b) => a - b);
+  return written.length === expected.length && written.every((id, i) => id === expected[i]);
+};

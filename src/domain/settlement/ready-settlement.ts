@@ -22,7 +22,7 @@ import {
   lowVariableWarnings,
   type PreviousActuals,
 } from "../recurring-cost/cost-line";
-import type { Balances } from "./balances";
+import { type Balances, sameCards } from "./balances";
 import { computeSettlement } from "./compute-settlement";
 import type { SettlementDraft } from "./settlement-draft";
 import type { SweepRule } from "./sweep-rule";
@@ -279,13 +279,6 @@ const checkBalances = (draft: SettlementDraft, context: CompletionContext): Chec
     : [{ type: "BalancesCardsChanged" }];
   const errors = [...stale, ...cardsChanged];
   return errors.length === 0 ? Result.ok(balances) : Result.err(errors);
-};
-
-/** カードの ID の組が一致するか。並び順は問わず、同じ ID が 2 回あれば別の組とみなす */
-const sameCards = (balances: Balances, active: readonly CardId[]): boolean => {
-  const written = balances.cards.map((card) => card.cardId).toSorted((a, b) => a - b);
-  const expected = active.toSorted((a, b) => a - b);
-  return written.length === expected.length && written.every((id, i) => id === expected[i]);
 };
 
 /** 低い変動費の確認ダイアログを、サーバーでも求める（要件 §5.3-2） */
