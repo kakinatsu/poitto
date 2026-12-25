@@ -7,7 +7,6 @@ import {
   dayIn,
   nextPaydayAfter,
   OffsetDays,
-  paydayIn,
   payMonth,
   samePayPeriod,
   settlementTargetDate,
@@ -88,13 +87,13 @@ describe("値の型", () => {
   });
 });
 
-describe("paydayIn（その月にない日は月末日。要件 §5.4）", () => {
+describe("dayIn（給料日。その月にない日は月末日。要件 §5.4）", () => {
   it("例", () => {
-    expect(iso(paydayIn(month(2026, 12), payday(25)))).toBe("2026-12-25");
-    expect(iso(paydayIn(month(2026, 2), payday(31)))).toBe("2026-02-28");
-    expect(iso(paydayIn(month(2028, 2), payday(30)))).toBe("2028-02-29");
-    expect(iso(paydayIn(month(2026, 4), payday(31)))).toBe("2026-04-30");
-    expect(iso(paydayIn(month(2026, 1), payday(1)))).toBe("2026-01-01");
+    expect(iso(dayIn(month(2026, 12), payday(25)))).toBe("2026-12-25");
+    expect(iso(dayIn(month(2026, 2), payday(31)))).toBe("2026-02-28");
+    expect(iso(dayIn(month(2028, 2), payday(30)))).toBe("2028-02-29");
+    expect(iso(dayIn(month(2026, 4), payday(31)))).toBe("2026-04-30");
+    expect(iso(dayIn(month(2026, 1), payday(1)))).toBe("2026-01-01");
   });
 
   it("結果は必ずその月の中にあり、給料日の日を超えない", () => {
@@ -104,7 +103,7 @@ describe("paydayIn（その月にない日は月末日。要件 §5.4）", () =>
         fc.integer({ min: 1, max: 12 }),
         arbPayday,
         (y, m, p) => {
-          const d = paydayIn(month(y, m), p);
+          const d = dayIn(month(y, m), p);
           expect(PlainDate.year(d)).toBe(y);
           expect(PlainDate.month(d)).toBe(m);
           expect(PlainDate.day(d)).toBeLessThanOrEqual(p);
@@ -133,8 +132,8 @@ describe("payMonth（給料月。要件 §4 用語）", () => {
     fc.assert(
       fc.property(arbDate, arbPayday, (d, p) => {
         const m = payMonth(d, p).unwrap();
-        expect(paydayIn(m, p)).toBeLessThanOrEqual(d);
-        expect(paydayIn(PlainMonth.next(m).unwrap(), p)).toBeGreaterThan(d);
+        expect(dayIn(m, p)).toBeLessThanOrEqual(d);
+        expect(dayIn(PlainMonth.next(m).unwrap(), p)).toBeGreaterThan(d);
       }),
     );
   });
@@ -216,7 +215,6 @@ describe("dayIn（給料日と引き落とし日。無い日は月末日）", ()
         const result = dayIn(m, day);
         expect(PlainMonth.of(result)).toEqual(m);
         expect(PlainDate.day(result)).toBe(Math.min(day, PlainDate.daysInMonth(m)));
-        expect(paydayIn(m, day)).toBe(result);
       }),
     );
   });
