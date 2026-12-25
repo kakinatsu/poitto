@@ -58,7 +58,7 @@ SQLite には列挙型がないため、`TEXT` 列に `CHECK (col IN (...))` を
 ### 1.7 NULL と外部キーの共通ルール
 - NULL を入れる意味がない列には、すべて `NOT NULL` を付ける。SQLite の `CHECK (col >= 0)` や `CHECK (col IN (...))` は、NULL を拒否しないためである。
 - 名前のように空では意味をなさない TEXT 列は、`CHECK (length(trim(col)) > 0)` で空白だけの値も拒否する。
-- 外部キーは、すべて `ON DELETE RESTRICT`（既定の動作）とし、`CASCADE` を使わない。子の行が残っているのに親を消す操作は、DB がエラーにする。D1 が外部キー制約を既定で検査することは、実装時に確かめる。
+- 外部キーは `ON DELETE RESTRICT`（既定の動作）とし、子の行が残っているのに親を消す操作は、DB がエラーにする。例外は `reflection_deliveries` で、配信記録だけを残す意味がないため `ON DELETE CASCADE` にする（本書 §6.2）。D1 が外部キー制約を既定で検査することは、実装時に確かめる。
 - SQLite は外部キー列にインデックスを自動で作らない。本書で別にインデックスを挙げていない外部キー列（`categories.budget_box_id`・`cycle_budget_boxes.budget_box_id`・`settlement_cost_lines.settlement_id`・`settlement_balances.settlement_id`・`settlement_transfers.settlement_id`）にも、インデックスを張る。
 
 ## 2. 全体像
