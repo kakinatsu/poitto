@@ -12,6 +12,8 @@ import { NAME_MAX_LENGTH } from "../../../contract/text";
 import { api } from "../api-client";
 import { call } from "../call";
 import { classifyFailure, failureMessage } from "../error-message";
+import { moveItem } from "../move-item";
+import { useDiscardConfirm } from "../use-discard-confirm";
 
 export type CategoryBudgetBoxOption = {
   readonly id: number;
@@ -54,24 +56,6 @@ const toRequestItem = (
   archived,
 });
 
-const moveItem = (
-  items: readonly CategoryDraftItem[],
-  key: string,
-  direction: -1 | 1,
-): readonly CategoryDraftItem[] => {
-  const index = items.findIndex((item) => item.key === key);
-  const targetIndex = index + direction;
-  if (index < 0 || targetIndex < 0 || targetIndex >= items.length) {
-    return items;
-  }
-  const current = items[index];
-  const target = items[targetIndex];
-  if (current === undefined || target === undefined) {
-    return items;
-  }
-  return items.map((item, i) => (i === index ? target : i === targetIndex ? current : item));
-};
-
 export const useCategorySettings = ({
   onAppStateChanged,
   onNotSetUp,
@@ -92,11 +76,10 @@ export const useCategorySettings = ({
   const [bannerReload, setBannerReload] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [editor, setEditor] = useState<CategoryEditorState | null>(null);
-  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
+  const discard = useDiscardConfirm(dirty);
 
   const nextNewKeySeq = useRef(0);
   const loadSeqRef = useRef(0);
-  const pendingExitRef = useRef<(() => void) | null>(null);
   const onAppStateChangedRef = useRef(onAppStateChanged);
   onAppStateChangedRef.current = onAppStateChanged;
   const onNotSetUpRef = useRef(onNotSetUp);
@@ -370,27 +353,6 @@ export const useCategorySettings = ({
     }
   };
 
-  const requestExit = (action: () => void) => {
-    if (!dirty) {
-      action();
-      return;
-    }
-    pendingExitRef.current = action;
-    setDiscardConfirmOpen(true);
-  };
-
-  const confirmDiscard = () => {
-    const action = pendingExitRef.current;
-    pendingExitRef.current = null;
-    setDiscardConfirmOpen(false);
-    action?.();
-  };
-
-  const cancelDiscard = () => {
-    pendingExitRef.current = null;
-    setDiscardConfirmOpen(false);
-  };
-
   return {
     phase,
     loadError,
@@ -404,7 +366,6 @@ export const useCategorySettings = ({
     bannerReload,
     savedNotice,
     editor,
-    discardConfirmOpen,
     reload,
     retryFromUnavailable: () => setUnavailableOverlay(null),
     dismissSavedNotice: () => setSavedNotice(null),
@@ -420,8 +381,6 @@ export const useCategorySettings = ({
     archiveItem,
     restoreItem,
     save,
-    requestExit,
-    confirmDiscard,
-    cancelDiscard,
+    ...discard,
   };
 };

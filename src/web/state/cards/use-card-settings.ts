@@ -12,6 +12,8 @@ import { NAME_MAX_LENGTH } from "../../../contract/text";
 import { api } from "../api-client";
 import { call } from "../call";
 import { classifyFailure, failureMessage } from "../error-message";
+import { moveItem } from "../move-item";
+import { useDiscardConfirm } from "../use-discard-confirm";
 
 export type CardDraftItem = {
   readonly key: string;
@@ -43,24 +45,6 @@ const toRequestItem = (
   archived,
 });
 
-const moveItem = (
-  items: readonly CardDraftItem[],
-  key: string,
-  direction: -1 | 1,
-): readonly CardDraftItem[] => {
-  const index = items.findIndex((item) => item.key === key);
-  const targetIndex = index + direction;
-  if (index < 0 || targetIndex < 0 || targetIndex >= items.length) {
-    return items;
-  }
-  const current = items[index];
-  const target = items[targetIndex];
-  if (current === undefined || target === undefined) {
-    return items;
-  }
-  return items.map((item, i) => (i === index ? target : i === targetIndex ? current : item));
-};
-
 export const useCardSettings = ({ onNotSetUp }: { readonly onNotSetUp: () => Promise<void> }) => {
   const [phase, setPhase] = useState<"loading" | "ready" | "unavailable">("loading");
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -74,11 +58,10 @@ export const useCardSettings = ({ onNotSetUp }: { readonly onNotSetUp: () => Pro
   const [bannerReload, setBannerReload] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [editor, setEditor] = useState<CardEditorState | null>(null);
-  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
+  const discard = useDiscardConfirm(dirty);
 
   const nextNewKeySeq = useRef(0);
   const loadSeqRef = useRef(0);
-  const pendingExitRef = useRef<(() => void) | null>(null);
   const onNotSetUpRef = useRef(onNotSetUp);
   onNotSetUpRef.current = onNotSetUp;
 
@@ -337,27 +320,6 @@ export const useCardSettings = ({ onNotSetUp }: { readonly onNotSetUp: () => Pro
     }
   };
 
-  const requestExit = (action: () => void) => {
-    if (!dirty) {
-      action();
-      return;
-    }
-    pendingExitRef.current = action;
-    setDiscardConfirmOpen(true);
-  };
-
-  const confirmDiscard = () => {
-    const action = pendingExitRef.current;
-    pendingExitRef.current = null;
-    setDiscardConfirmOpen(false);
-    action?.();
-  };
-
-  const cancelDiscard = () => {
-    pendingExitRef.current = null;
-    setDiscardConfirmOpen(false);
-  };
-
   return {
     phase,
     loadError,
@@ -372,7 +334,6 @@ export const useCardSettings = ({ onNotSetUp }: { readonly onNotSetUp: () => Pro
     bannerReload,
     savedNotice,
     editor,
-    discardConfirmOpen,
     reload,
     retryFromUnavailable: () => setUnavailableOverlay(null),
     dismissSavedNotice: () => setSavedNotice(null),
@@ -386,8 +347,6 @@ export const useCardSettings = ({ onNotSetUp }: { readonly onNotSetUp: () => Pro
     archiveItem,
     restoreItem,
     save,
-    requestExit,
-    confirmDiscard,
-    cancelDiscard,
+    ...discard,
   };
 };

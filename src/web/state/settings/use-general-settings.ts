@@ -14,6 +14,7 @@ import { parseYen } from "../../format/yen";
 import { api } from "../api-client";
 import { call } from "../call";
 import { classifyFailure, failureMessage } from "../error-message";
+import { useDiscardConfirm } from "../use-discard-confirm";
 
 export type SweepRuleKindOption = SweepRule["kind"];
 
@@ -73,7 +74,7 @@ export const useGeneralSettings = ({
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [bannerReload, setBannerReload] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
-  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
+  const discard = useDiscardConfirm(dirty);
 
   const [paydayError, setPaydayError] = useState<string | null>(null);
   const [reminderOffsetDaysError, setReminderOffsetDaysError] = useState<string | null>(null);
@@ -83,7 +84,6 @@ export const useGeneralSettings = ({
   const [sweepRatioError, setSweepRatioError] = useState<string | null>(null);
 
   const loadSeqRef = useRef(0);
-  const pendingExitRef = useRef<(() => void) | null>(null);
   const onAppStateChangedRef = useRef(onAppStateChanged);
   onAppStateChangedRef.current = onAppStateChanged;
   const onNotSetUpRef = useRef(onNotSetUp);
@@ -303,27 +303,6 @@ export const useGeneralSettings = ({
     }
   };
 
-  const requestExit = (action: () => void) => {
-    if (!dirty) {
-      action();
-      return;
-    }
-    pendingExitRef.current = action;
-    setDiscardConfirmOpen(true);
-  };
-
-  const confirmDiscard = () => {
-    const action = pendingExitRef.current;
-    pendingExitRef.current = null;
-    setDiscardConfirmOpen(false);
-    action?.();
-  };
-
-  const cancelDiscard = () => {
-    pendingExitRef.current = null;
-    setDiscardConfirmOpen(false);
-  };
-
   return {
     phase,
     loadError,
@@ -343,7 +322,6 @@ export const useGeneralSettings = ({
     bannerError,
     bannerReload,
     savedNotice,
-    discardConfirmOpen,
     paydayError,
     reminderOffsetDaysError,
     defaultSalaryError,
@@ -395,8 +373,6 @@ export const useGeneralSettings = ({
       markDirty();
     },
     save,
-    requestExit,
-    confirmDiscard,
-    cancelDiscard,
+    ...discard,
   };
 };

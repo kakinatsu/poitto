@@ -12,6 +12,7 @@ import { parseYen } from "../../format/yen";
 import { api } from "../api-client";
 import { call } from "../call";
 import { classifyFailure, failureMessage } from "../error-message";
+import { useDiscardConfirm } from "../use-discard-confirm";
 
 export type BudgetBoxDraftItem = {
   readonly id: number;
@@ -65,10 +66,9 @@ export const useBudgetBoxes = ({
   const [bannerError, setBannerError] = useState<string | null>(null);
   const [bannerReload, setBannerReload] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
-  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
+  const discard = useDiscardConfirm(dirty);
 
   const loadSeqRef = useRef(0);
-  const pendingExitRef = useRef<(() => void) | null>(null);
   const onAppStateChangedRef = useRef(onAppStateChanged);
   onAppStateChangedRef.current = onAppStateChanged;
   const onNotSetUpRef = useRef(onNotSetUp);
@@ -233,27 +233,6 @@ export const useBudgetBoxes = ({
     }
   };
 
-  const requestExit = (action: () => void) => {
-    if (!dirty) {
-      action();
-      return;
-    }
-    pendingExitRef.current = action;
-    setDiscardConfirmOpen(true);
-  };
-
-  const confirmDiscard = () => {
-    const action = pendingExitRef.current;
-    pendingExitRef.current = null;
-    setDiscardConfirmOpen(false);
-    action?.();
-  };
-
-  const cancelDiscard = () => {
-    pendingExitRef.current = null;
-    setDiscardConfirmOpen(false);
-  };
-
   return {
     phase,
     loadError,
@@ -264,15 +243,12 @@ export const useBudgetBoxes = ({
     bannerError,
     bannerReload,
     savedNotice,
-    discardConfirmOpen,
     reload,
     retryFromUnavailable: () => setUnavailableOverlay(null),
     dismissSavedNotice: () => setSavedNotice(null),
     setBoxName,
     setBoxAmountText,
     save,
-    requestExit,
-    confirmDiscard,
-    cancelDiscard,
+    ...discard,
   };
 };
