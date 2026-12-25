@@ -16,6 +16,8 @@ import { parseYen } from "../../format/yen";
 import { api } from "../api-client";
 import { call } from "../call";
 import { classifyFailure, failureMessage } from "../error-message";
+import { moveItem } from "../move-item";
+import { useDiscardConfirm } from "../use-discard-confirm";
 
 export type CostGroupOption = CostGroup;
 export type RecurringCostKindOption = RecurringCostKind;
@@ -129,24 +131,6 @@ const toRequestItem = (
   }
 };
 
-const moveItem = (
-  items: readonly RecurringCostDraftItem[],
-  key: string,
-  direction: -1 | 1,
-): readonly RecurringCostDraftItem[] => {
-  const index = items.findIndex((item) => item.key === key);
-  const targetIndex = index + direction;
-  if (index < 0 || targetIndex < 0 || targetIndex >= items.length) {
-    return items;
-  }
-  const current = items[index];
-  const target = items[targetIndex];
-  if (current === undefined || target === undefined) {
-    return items;
-  }
-  return items.map((item, i) => (i === index ? target : i === targetIndex ? current : item));
-};
-
 const readBoundedYen = (text: string, min: number): number | null => {
   const parsed = parseYen(text);
   return parsed.ok && parsed.value >= min && parsed.value <= INPUT_AMOUNT_LIMIT
@@ -173,11 +157,10 @@ export const useRecurringCosts = ({
   const [bannerReload, setBannerReload] = useState(false);
   const [savedNotice, setSavedNotice] = useState<string | null>(null);
   const [editor, setEditor] = useState<RecurringCostEditorState | null>(null);
-  const [discardConfirmOpen, setDiscardConfirmOpen] = useState(false);
+  const discard = useDiscardConfirm(dirty);
 
   const nextNewKeySeq = useRef(0);
   const loadSeqRef = useRef(0);
-  const pendingExitRef = useRef<(() => void) | null>(null);
   const onNotSetUpRef = useRef(onNotSetUp);
   onNotSetUpRef.current = onNotSetUp;
   const onSavedRef = useRef(onSaved);
@@ -535,27 +518,6 @@ export const useRecurringCosts = ({
     }
   };
 
-  const requestExit = (action: () => void) => {
-    if (!dirty) {
-      action();
-      return;
-    }
-    pendingExitRef.current = action;
-    setDiscardConfirmOpen(true);
-  };
-
-  const confirmDiscard = () => {
-    const action = pendingExitRef.current;
-    pendingExitRef.current = null;
-    setDiscardConfirmOpen(false);
-    action?.();
-  };
-
-  const cancelDiscard = () => {
-    pendingExitRef.current = null;
-    setDiscardConfirmOpen(false);
-  };
-
   return {
     phase,
     loadError,
@@ -568,7 +530,6 @@ export const useRecurringCosts = ({
     bannerReload,
     savedNotice,
     editor,
-    discardConfirmOpen,
     reload,
     retryFromUnavailable: () => setUnavailableOverlay(null),
     dismissSavedNotice: () => setSavedNotice(null),
@@ -600,8 +561,6 @@ export const useRecurringCosts = ({
     archiveItem,
     restoreItem,
     save,
-    requestExit,
-    confirmDiscard,
-    cancelDiscard,
+    ...discard,
   };
 };
