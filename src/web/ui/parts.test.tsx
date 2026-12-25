@@ -1,6 +1,6 @@
 import { cleanup, fireEvent, render, screen } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { Button, Card, ErrorText, SuccessText, TextField, Toggle } from "./parts";
+import { Button, Card, ErrorText, TextField } from "./parts";
 
 afterEach(cleanup);
 
@@ -68,26 +68,8 @@ describe("parts（共通基本部品）", () => {
     expect(onChange).toHaveBeenCalledWith("更新");
   });
 
-  it("ErrorText・SuccessText・Toggle が期待どおり動く", () => {
-    const onToggle = vi.fn();
-    render(
-      <>
-        <ErrorText message={null} />
-        <SuccessText message="保存しました" />
-        <Toggle
-          options={[
-            { value: "debit", label: "デビット" },
-            { value: "external", label: "Suica" },
-          ]}
-          value="debit"
-          onChange={onToggle}
-        />
-      </>,
-    );
-
+  it("ErrorText はメッセージがなければ何も出さない", () => {
+    render(<ErrorText message={null} />);
     expect(screen.queryByRole("alert")).toBeNull();
-    expect(screen.getByRole("status").textContent).toBe("保存しました");
-    fireEvent.click(screen.getByRole("button", { name: "Suica" }));
-    expect(onToggle).toHaveBeenCalledWith("external");
   });
 });

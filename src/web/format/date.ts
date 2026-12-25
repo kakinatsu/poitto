@@ -39,14 +39,13 @@ const JST_OFFSET_MS = 9 * 60 * 60 * 1000;
 
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(?:\.\d+)?(?:Z|[+-]\d{2}:\d{2})$/u;
 
-/** ISO 8601 の日時文字列を JST の年・月・日・曜日にする。形の違う文字列は例外にする */
+/** ISO 8601 の日時文字列を JST の年・月・日にする。形の違う文字列は例外にする */
 const jstDateParts = (
   isoInstant: string,
 ): {
   readonly year: number;
   readonly month: number;
   readonly day: number;
-  readonly weekday: number;
 } => {
   if (!ISO_INSTANT.test(isoInstant)) {
     throw new Error(`日時の形ではありません：${isoInstant}`);
@@ -60,17 +59,7 @@ const jstDateParts = (
     year: jst.getUTCFullYear(),
     month: jst.getUTCMonth() + 1,
     day: jst.getUTCDate(),
-    weekday: jst.getUTCDay(),
   };
-};
-
-/**
- * ISO 8601 の日時文字列（例：`2026-12-27T15:00:00.000Z`）を JST 固定で `2026年12月28日(月)` の形にする。
- * 日時は API から受け取った正しい値だけを渡す前提で、形の違う文字列は例外にする
- */
-export const formatInstantDate = (isoInstant: string): string => {
-  const { year, month, day, weekday } = jstDateParts(isoInstant);
-  return `${year}年${month}月${day}日(${WEEKDAYS[weekday]})`;
 };
 
 /**
