@@ -234,14 +234,6 @@ export const Yen = {
       Result.ok(Yen.zero),
     ),
 
-  addNonNegative: (a: NonNegativeYen, b: NonNegativeYen): Result<NonNegativeYen, YenError> =>
-    checkedResult(a + b, "add").map((y) => y as NonNegativeYen),
-  sumNonNegative: (values: readonly NonNegativeYen[]): Result<NonNegativeYen, YenError> =>
-    values.reduce<Result<NonNegativeYen, YenError>>(
-      (total, value) => total.andThen((t) => Yen.addNonNegative(t, value)),
-      Result.ok(Yen.zero),
-    ),
-
   classify: (y: Yen): YenSign => {
     if (y > 0) {
       return { kind: "positive", value: y as PositiveYen };
