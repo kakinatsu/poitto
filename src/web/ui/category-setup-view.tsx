@@ -4,9 +4,6 @@ import { Badge, Banner } from "./feedback";
 import { Button, Card, Note, TextField } from "./parts";
 import { FocusShell, StickyActionBar } from "./shell";
 
-/** category-settings-view.tsx（#104 で更新対象）が参照しているため型定義を残す */
-export type PaymentKindOption = "debit" | "external";
-
 type Row = {
   readonly name: string;
   readonly budgetBoxId: number;

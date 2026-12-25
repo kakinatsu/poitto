@@ -57,10 +57,6 @@ export type DraftStep = 1 | 2 | 3 | 4;
 export type WizardStepNumber = 1 | 2 | 3 | 4 | 5;
 type InputStep = 1 | 2 | 3;
 
-export type SettlementResultView = Extract<
-  SettlementDraftResponse["preview"],
-  { readonly kind: "ready" }
->["result"];
 export type CompletedSettlementView = CompletedSettlement;
 
 export type Step1State = {

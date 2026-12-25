@@ -10,7 +10,6 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CloseIcon,
-  CopyIcon,
   HomeIcon,
   InfoIcon,
   ListIcon,
@@ -36,7 +35,6 @@ const ICONS = [
   ["CheckIcon", CheckIcon],
   ["AlertIcon", AlertIcon],
   ["TrashIcon", TrashIcon],
-  ["CopyIcon", CopyIcon],
   ["InfoIcon", InfoIcon],
 ] as const;
 

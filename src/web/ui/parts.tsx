@@ -40,13 +40,6 @@ export const ErrorText = ({ message }: { readonly message: string | null }) =>
     </p>
   );
 
-export const SuccessText = ({ message }: { readonly message: string | null }) =>
-  message === null ? null : (
-    <p role="status" className="rounded-control bg-success-soft p-3 text-sm text-success">
-      {message}
-    </p>
-  );
-
 type ButtonVariant = "primary" | "secondary" | "danger";
 
 type ButtonProps = {
@@ -153,32 +146,3 @@ export const TextField = ({
     </div>
   );
 };
-
-/** 2 つのうち 1 つを選ぶ切り替え（例：デビット／Suica） */
-export const Toggle = <T extends string>({
-  options,
-  value,
-  onChange,
-}: {
-  readonly options: readonly { readonly value: T; readonly label: string }[];
-  readonly value: T;
-  readonly onChange: (value: T) => void;
-}) => (
-  <span className="flex shrink-0 flex-wrap gap-2 rounded-control bg-primary-soft p-1">
-    {options.map((option) => (
-      <button
-        key={option.value}
-        type="button"
-        aria-pressed={option.value === value}
-        onClick={() => onChange(option.value)}
-        className={
-          option.value === value
-            ? "min-h-11 flex-1 whitespace-nowrap rounded-control bg-primary px-3 py-2 text-on-primary text-sm"
-            : "min-h-11 flex-1 whitespace-nowrap rounded-control px-3 py-2 text-sm text-text"
-        }
-      >
-        {option.label}
-      </button>
-    ))}
-  </span>
-);
