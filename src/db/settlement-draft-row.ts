@@ -22,11 +22,13 @@ import type {
   settlementCostLines,
   settlements,
   settlementTransfers,
+  settlementUnreflectedCosts,
 } from "./schema";
 
 type DraftRow = typeof settlements.$inferSelect;
 type LineRow = typeof settlementCostLines.$inferSelect;
 type BalanceRow = typeof settlementBalances.$inferSelect;
+type UnreflectedRow = typeof settlementUnreflectedCosts.$inferSelect;
 type TransferRow = typeof settlementTransfers.$inferSelect;
 
 export const readTransfer = (row: TransferRow): SavedTransfer => {
@@ -57,6 +59,7 @@ export const readDraft = (
   row: DraftRow,
   lines: readonly CostLine[],
   balanceRows: readonly BalanceRow[],
+  unreflectedRows: readonly UnreflectedRow[],
 ): StoredDraft => {
   const balances = readBalancesOrNull(balanceRows);
   return {
@@ -74,6 +77,12 @@ export const readDraft = (
         : {
             balances,
             atChangeCount: nonNull(row.balancesChangeCount, "settlements.balances_change_count"),
+            unreflectedCosts: unreflectedRows.map((unreflected) =>
+              readId<"RecurringCost">(
+                unreflected.recurringCostId,
+                "settlement_unreflected_costs.recurring_cost_id",
+              ),
+            ),
           },
   };
 };

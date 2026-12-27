@@ -329,6 +329,7 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
                   },
                   result: {
                     netBalance: 120_000,
+                    unreflectedCostTotal: 0,
                     chargedCostTotal: 70_000,
                     previousOutflow: 0,
                     expectedNetBalance: 120_000,
@@ -371,6 +372,7 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
                 stale: false,
                 cardsChanged: false,
                 activeCards: [],
+                recentCharges: [],
               },
               nextVariableBudget: 50_000,
               sweepRule: { kind: "savings_only" },

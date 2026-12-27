@@ -1,4 +1,5 @@
 // 月次精算ウィザード Step 1〜3 の表示部品（要件 §5.3・§5.9、ui-design §6.6）
+import { formatDate } from "../format/date";
 import { formatYen, parseYen } from "../format/yen";
 import { AccordionSection, SwitchRow } from "./controls";
 import { Badge, Banner } from "./feedback";
@@ -443,16 +444,61 @@ export type Step3CardView = {
   readonly pendingError: string | null;
 };
 
+/** 引き落とし日を過ぎたばかりの定期支出。unreflected は「まだ引かれていない」と選んだか */
+export type RecentChargeView = {
+  readonly recurringCostId: number;
+  readonly name: string;
+  readonly chargedOn: string;
+  /** 毎月変動の金額が未確定なら null */
+  readonly amount: number | null;
+  readonly unreflected: boolean;
+};
+
 type Step3Props = {
   readonly places: Readonly<Record<BalancePlaceKey, string>>;
   readonly placeErrors: Readonly<Partial<Record<BalancePlaceKey, string>>>;
+  readonly recentCharges: readonly RecentChargeView[];
   readonly cards: readonly Step3CardView[];
   readonly stale: boolean;
   readonly cardsChanged: boolean;
   readonly busy: boolean;
   readonly onPlaceChange: (place: BalancePlaceKey, text: string) => void;
+  readonly onChargeUnreflectedChange: (recurringCostId: number, unreflected: boolean) => void;
   readonly onCardChange: (cardId: number, field: CardAmountKey, text: string) => void;
 };
+
+/** 写した残高にまだ反映されていない定期支出を選ぶ。引き落とし日を過ぎたばかりの項目がなければ出さない */
+const RecentChargesCard = (
+  props: Pick<Step3Props, "recentCharges" | "busy" | "onChargeUnreflectedChange">,
+) =>
+  props.recentCharges.length === 0 ? null : (
+    <Card>
+      <div className="flex flex-col gap-1">
+        <h2 className="font-bold text-sm text-text">まだ引かれていない定期支出</h2>
+        <p className="text-muted text-xs">
+          上で写した残高からまだ引かれていないものを、オンにします。引き算はアプリがします。
+        </p>
+        <p className="text-muted text-xs">
+          引き落とし日が土日祝なら、次の平日に引かれることがあります。カード払いの項目は、カードのアプリにまだ出ていなければオンにします。
+        </p>
+      </div>
+      <ul className="flex min-w-0 flex-col gap-2">
+        {props.recentCharges.map((charge) => (
+          <li key={charge.recurringCostId}>
+            <SwitchRow
+              label={charge.name}
+              description={`引き落とし日 ${formatDate(charge.chargedOn)}・${charge.amount === null ? "金額は未確定" : formatYen(charge.amount)}`}
+              checked={charge.unreflected}
+              disabled={props.busy}
+              onChange={(checked) =>
+                props.onChargeUnreflectedChange(charge.recurringCostId, checked)
+              }
+            />
+          </li>
+        ))}
+      </ul>
+    </Card>
+  );
 
 /** Step 3「残高を写す」（要件 §5.3-3、ui-design §6.6）。計算結果はここでは出さない */
 export const Step3BalancesView = (props: Step3Props) => (
@@ -479,7 +525,8 @@ export const Step3BalancesView = (props: Step3Props) => (
       <div className="flex flex-col gap-1">
         <h2 className="font-bold text-sm text-text">今の残高</h2>
         <p className="text-muted text-xs">
-          銀行アプリなどに出ている今の残高を写します。使っていない場所は 0 円のままで構いません。
+          銀行アプリなどに出ている残高を、そのまま写します。メンテナンス中などで少し前の残高でも構いません。使っていない場所は
+          0 円のままで構いません。
         </p>
       </div>
       {PLACE_ORDER.map((place) => (
@@ -495,11 +542,20 @@ export const Step3BalancesView = (props: Step3Props) => (
       ))}
     </Card>
 
+    <RecentChargesCard
+      recentCharges={props.recentCharges}
+      busy={props.busy}
+      onChargeUnreflectedChange={props.onChargeUnreflectedChange}
+    />
+
     <Card>
       <div className="flex flex-col gap-1">
         <h2 className="font-bold text-sm text-text">カードの未払い</h2>
         <p className="text-muted text-xs">
-          カード会社のアプリに出ている「次回請求額」と「未確定の利用額」を、それぞれそのまま入れます。足し算はアプリがします。
+          上で写した残高からまだ引かれていない額を入れます。カード会社のアプリの「次回請求額」と「未確定の利用額」を、それぞれそのまま写します。足し算はアプリがします。
+        </p>
+        <p className="text-muted text-xs">
+          引かれる前なのに「次回請求額」が翌月分に変わっていたら、今月分も足して入れます。
         </p>
       </div>
       {props.cards.length === 0 ? (

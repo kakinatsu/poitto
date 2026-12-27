@@ -50,7 +50,7 @@ const ids = (
   today: PlainDate,
   lastSettledOn = longAgo,
 ): readonly number[] =>
-  chargesToday(lines, lastSettledOn, today).map((item) => item.recurringCostId);
+  chargesToday(lines, lastSettledOn, today, []).map((item) => item.recurringCostId);
 
 describe("chargesToday（定期支出の引き落とし日当日。Issue #122）", () => {
   const lines: readonly CostLine[] = [
@@ -66,7 +66,7 @@ describe("chargesToday（定期支出の引き落とし日当日。Issue #122）
 
   it("年払いは更新月の、毎月定額は毎月の、引き落とし日の当日だけ返す（前日・翌日は返さない）", () => {
     expect(ids(lines, date(2026, 11, 25))).toEqual([1, 4]);
-    expect(chargesToday(lines, longAgo, date(2026, 11, 25))).toEqual([
+    expect(chargesToday(lines, longAgo, date(2026, 11, 25), [])).toEqual([
       { recurringCostId: 1, name: "年払い1" },
       { recurringCostId: 4, name: "定額4" },
     ]);
@@ -107,6 +107,13 @@ describe("chargesToday（定期支出の引き落とし日当日。Issue #122）
     expect(
       ids(initialCostLines([monthly(7, "variable", 10), monthly(8, "occasional", 10)]), today),
     ).toEqual([]);
+  });
+
+  it("「まだ反映されていない」と選ばれた行は、確かめてあるので返さない", () => {
+    const selected = [Id.of<"RecurringCost">(4).unwrap()];
+    expect(
+      chargesToday(lines, longAgo, date(2026, 11, 25), selected).map((c) => c.recurringCostId),
+    ).toEqual([1]);
   });
 
   it("前回の精算日（初回はセットアップの日）が今日なら、今日の分は計算に入らないので返さない", () => {

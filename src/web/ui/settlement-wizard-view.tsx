@@ -5,6 +5,7 @@ import { Banner } from "./feedback";
 import {
   type BalancePlaceKey,
   type CardAmountKey,
+  type RecentChargeView,
   Step1IncomeView,
   Step2CostsView,
   type Step2RowView,
@@ -92,10 +93,12 @@ type Props = {
   readonly step3: {
     readonly places: Readonly<Record<BalancePlaceKey, string>>;
     readonly placeErrors: Readonly<Partial<Record<BalancePlaceKey, string>>>;
+    readonly recentCharges: readonly RecentChargeView[];
     readonly cards: readonly Step3CardView[];
     readonly stale: boolean;
     readonly cardsChanged: boolean;
     readonly onPlaceChange: (place: BalancePlaceKey, text: string) => void;
+    readonly onChargeUnreflectedChange: (recurringCostId: number, unreflected: boolean) => void;
     readonly onCardChange: (cardId: number, field: CardAmountKey, text: string) => void;
   };
   readonly step4: {
@@ -135,13 +138,13 @@ type Props = {
 const UNRECORDED_CAUSES = [
   "支出の記録のし忘れ",
   "臨時収入の入れ忘れ",
-  "土日などでずれた引き落とし",
+  "土日などでずれた引き落とし（「残高を写す」で「まだ」にできます）",
   "カード明細の反映遅れ",
 ] as const;
 
 /** 定期支出の引き落とし日当日の確認（Issue #122）。計算は今日の引き落としを済んだものとして扱う */
 const CHARGE_TODAY_DESCRIPTION =
-  "精算は、今日の引き落としが済んだものとして計算します。銀行アプリの残高に反映されているか確かめてください。まだなら「戻って直す」で戻り、反映を待ってから残高を写し直してください。";
+  "精算は、今日の引き落としが済んだものとして計算します。写した残高に反映されているか確かめてください。まだなら「戻って直す」で「残高を写す」に戻り、その項目を「まだ引かれていない」にしてください。";
 
 const confirmReasonCount = (confirm: CompleteConfirmView): number =>
   (confirm.lowVariableWarnings.length > 0 ? 1 : 0) +

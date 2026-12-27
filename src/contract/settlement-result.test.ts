@@ -67,6 +67,7 @@ describe("TransferKind・PlannedTransfer（振替）", () => {
 describe("SettlementResult・SettlementResultValues", () => {
   const values = {
     netBalance: 118_000,
+    unreflectedCostTotal: 0,
     chargedCostTotal: 60_000,
     previousOutflow: 20_000,
     expectedNetBalance: 119_000,

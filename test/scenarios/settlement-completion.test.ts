@@ -72,13 +72,14 @@ const setup = async (start = "2026-12-10T08:00") => {
 };
 const step = async (call: Call, n: number, body: unknown) =>
   SettlementDraftResponse.parse((await call("PUT", `${root}/steps/${n}`, body)).body);
-const balances = (debit = 18000, main = 100000) => ({
+const balances = (debit = 18000, main = 100000, unreflectedCostIds: readonly number[] = []) => ({
   main,
   debit,
   suica: 0,
   paypay: 0,
   cash: 0,
   cards: [],
+  unreflectedCostIds,
 });
 const prepare = async (call: Call, salary = 100000, debit = 18000, main = 100000) => {
   await step(call, 1, { salary, extraIncome: 0, extraIncomeMemo: null });
@@ -515,4 +516,78 @@ it("定期支出の引き落とし日を下書きと確定時に返し、マス�
   expect(saved.input.costLines[1]?.source).toEqual({ kind: "adhoc" });
   await saveMaster(1, 12);
   expect(await history(call)).toEqual([saved]);
+});
+
+it("「まだ反映されていない」定期支出を、確定・履歴・取り消しで保つ", async () => {
+  const { call, deps } = await setup();
+  const saved = await call("PUT", "/api/recurring-costs", {
+    recurringCosts: [
+      {
+        id: null,
+        name: "奨学金",
+        costGroup: "debt_minimum",
+        kind: "fixed",
+        amount: 10000,
+        chargeDay: 27,
+        archived: false,
+      },
+    ],
+  });
+  expect(saved.status).toBe(200);
+  deps.clock.set(jst("2026-12-28T02:00"));
+  await step(call, 1, { salary: 100000, extraIncome: 0, extraIncomeMemo: null });
+  await step(call, 3, balances(18000, 212000, [1]));
+  const done = success(await complete(call));
+  // 212,000 ＋ 18,000 − 10,000
+  expect(done.result).toMatchObject({ unreflectedCostTotal: 10000, netBalance: 220000 });
+  expect(await history(call)).toEqual([done]);
+  // 次のサイクルの下書きに選んだものがあっても、取り消せる
+  SettlementDraftResponse.parse((await call("POST", root, {})).body);
+  await step(call, 3, balances(18000, 212000, [1]));
+  const reopened = SettlementDraftResponse.parse((await undo(call)).body);
+  expect(reopened.step3.recentCharges).toEqual([
+    {
+      recurringCostId: 1,
+      name: "奨学金",
+      chargedOn: "2026-12-27",
+      amount: 10000,
+      unreflected: true,
+    },
+  ]);
+  expect(success(await complete(call)).result).toEqual(done.result);
+});
+it("確定の読取後に「まだ反映されていない」の選びが変わったら、確定しない", async () => {
+  const { deps, call } = await setup();
+  const master = await call("PUT", "/api/recurring-costs", {
+    recurringCosts: [
+      {
+        id: null,
+        name: "奨学金",
+        costGroup: "debt_minimum",
+        kind: "fixed",
+        amount: 10000,
+        chargeDay: 27,
+        archived: false,
+      },
+    ],
+  });
+  expect(master.status).toBe(200);
+  deps.clock.set(jst("2026-12-28T02:00"));
+  await step(call, 1, { salary: 100000, extraIncome: 0, extraIncomeMemo: null });
+  await step(call, 3, balances());
+  const result = await completeSettlement(
+    {
+      ...deps,
+      settlements: {
+        ...deps.settlements,
+        complete: async (write) => {
+          await step(call, 3, balances(18000, 100000, [1]));
+          return deps.settlements.complete(write);
+        },
+      },
+    },
+    { lowVariable: true, samePayPeriod: true, unrecorded: true },
+  );
+  expect(result.isErr() && result.error.type).toBe("CompleteConflict");
+  expect(success(await complete(call)).result.unreflectedCostTotal).toBe(10000);
 });

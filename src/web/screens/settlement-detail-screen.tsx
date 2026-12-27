@@ -27,6 +27,7 @@ const toDetailData = (settlement: CompletedSettlementData): SettlementDetailView
   },
   result: {
     netBalance: settlement.result.netBalance,
+    unreflectedCostTotal: settlement.result.unreflectedCostTotal,
     expectedNetBalance: settlement.result.expectedNetBalance,
     unrecordedAmount: settlement.result.unrecordedAmount,
     totalSweep: settlement.result.totalSweep,

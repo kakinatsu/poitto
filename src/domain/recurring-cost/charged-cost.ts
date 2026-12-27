@@ -4,7 +4,8 @@ import { dayIn } from "../calendar/payday";
 import { PlainDate } from "../calendar/plain-date";
 import type { RecurringCostId } from "../ids";
 import { type BoundedYen, type NonNegativeYen, Yen } from "../money/yen";
-import type { ConfirmedCostLine, RecurringCostRef } from "./cost-line";
+import type { NonEmptyText } from "../non-empty-text";
+import type { ConfirmedCostLine, CostLine, RecurringCostRef } from "./cost-line";
 
 /** 過去の完了済み精算で、年払いの項目ごとに差し引いた額と、その精算日 */
 export type ReserveHistory = ReadonlyMap<
@@ -30,14 +31,31 @@ const sumAll = (amounts: readonly Result<BoundedYen, unknown>[]): Result<Bounded
     .mapError(aboveTotalLimit);
 
 /**
- * 範囲の中に来る引き落とし日の回数。月の引き落とし日は dayIn(月, 引き落とし日) で、
+ * 範囲の中に来る引き落とし日を、古い順に並べる。月の引き落とし日は dayIn(月, 引き落とし日) で、
  * その月にない日は月末日にする（要件 §4 用語）。年払いは更新月の引き落とし日だけを数える。
  */
-const chargeCount = (ref: RecurringCostRef, range: DateRange): number => {
+const chargeDates = (ref: RecurringCostRef, range: DateRange): readonly PlainDate[] => {
   const months = DateRange.months(range);
   const candidates =
     ref.kind === "annual_reserve" ? months.filter((m) => m.month === ref.renewalMonth) : months;
-  return candidates.filter((m) => DateRange.contains(range, dayIn(m, ref.chargeDay))).length;
+  return candidates
+    .map((m) => dayIn(m, ref.chargeDay))
+    .filter((date) => DateRange.contains(range, date));
+};
+
+const chargeCount = (ref: RecurringCostRef, range: DateRange): number =>
+  chargeDates(ref, range).length;
+
+/** 1 回の引き落としの額。年払いは年額で、月割り積立額（行の金額）は使わない */
+const amountPerCharge = (source: RecurringCostRef, lineAmount: BoundedYen): BoundedYen => {
+  switch (source.kind) {
+    case "annual_reserve":
+      return source.annualAmount;
+    case "fixed":
+    case "variable":
+    case "occasional":
+      return lineAmount;
+  }
 };
 
 const chargedAmount = (line: ConfirmedCostLine, period: DateRange): Result<BoundedYen, unknown> => {
@@ -45,16 +63,10 @@ const chargedAmount = (line: ConfirmedCostLine, period: DateRange): Result<Bound
     // 臨時固定費は、今回の精算の期間中に支払い済みとみなす（要件 §5.3-2・§6）
     return Result.ok(line.amount);
   }
-  const count = chargeCount(line.source, period);
-  switch (line.source.kind) {
-    case "annual_reserve":
-      // 年払いは、更新月の引き落とし日に年額が引き落とされる。月割り積立額（行の金額）は使わない
-      return Yen.timesBounded(line.source.annualAmount, count);
-    case "fixed":
-    case "variable":
-    case "occasional":
-      return Yen.timesBounded(line.amount, count);
-  }
+  return Yen.timesBounded(
+    amountPerCharge(line.source, line.amount),
+    chargeCount(line.source, period),
+  );
 };
 
 /**
@@ -68,6 +80,73 @@ export const chargedCostTotal = (
   lines: readonly ConfirmedCostLine[],
   period: DateRange,
 ): Result<BoundedYen, ChargeError> => sumAll(lines.map((line) => chargedAmount(line, period)));
+
+/**
+ * 引き落とし日を過ぎた定期支出のうち、写した残高に反映されていないかを選ばせる日数。
+ * 土日祝が続いて引き落としが後ろへずれる日数（年末年始で 6 日ほど）と、銀行アプリの反映の遅れを見込む。
+ */
+const REFLECTION_WINDOW_DAYS = 7;
+
+/** 引き落とし日を過ぎたばかりで、写した残高にまだ反映されていないことがある定期支出 */
+export type RecentCharge = {
+  readonly recurringCostId: RecurringCostId;
+  readonly name: NonEmptyText;
+  /** 期間中で最後の引き落とし日 */
+  readonly chargedOn: PlainDate;
+  /** 1 回の引き落としの額。毎月変動の金額が未確定なら null */
+  readonly amount: BoundedYen | null;
+  /** 利用者が「まだ反映されていない」と選んだか */
+  readonly unreflected: boolean;
+};
+
+/**
+ * 写した残高に反映されているかを選ばせる定期支出。引き落とし日が期間中（前回の精算日の翌日〜今日）に来たもののうち、
+ * 最後の引き落とし日が today の 7 日前以降のもの。すでに選ばれているものは、日数が過ぎても外さない
+ * （下書きを何日か置いても、写した残高は選んだときのままのため）。0 円の行は引き落としがないので除く。
+ */
+export const recentCharges = (
+  lines: readonly CostLine[],
+  period: DateRange,
+  today: PlainDate,
+  unreflected: readonly RecurringCostId[],
+): readonly RecentCharge[] =>
+  lines.flatMap((line): readonly RecentCharge[] => {
+    // Stryker disable next-line ConditionalExpression,StringLiteral,BlockStatement: 型を絞るための分岐。外しても、臨時固定費には引き落とし日がないので、次の判定で必ず除かれる
+    if (line.source === "adhoc") {
+      return [];
+    }
+    const { id } = line.source;
+    const chargedOn = chargeDates(line.source, period).at(-1);
+    const selected = unreflected.includes(id);
+    if (chargedOn === undefined || !(selected || today - chargedOn <= REFLECTION_WINDOW_DAYS)) {
+      return [];
+    }
+    const amount = line.state === "confirmed" ? amountPerCharge(line.source, line.amount) : null;
+    return amount === 0
+      ? []
+      : [{ recurringCostId: id, name: line.name, chargedOn, amount, unreflected: selected }];
+  });
+
+/**
+ * 引き落とし済みと数えたのに、写した残高にはまだ反映されていない額（要件 §6）。
+ * 選ばれた定期支出の、最後の 1 回分を足す。期間中に引き落とし日が来ていない行は、引き落とし済みと数えていないので足さない。
+ */
+export const unreflectedCostTotal = (
+  lines: readonly ConfirmedCostLine[],
+  period: DateRange,
+  unreflected: readonly RecurringCostId[],
+): Result<BoundedYen, ChargeError> =>
+  sumAll(
+    lines.flatMap((line) => {
+      // Stryker disable next-line ConditionalExpression,StringLiteral,BlockStatement: 型を絞るための分岐。外しても、臨時固定費には引き落とし日がないので、次の判定で必ず除かれる
+      if (line.source === "adhoc") {
+        return [];
+      }
+      return unreflected.includes(line.source.id) && chargeCount(line.source, period) > 0
+        ? [Result.ok(amountPerCharge(line.source, line.amount))]
+        : [];
+    }),
+  );
 
 const pendingAmount = (
   line: ConfirmedCostLine,

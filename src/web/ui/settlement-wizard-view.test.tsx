@@ -8,6 +8,7 @@ type WizardProps = Parameters<typeof SettlementWizardView>[0];
 
 const readyPreview: NonNullable<WizardProps["step4"]["previewReady"]> = {
   netBalance: 118_000,
+  unreflectedCostTotal: 0,
   expectedNetBalance: 120_000,
   unrecordedAmount: 2000,
   totalSweep: 45_000,
@@ -99,6 +100,8 @@ const baseWizardProps = (): WizardProps => ({
     onRemoveAdhoc: vi.fn(),
   },
   step3: {
+    recentCharges: [],
+    onChargeUnreflectedChange: () => undefined,
     places: { main: "", debit: "", suica: "", paypay: "", cash: "" },
     placeErrors: {},
     cards: [
@@ -228,6 +231,48 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
     expect(screen.getByText(/例：120,000/)).toBeDefined();
   });
 
+  it("Step 3 で、引き落とし日を過ぎたばかりの定期支出を、日付と額を付けて選ばせる。無ければ欄を出さない", () => {
+    const onChange = vi.fn();
+    const baseProps = baseWizardProps();
+    const step3 = { ...baseProps.step3, onChargeUnreflectedChange: onChange };
+    const { rerender } = render(
+      <SettlementWizardView {...baseProps} activeStep={3} step3={step3} />,
+    );
+    expect(screen.queryByText("まだ引かれていない定期支出")).toBeNull();
+    rerender(
+      <SettlementWizardView
+        {...baseProps}
+        activeStep={3}
+        step3={{
+          ...step3,
+          recentCharges: [
+            {
+              recurringCostId: 1,
+              name: "奨学金",
+              chargedOn: "2026-12-27",
+              amount: 10_000,
+              unreflected: true,
+            },
+            {
+              recurringCostId: 2,
+              name: "電気代",
+              chargedOn: "2026-12-28",
+              amount: null,
+              unreflected: false,
+            },
+          ],
+        }}
+      />,
+    );
+    expect(screen.getByText("引き落とし日 12月27日(日)・10,000円")).toBeTruthy();
+    expect(screen.getByText("引き落とし日 12月28日(月)・金額は未確定")).toBeTruthy();
+    expect(screen.getByRole("switch", { name: "奨学金" }).getAttribute("aria-checked")).toBe(
+      "true",
+    );
+    fireEvent.click(screen.getByRole("switch", { name: "電気代" }));
+    expect(onChange).toHaveBeenCalledWith(2, true);
+  });
+
   it("Step 4 の見込みで、記録漏れの式・メイン口座に残す額・振替リストを出し、確定ボタンを押せる", () => {
     const props = baseWizardProps();
     render(<SettlementWizardView {...props} activeStep={4} />);
@@ -240,6 +285,7 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
     expect(screen.queryByText(/記録の重複・返金/)).toBeNull();
     expect(screen.getByText("+45,000円")).toBeDefined();
     expect(screen.queryByText(/減らしました/)).toBeNull();
+    expect(screen.queryByText(/まだ引かれていない定期支出/)).toBeNull();
     expect(screen.getByText("+30,000円")).toBeDefined();
     expect(screen.getByText("70,000円")).toBeDefined();
     expect(screen.getByText("メイン口座 → デビット口座")).toBeDefined();
@@ -260,6 +306,7 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
             ...readyPreview,
             expectedNetBalance: 100_000,
             netBalance: 103_000,
+            unreflectedCostTotal: 10_000,
             unrecordedAmount: -3000,
             totalSweep: -15_000,
             sweepReduction: 12_000,
@@ -373,7 +420,7 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
     for (const cause of [
       "支出の記録のし忘れ",
       "臨時収入の入れ忘れ",
-      "土日などでずれた引き落とし",
+      "土日などでずれた引き落とし（「残高を写す」で「まだ」にできます）",
       "カード明細の反映遅れ",
     ]) {
       expect(within(dialog).getByText(`原因の候補：${cause}`)).toBeDefined();
@@ -421,9 +468,7 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
       />,
     );
     const dialog = screen.getByRole("dialog", { name: "今日は定期支出の引き落とし日です" });
-    expect(
-      within(dialog).getByText(/銀行アプリの残高に反映されているか確かめてください/),
-    ).toBeDefined();
+    expect(within(dialog).getByText(/写した残高に反映されているか確かめてください/)).toBeDefined();
     expect(within(dialog).getByText("今日が引き落とし日：年払いクラウド")).toBeDefined();
     expect(within(dialog).getByText("今日が引き落とし日：車検")).toBeDefined();
 
@@ -441,9 +486,7 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
     );
     const both = screen.getByRole("dialog", { name: "確定の前に確かめてください" });
     expect(within(both).getByText("記録漏れ：+8,000円")).toBeDefined();
-    expect(
-      within(both).getByText(/銀行アプリの残高に反映されているか確かめてください/),
-    ).toBeDefined();
+    expect(within(both).getByText(/写した残高に反映されているか確かめてください/)).toBeDefined();
     expect(within(both).getByText("今日が引き落とし日：年払いクラウド")).toBeDefined();
   });
 

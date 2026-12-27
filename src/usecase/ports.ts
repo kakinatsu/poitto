@@ -9,7 +9,15 @@ import type { Category, CategoryWrite } from "../domain/category/category";
 import type { OpenCycle } from "../domain/cycle/cycle";
 import type { Expense, ExpenseSource } from "../domain/expense/expense";
 import type { SpentAmount } from "../domain/expense/spent-amount";
-import type { BudgetBoxId, CategoryId, CycleId, ExpenseId, Id, SettlementId } from "../domain/ids";
+import type {
+  BudgetBoxId,
+  CategoryId,
+  CycleId,
+  ExpenseId,
+  Id,
+  RecurringCostId,
+  SettlementId,
+} from "../domain/ids";
 import type { BoundedYen, Yen } from "../domain/money/yen";
 import type { NonEmptyText } from "../domain/non-empty-text";
 import type { ReserveHistory } from "../domain/recurring-cost/charged-cost";
@@ -224,7 +232,11 @@ export type DraftStepWrite =
       readonly extraIncomeMemo: NonEmptyText | null;
     }
   | { readonly step: 2; readonly lines: readonly CostLine[] }
-  | { readonly step: 3; readonly balances: Balances };
+  | {
+      readonly step: 3;
+      readonly balances: Balances;
+      readonly unreflectedCosts: readonly RecurringCostId[];
+    };
 
 export type CompleteSettlementCommand = {
   readonly payMonth: PlainMonth | null;
@@ -232,6 +244,7 @@ export type CompleteSettlementCommand = {
   readonly draft: StoredDraft;
   readonly originalLines: readonly CostLine[];
   readonly balances: Balances;
+  readonly unreflectedCosts: readonly RecurringCostId[];
   readonly atChangeCount: number;
   readonly nextBoxes: readonly CycleBudgetBox[];
   readonly nextVariableBudget: BoundedYen;

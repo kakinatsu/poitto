@@ -13,8 +13,10 @@ import {
   chargedCostTotal,
   pendingCostTotal,
   type ReserveHistory,
+  recentCharges,
+  unreflectedCostTotal,
 } from "./charged-cost";
-import type { ConfirmedCostLine } from "./cost-line";
+import type { ConfirmedCostLine, CostLine } from "./cost-line";
 
 const date = (y: number, m: number, d: number): PlainDate => PlainDate.of(y, m, d).unwrap();
 const bounded = (n: number) => Yen.bounded(n).unwrap();
@@ -312,5 +314,127 @@ describe("annualReserveBalance（年払いの積立残高。要件 §6）", () =
     expect(
       annualReserveBalance([annual(1, { month: 11, day: 27 }, 12_000, 0)], huge, date(2027, 1, 28)),
     ).toEqual(aboveLimit);
+  });
+});
+
+describe("recentCharges（写した残高に反映されているかを選ばせる定期支出。要件 §5.3-3）", () => {
+  const today = date(2026, 12, 28);
+  const period = DateRange.afterThrough(date(2026, 11, 28), today);
+  const ids = (lines: readonly CostLine[], unreflected: readonly number[] = []) =>
+    recentCharges(lines, period, today, unreflected.map(costId)).map((c) => c.recurringCostId);
+
+  it("例：12/28 の精算で、27 日の奨学金と 28 日の振込を、引き落とし日と額を付けて返す", () => {
+    const lines = [monthly(1, 27, 10_000), monthly(2, 28, 30_000, "variable")];
+    expect(recentCharges(lines, period, today, [costId(1)])).toEqual([
+      {
+        recurringCostId: 1,
+        name: "項目",
+        chargedOn: date(2026, 12, 27),
+        amount: 10_000,
+        unreflected: true,
+      },
+      {
+        recurringCostId: 2,
+        name: "項目",
+        chargedOn: today,
+        amount: 30_000,
+        unreflected: false,
+      },
+    ]);
+  });
+
+  it("7 日前の引き落としまで返し、8 日前と、まだ来ていない引き落としは返さない", () => {
+    expect(
+      ids([monthly(1, 20, 1), monthly(2, 21, 1), monthly(3, 28, 1), monthly(4, 29, 1)]),
+    ).toEqual([2, 3]);
+  });
+
+  it("すでに選ばれたものは、8 日以上たっても返す。期間中に引き落とし日が来ていなければ返さない", () => {
+    expect(ids([monthly(1, 1, 1)], [1])).toEqual([1]);
+    expect(recentCharges([monthly(1, 1, 1)], DateRange.empty, today, [costId(1)])).toEqual([]);
+  });
+
+  it("前回の精算日までの引き落としは、数えていないので返さない", () => {
+    const short = DateRange.afterThrough(date(2026, 12, 27), today);
+    expect(
+      recentCharges([monthly(1, 27, 1), monthly(2, 28, 1)], short, today, []).map(
+        (c) => c.recurringCostId,
+      ),
+    ).toEqual([2]);
+  });
+
+  it("期間が 1 か月を超えれば、最後の引き落とし日を返す", () => {
+    const long = DateRange.afterThrough(date(2026, 10, 1), today);
+    expect(recentCharges([monthly(1, 27, 1)], long, today, []).map((c) => c.chargedOn)).toEqual([
+      date(2026, 12, 27),
+    ]);
+  });
+
+  it("年払いは更新月だけ、年額で返す。臨時固定費と 0 円の行は返さない", () => {
+    const lines = [
+      annual(1, { month: 12, day: 28 }, 12_000, 1_000),
+      annual(2, { month: 1, day: 28 }, 12_000, 1_000),
+      monthly(3, 28, 0, "occasional"),
+      adhoc(5_000),
+    ];
+    expect(
+      recentCharges(lines, period, today, []).map((c) => [c.recurringCostId, c.amount]),
+    ).toEqual([[1, 12_000]]);
+  });
+
+  it("金額が未確定の毎月変動は、額を null にして返す", () => {
+    const { source } = monthly(1, 28, 0);
+    if (source === "adhoc" || source.kind === "annual_reserve") {
+      throw new Error("毎月の項目ではありません");
+    }
+    const line: CostLine = {
+      state: "unconfirmed",
+      source: { ...source, kind: "variable" },
+      name,
+    };
+    expect(recentCharges([line], period, today, []).map((c) => c.amount)).toEqual([null]);
+  });
+});
+
+describe("unreflectedCostTotal（引き落とし済みと数えたうち、残高に反映されていない額。要件 §6）", () => {
+  const period = DateRange.afterThrough(date(2026, 11, 28), date(2026, 12, 28));
+
+  it("選ばれた行だけを足す。年払いは年額。期間中に引き落とし日が来ていない行と臨時固定費は足さない", () => {
+    const lines = [
+      monthly(1, 27, 10_000),
+      monthly(2, 28, 30_000),
+      annual(3, { month: 12, day: 28 }, 12_000, 1_000),
+      annual(4, { month: 1, day: 10 }, 24_000, 2_000),
+      adhoc(5_000),
+    ];
+    const total = (ids: readonly number[]) => unreflectedCostTotal(lines, period, ids.map(costId));
+    expect(total([])).toEqual(Result.ok(0));
+    expect(total([1])).toEqual(Result.ok(10_000));
+    expect(total([1, 3, 4])).toEqual(Result.ok(22_000));
+  });
+
+  it("期間中に引き落とし日が 2 回来ていても、反映されていないのは最後の 1 回分とする", () => {
+    const long = DateRange.afterThrough(date(2026, 10, 28), date(2026, 12, 28));
+    expect(unreflectedCostTotal([monthly(1, 27, 10_000)], long, [costId(1)])).toEqual(
+      Result.ok(10_000),
+    );
+  });
+
+  it("合計が上限を超えたら失敗する", () => {
+    const lines = [monthly(1, 27, Yen.totalLimit), monthly(2, 27, 1)];
+    expect(unreflectedCostTotal(lines, period, [costId(1), costId(2)])).toEqual(aboveLimit);
+  });
+
+  it("性質：引き落とされた額の合計を超えない", () => {
+    fc.assert(
+      fc.property(arbLines, arbDate, fc.integer({ min: 0, max: 100 }), (lines, from, days) => {
+        const to = PlainDate.addDays(from, days).unwrap();
+        const p = range(from, to);
+        const all = lines.flatMap((l) => (l.source === "adhoc" ? [] : [l.source.id]));
+        expect(unreflectedCostTotal(lines, p, all).unwrap()).toBeLessThanOrEqual(
+          chargedCostTotal(lines, p).unwrap(),
+        );
+      }),
+    );
   });
 });

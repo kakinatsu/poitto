@@ -15,6 +15,7 @@ const requestUrl = (input: RequestInfo | URL): string =>
 
 const readyResult = {
   netBalance: 118_000,
+  unreflectedCostTotal: 0,
   chargedCostTotal: 70_000,
   previousOutflow: 0,
   expectedNetBalance: 120_000,
@@ -85,6 +86,7 @@ const baseDraft = (overrides?: Partial<SettlementDraftResponse>): SettlementDraf
       { id: 7, name: "メインカード" },
       { id: 8, name: "サブカード" },
     ],
+    recentCharges: [],
   },
   nextVariableBudget: 50_000,
   sweepRule: { kind: "ratio", label: "返済先", ratioBp: 3000 },
@@ -125,6 +127,7 @@ const readyDraft = (
         { id: 7, name: "メインカード" },
         { id: 8, name: "サブカード" },
       ],
+      recentCharges: [],
     },
     preview: readyPreview(needsUnrecordedConfirmation),
     ...overrides,
@@ -158,6 +161,7 @@ const completedSample: CompletedSettlement = {
   },
   result: {
     netBalance: 118_000,
+    unreflectedCostTotal: 0,
     chargedCostTotal: 70_000,
     previousOutflow: 0,
     expectedNetBalance: 120_000,
@@ -259,6 +263,7 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
           { cardId: 7, unpaid: 0 },
           { cardId: 8, unpaid: 12_000 },
         ],
+        unreflectedCostIds: [],
       },
     ]);
 
@@ -330,6 +335,39 @@ describe("useSettlementWizard（状態フックと API 連携）", () => {
     expect(bodiesOf(fetchMock, "/complete")).toEqual([
       { acknowledged: { lowVariable: false, samePayPeriod: false, unrecorded: false } },
     ]);
+  });
+
+  it("Step 3 で「まだ引かれていない」とした定期支出の ID を送る", async () => {
+    const charge = (recurringCostId: number, unreflected: boolean) => ({
+      recurringCostId,
+      name: `定期${recurringCostId}`,
+      chargedOn: "2026-12-27",
+      amount: 10_000,
+      unreflected,
+    });
+    const draft = readyDraft(false);
+    const withCharges = {
+      ...draft,
+      currentStep: 3,
+      step3: {
+        ...draft.step3,
+        recentCharges: [charge(1, true), charge(2, false), charge(3, false)],
+      },
+    };
+    const fetchMock = vi.fn<typeof fetch>(() => Promise.resolve(Response.json(withCharges)));
+    vi.stubGlobal("fetch", fetchMock);
+    const { result } = renderHook(() => useSettlementWizard(async () => {}, vi.fn()));
+    await waitFor(() => expect(result.current.activeStep).toBe(3));
+
+    act(() => result.current.setChargeUnreflected(1, false));
+    act(() => result.current.setChargeUnreflected(3, true));
+    expect(result.current.step3?.recentCharges.map((c) => c.unreflected)).toEqual([
+      false,
+      false,
+      true,
+    ]);
+    await act(() => result.current.nextStep());
+    expect(bodiesOf(fetchMock, "/steps/3")).toMatchObject([{ unreflectedCostIds: [3] }]);
   });
 
   it("今日が定期支出の引き落とし日なら、記録漏れの確認と同じダイアログで確かめさせ、同意は記録漏れだけ送る（Issue #122）", async () => {

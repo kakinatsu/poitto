@@ -11,6 +11,7 @@ import {
   settlementCostLines,
   settlements,
   settlementTransfers,
+  settlementUnreflectedCosts,
 } from "../schema";
 import { sweepRuleColumns } from "../settings-row";
 import { readTransfer, writeBalances, writeCostLines } from "../settlement-draft-row";
@@ -30,6 +31,7 @@ export const settlementCompletionRepository = (
       draft,
       originalLines,
       balances,
+      unreflectedCosts,
       atChangeCount,
       nextBoxes,
       payMonth,
@@ -93,6 +95,12 @@ export const settlementCompletionRepository = (
                 EXCEPT
                 SELECT value ->> '$.place', value ->> '$.cardId', value ->> '$.name', value ->> '$.amount'
                 FROM json_each(${writeBalances(balances)})
+              )`,
+            sql`(SELECT count(*) FROM settlement_unreflected_costs WHERE settlement_id=${draft.id}) = ${unreflectedCosts.length}
+              AND NOT EXISTS (
+                SELECT recurring_cost_id FROM settlement_unreflected_costs WHERE settlement_id=${draft.id}
+                EXCEPT
+                SELECT value FROM json_each(${JSON.stringify(unreflectedCosts)})
               )`,
             sql`(SELECT id FROM settlements WHERE status='completed' ORDER BY completed_at DESC, id DESC LIMIT 1) IS ${context.previousSettlementId}
               AND (SELECT count(*) FROM settlement_transfers
@@ -229,13 +237,16 @@ export const settlementCompletionRepository = (
         .from(settlements)
         .where(and(eq(settlements.status, "draft"), sql`${settlements.cycleId} = (${next})`));
       try {
-        const [, , , , removed] = await db.batch([
+        const [, , , , , removed] = await db.batch([
           db
             .delete(settlementCostLines)
             .where(sql`${settlementCostLines.settlementId} = (${nextDraft})`),
           db
             .delete(settlementBalances)
             .where(sql`${settlementBalances.settlementId} = (${nextDraft})`),
+          db
+            .delete(settlementUnreflectedCosts)
+            .where(sql`${settlementUnreflectedCosts.settlementId} = (${nextDraft})`),
           db.delete(settlements).where(sql`${settlements.id} = (${nextDraft})`),
           db.delete(cycleBudgetBoxes).where(sql`${cycleBudgetBoxes.cycleId} = (${next})`),
           db.delete(cycles).where(sql`${cycles.id} = (${next})`).returning({ id: cycles.id }),

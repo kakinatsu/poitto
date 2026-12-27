@@ -68,6 +68,7 @@ export const completeSettlement = (
       draft: refreshedDraft,
       originalLines: draft.costLines,
       balances: ready.value.balances,
+      unreflectedCosts: ready.value.unreflectedCosts,
       atChangeCount: cycle.expenseChangeCount,
       nextBoxes: nextBudget.value.boxes,
       nextVariableBudget: ready.value.nextVariableBudget,

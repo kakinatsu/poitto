@@ -9,6 +9,7 @@ import type {
   CompletedSettlement as SettlementResultResponse,
 } from "../contract/settlement";
 import type { SettlementDraftResponse, SettlementPreview } from "../contract/settlement-draft";
+import { PlainDate } from "../domain/calendar/plain-date";
 import type { ConfirmedCostLine, CostLine } from "../domain/recurring-cost/cost-line";
 import type { Balances } from "../domain/settlement/balances";
 import type { SettlementResult } from "../domain/settlement/compute-settlement";
@@ -77,6 +78,7 @@ export const resultValuesResponse = (
   result: Omit<SettlementResult, "transfers">,
 ): SettlementResultResponse["result"] => ({
   netBalance: result.netBalance,
+  unreflectedCostTotal: result.unreflectedCostTotal,
   chargedCostTotal: result.chargedCostTotal,
   previousOutflow: result.previousOutflow,
   expectedNetBalance: result.expectedNetBalance,
@@ -134,6 +136,10 @@ export const settlementDraftResponse = (view: DraftView): SettlementDraftRespons
       stale: view.stale,
       cardsChanged: view.cardsChanged,
       activeCards: [...view.activeCards],
+      recentCharges: view.recentCharges.map((charge) => ({
+        ...charge,
+        chargedOn: PlainDate.toIsoString(charge.chargedOn),
+      })),
     },
     nextVariableBudget: view.nextVariableBudget,
     sweepRule: sweepRuleResponse(view.nextSweepRule),

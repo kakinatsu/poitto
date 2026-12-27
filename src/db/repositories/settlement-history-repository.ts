@@ -104,8 +104,12 @@ export const settlementHistoryRepository = (
         nonNull(row.totalSweep, "settlements.total_sweep"),
         "settlements.total_sweep",
       );
-      const { mainRemaining, sweepReduction } = valid(
-        restoreDerivedTotals({ main: balances.main, flowSweep, debitRefill, totalSweep }),
+      const netBalance = readYen(
+        nonNull(row.netBalance, "settlements.net_balance"),
+        "settlements.net_balance",
+      );
+      const { unreflectedCostTotal, mainRemaining, sweepReduction } = valid(
+        restoreDerivedTotals({ balances, netBalance, flowSweep, debitRefill, totalSweep }),
         "settlements.derived_totals",
       );
       const extraRepayment = valid(
@@ -153,10 +157,8 @@ export const settlementHistoryRepository = (
           ),
         },
         result: {
-          netBalance: readYen(
-            nonNull(row.netBalance, "settlements.net_balance"),
-            "settlements.net_balance",
-          ),
+          netBalance,
+          unreflectedCostTotal,
           chargedCostTotal: readYen(
             nonNull(row.chargedCostTotal, "settlements.charged_cost_total"),
             "settlements.charged_cost_total",

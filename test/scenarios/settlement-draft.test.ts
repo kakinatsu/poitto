@@ -78,6 +78,7 @@ const balances = (
     { cardId: 1, unpaid: 0 },
   ],
   main = 100_000,
+  unreflectedCostIds: readonly number[] = [],
 ) => ({
   main,
   debit,
@@ -85,6 +86,7 @@ const balances = (
   paypay: 0,
   cash: 0,
   cards,
+  unreflectedCostIds,
 });
 
 const fixed = (id: number | null, name: string, amount: number, archived = false) => ({
@@ -204,6 +206,100 @@ describe("精算下書きの API（ローカル D1）", () => {
     clock.set(jst("2026-12-25T08:00"));
     expect(view(await call("GET", root)).samePayPeriod).toBe(false);
     expect((await call("PUT", `${root}/steps/4`, {})).status).toBe(400);
+  });
+
+  it("引き落とし日を過ぎたばかりの定期支出を並べ、「まだ」と選んだ分を残高から引いて計算する", async () => {
+    const { call, clock } = await setup();
+    const masters = viewMaster(
+      await call("PUT", "/api/recurring-costs", {
+        recurringCosts: [
+          { ...fixed(null, "家賃", 70_000), chargeDay: 15 },
+          { ...fixed(null, "奨学金", 10_000), chargeDay: 27 },
+          { ...fixed(null, "振込", 30_000), chargeDay: 28 },
+        ],
+      }),
+    );
+    const [, scholarship, transfer] = masters.recurringCosts;
+    if (!scholarship || !transfer) throw new Error("マスタがありません");
+    clock.set(jst("2026-12-28T02:00"));
+    const started = view(await call("POST", root, {}));
+    const candidates = [
+      {
+        recurringCostId: scholarship.id,
+        name: "奨学金",
+        chargedOn: "2026-12-27",
+        amount: 10_000,
+        unreflected: false,
+      },
+      {
+        recurringCostId: transfer.id,
+        name: "振込",
+        chargedOn: "2026-12-28",
+        amount: 30_000,
+        unreflected: false,
+      },
+    ];
+    // 家賃（15 日）は 8 日以上前なので並べない
+    expect(started.step3.recentCharges).toEqual(candidates);
+    await call("PUT", `${root}/steps/1`, {
+      salary: 250_000,
+      extraIncome: 0,
+      extraIncomeMemo: null,
+    });
+    const ready = (draft: SettlementDraftResponse) => {
+      if (draft.preview.kind !== "ready") throw new Error("見込みが出ていません");
+      return draft.preview;
+    };
+    const cards = [{ cardId: 1, unpaid: 0 }];
+    const reflected = ready(
+      view(await call("PUT", `${root}/steps/3`, balances(20_000, cards, 200_000))),
+    );
+    expect(reflected.chargesToday.map((c) => c.name)).toEqual(["振込"]);
+    const selected = view(
+      await call(
+        "PUT",
+        `${root}/steps/3`,
+        balances(20_000, cards, 240_000, [scholarship.id, transfer.id]),
+      ),
+    );
+    expect(selected.step3.recentCharges).toEqual(
+      candidates.map((c) => ({ ...c, unreflected: true })),
+    );
+    // 引き落とし後の残高（200,000 円）を写したときと、振替も記録漏れも同じになる
+    expect(ready(selected).result).toEqual({
+      ...reflected.result,
+      unreflectedCostTotal: 40_000,
+      mainRequired: reflected.result.mainRequired + 40_000,
+      mainRemaining: reflected.result.mainRemaining + 40_000,
+    });
+    // 選んだ項目は確かめてあるので、当日の確認には出さない
+    expect(ready(selected).chargesToday).toEqual([]);
+    // 選んだ項目は、日がたっても残る。写し直して選びを外せば消える
+    clock.set(jst("2027-01-10T08:00"));
+    expect(view(await call("GET", root)).step3.recentCharges.map((c) => c.name)).toEqual([
+      "奨学金",
+      "振込",
+    ]);
+    expect(
+      view(await call("PUT", `${root}/steps/3`, balances(20_000))).step3.recentCharges,
+    ).toEqual([]);
+  });
+
+  it("定期支出の行にない ID と、同じ ID の重複は拒み、保存済みの残高を変えない", async () => {
+    const { call } = await setup();
+    const masters = viewMaster(
+      await call("PUT", "/api/recurring-costs", { recurringCosts: [fixed(null, "家賃", 70_000)] }),
+    );
+    const id = masters.recurringCosts[0]?.id ?? 0;
+    view(await call("POST", root, {}));
+    const before = view(await call("PUT", `${root}/steps/3`, balances()));
+    const cards = [{ cardId: 1, unpaid: 0 }];
+    const unknown = await call("PUT", `${root}/steps/3`, balances(0, cards, 0, [id, 999]));
+    expect(unknown.status).toBe(404);
+    expect((await call("PUT", `${root}/steps/3`, balances(0, cards, 0, [id, id]))).status).toBe(
+      400,
+    );
+    expect(view(await call("GET", root))).toEqual(before);
   });
 
   it("今日が引き落とし日に当たる定期支出の行を、見込みの chargesToday に並べる（Issue #122）", async () => {
@@ -331,7 +427,7 @@ describe("精算下書きの API（ローカル D1）", () => {
     view(await call("PUT", `${root}/steps/3`, balances(19_000)));
     const check = view(await call("GET", root));
     expect(check.step3).toMatchObject({
-      balances: balances(19_000, [{ cardId: 1, unpaid: 0 }]),
+      balances: { main: 100_000, debit: 19_000, cards: [{ cardId: 1, unpaid: 0 }] },
       stale: false,
       cardsChanged: false,
     });

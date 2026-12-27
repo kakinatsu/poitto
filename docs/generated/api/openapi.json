@@ -4513,6 +4513,11 @@
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
                         },
+                        "unreflectedCostTotal": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 9007199254740991
+                        },
                         "chargedCostTotal": {
                           "type": "integer",
                           "minimum": 0,
@@ -4614,6 +4619,7 @@
                       },
                       "required": [
                         "netBalance",
+                        "unreflectedCostTotal",
                         "chargedCostTotal",
                         "previousOutflow",
                         "expectedNetBalance",
@@ -5278,13 +5284,60 @@
                             ],
                             "additionalProperties": false
                           }
+                        },
+                        "recentCharges": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "recurringCostId": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 50
+                              },
+                              "chargedOn": {
+                                "type": "string",
+                                "format": "date",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                              },
+                              "amount": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 100000000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "unreflected": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "recurringCostId",
+                              "name",
+                              "chargedOn",
+                              "amount",
+                              "unreflected"
+                            ],
+                            "additionalProperties": false
+                          }
                         }
                       },
                       "required": [
                         "balances",
                         "stale",
                         "cardsChanged",
-                        "activeCards"
+                        "activeCards",
+                        "recentCharges"
                       ],
                       "additionalProperties": false
                     },
@@ -5382,6 +5435,11 @@
                                 "netBalance": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "unreflectedCostTotal": {
+                                  "type": "integer",
+                                  "minimum": 0,
                                   "maximum": 9007199254740991
                                 },
                                 "chargedCostTotal": {
@@ -5593,6 +5651,7 @@
                               },
                               "required": [
                                 "netBalance",
+                                "unreflectedCostTotal",
                                 "chargedCostTotal",
                                 "previousOutflow",
                                 "expectedNetBalance",
@@ -6283,13 +6342,60 @@
                             ],
                             "additionalProperties": false
                           }
+                        },
+                        "recentCharges": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "recurringCostId": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 50
+                              },
+                              "chargedOn": {
+                                "type": "string",
+                                "format": "date",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                              },
+                              "amount": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 100000000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "unreflected": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "recurringCostId",
+                              "name",
+                              "chargedOn",
+                              "amount",
+                              "unreflected"
+                            ],
+                            "additionalProperties": false
+                          }
                         }
                       },
                       "required": [
                         "balances",
                         "stale",
                         "cardsChanged",
-                        "activeCards"
+                        "activeCards",
+                        "recentCharges"
                       ],
                       "additionalProperties": false
                     },
@@ -6387,6 +6493,11 @@
                                 "netBalance": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "unreflectedCostTotal": {
+                                  "type": "integer",
+                                  "minimum": 0,
                                   "maximum": 9007199254740991
                                 },
                                 "chargedCostTotal": {
@@ -6598,6 +6709,7 @@
                               },
                               "required": [
                                 "netBalance",
+                                "unreflectedCostTotal",
                                 "chargedCostTotal",
                                 "previousOutflow",
                                 "expectedNetBalance",
@@ -7275,13 +7387,60 @@
                             ],
                             "additionalProperties": false
                           }
+                        },
+                        "recentCharges": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "recurringCostId": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 50
+                              },
+                              "chargedOn": {
+                                "type": "string",
+                                "format": "date",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                              },
+                              "amount": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 100000000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "unreflected": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "recurringCostId",
+                              "name",
+                              "chargedOn",
+                              "amount",
+                              "unreflected"
+                            ],
+                            "additionalProperties": false
+                          }
                         }
                       },
                       "required": [
                         "balances",
                         "stale",
                         "cardsChanged",
-                        "activeCards"
+                        "activeCards",
+                        "recentCharges"
                       ],
                       "additionalProperties": false
                     },
@@ -7379,6 +7538,11 @@
                                 "netBalance": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "unreflectedCostTotal": {
+                                  "type": "integer",
+                                  "minimum": 0,
                                   "maximum": 9007199254740991
                                 },
                                 "chargedCostTotal": {
@@ -7590,6 +7754,7 @@
                               },
                               "required": [
                                 "netBalance",
+                                "unreflectedCostTotal",
                                 "chargedCostTotal",
                                 "previousOutflow",
                                 "expectedNetBalance",
@@ -8280,13 +8445,60 @@
                             ],
                             "additionalProperties": false
                           }
+                        },
+                        "recentCharges": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "recurringCostId": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 50
+                              },
+                              "chargedOn": {
+                                "type": "string",
+                                "format": "date",
+                                "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                              },
+                              "amount": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 0,
+                                    "maximum": 100000000
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "unreflected": {
+                                "type": "boolean"
+                              }
+                            },
+                            "required": [
+                              "recurringCostId",
+                              "name",
+                              "chargedOn",
+                              "amount",
+                              "unreflected"
+                            ],
+                            "additionalProperties": false
+                          }
                         }
                       },
                       "required": [
                         "balances",
                         "stale",
                         "cardsChanged",
-                        "activeCards"
+                        "activeCards",
+                        "recentCharges"
                       ],
                       "additionalProperties": false
                     },
@@ -8384,6 +8596,11 @@
                                 "netBalance": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "unreflectedCostTotal": {
+                                  "type": "integer",
+                                  "minimum": 0,
                                   "maximum": 9007199254740991
                                 },
                                 "chargedCostTotal": {
@@ -8595,6 +8812,7 @@
                               },
                               "required": [
                                 "netBalance",
+                                "unreflectedCostTotal",
                                 "chargedCostTotal",
                                 "previousOutflow",
                                 "expectedNetBalance",
@@ -9088,6 +9306,15 @@
                           ],
                           "additionalProperties": false
                         }
+                      },
+                      "unreflectedCostIds": {
+                        "maxItems": 200,
+                        "type": "array",
+                        "items": {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 9007199254740991
+                        }
                       }
                     },
                     "required": [
@@ -9096,7 +9323,8 @@
                       "suica",
                       "paypay",
                       "cash",
-                      "cards"
+                      "cards",
+                      "unreflectedCostIds"
                     ],
                     "additionalProperties": false
                   }
@@ -9370,6 +9598,11 @@
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
                               },
+                              "unreflectedCostTotal": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 9007199254740991
+                              },
                               "chargedCostTotal": {
                                 "type": "integer",
                                 "minimum": 0,
@@ -9471,6 +9704,7 @@
                             },
                             "required": [
                               "netBalance",
+                              "unreflectedCostTotal",
                               "chargedCostTotal",
                               "previousOutflow",
                               "expectedNetBalance",

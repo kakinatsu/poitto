@@ -46,6 +46,7 @@ const makeDetailSettlement = (checkedAt: string | null = null) => ({
   },
   result: {
     netBalance: 118_000,
+    unreflectedCostTotal: 0,
     chargedCostTotal: 70_000,
     previousOutflow: 0,
     expectedNetBalance: 120_000,

@@ -1,6 +1,7 @@
 import { z } from "zod";
 import { boundedAmount, nonNegativeInputAmount } from "./amount";
 import { Balances, Step3BalancesInput } from "./balances";
+import { plainDate } from "./calendar";
 import { COST_LINES_MAX, CostLine, CostLineInput } from "./cost-line";
 import { CompletionError } from "./error";
 import { entityId } from "./id";
@@ -21,7 +22,7 @@ export const SettlementPreview = z.discriminatedUnion("kind", [
     result: SettlementResult,
     needsUnrecordedConfirmation: z.boolean(),
     /**
-     * 今日（JST）が引き落とし日に当たる定期支出の行（毎月の項目で今回 0 円の行は除く。年払い積立は更新月だけ）。計算は「当日の分はもう引き落とされた」として扱うので、
+     * 今日（JST）が引き落とし日に当たる定期支出の行（毎月の項目で今回 0 円の行と、「まだ反映されていない」と選ばれた行は除く。年払い積立は更新月だけ）。計算は「当日の分はもう引き落とされた」として扱うので、
      * 画面は確定の前に、銀行アプリの残高に反映済みかを確かめさせる（サーバーでは同意を検証しない。Issue #122）
      */
     chargesToday: z.array(z.strictObject({ recurringCostId: entityId, name })),
@@ -66,6 +67,19 @@ export const SettlementDraftResponse = z.strictObject({
     cardsChanged: z.boolean(),
     /** 今写すべきカード（アーカイブしていないカード） */
     activeCards: z.array(z.strictObject({ id: entityId, name })),
+    /**
+     * 引き落とし日を過ぎたばかりで、写した残高にまだ反映されていないことがある定期支出。
+     * unreflected は、利用者が「まだ」と選んだか。amount の null は、毎月変動の金額が未確定
+     */
+    recentCharges: z.array(
+      z.strictObject({
+        recurringCostId: entityId,
+        name,
+        chargedOn: plainDate,
+        amount: nonNegativeInputAmount.nullable(),
+        unreflected: z.boolean(),
+      }),
+    ),
   }),
   /** 次のサイクルの変動費枠（今の予算の枠マスタから計算。上限超過時は null） */
   nextVariableBudget: boundedAmount.nullable(),
@@ -103,8 +117,14 @@ export const UpdateSettlementStep2Request = z.strictObject({
 });
 export type UpdateSettlementStep2Request = z.infer<typeof UpdateSettlementStep2Request>;
 
-/** ステップ 3：5 つの場所の残高とカードの未払い（要件 §5.3-3） */
-export const UpdateSettlementStep3Request = Step3BalancesInput;
+/** ステップ 3：5 つの場所の残高とカードの未払い、まだ反映されていない定期支出（要件 §5.3-3） */
+export const UpdateSettlementStep3Request = z.strictObject({
+  ...Step3BalancesInput.shape,
+  unreflectedCostIds: z
+    .array(entityId)
+    .max(COST_LINES_MAX)
+    .refine((ids) => new Set(ids).size === ids.length),
+});
 export type UpdateSettlementStep3Request = z.infer<typeof UpdateSettlementStep3Request>;
 
 export const UpdateSettlementStepResponse = SettlementDraftResponse;

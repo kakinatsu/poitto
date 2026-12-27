@@ -7,6 +7,7 @@ import { PlainDate } from "../../domain/calendar/plain-date";
 import type { CardId, RecurringCostId } from "../../domain/ids";
 import type { BoundedYen, NonNegativeYen, SignedBoundedYen } from "../../domain/money/yen";
 import type { NonEmptyText } from "../../domain/non-empty-text";
+import { type RecentCharge, recentCharges } from "../../domain/recurring-cost/charged-cost";
 import {
   type CostLine,
   initialCostLines,
@@ -53,12 +54,14 @@ export type DraftPreview = {
  * （今月は発生しない不定期など）は引き落としがないので除く。
  * 精算の計算は、今日が「前回の精算日の翌日〜今日」に入るとき、今日の引き落としを済んだものとして扱う。
  * 画面はこれを見て、銀行アプリの残高に反映済みかを確定の前に確かめさせる。
- * 前回の精算日（初回はセットアップの日）が今日なら、今日の分は計算に入らないので返さない
+ * 前回の精算日（初回はセットアップの日）が今日なら、今日の分は計算に入らないので返さない。
+ * 「まだ反映されていない」と選ばれた行（unreflected）は、もう確かめてあるので返さない
  */
 export const chargesToday = (
   lines: readonly CostLine[],
   lastSettledOn: PlainDate,
   today: PlainDate,
+  unreflected: readonly RecurringCostId[],
 ): readonly ChargeToday[] => {
   if (!DateRange.contains(DateRange.afterThrough(lastSettledOn, today), today)) {
     return [];
@@ -74,7 +77,7 @@ export const chargesToday = (
     return line.state === "confirmed" && line.amount > 0;
   };
   return lines.flatMap((line) =>
-    line.source !== "adhoc" && chargedToday(line)
+    line.source !== "adhoc" && chargedToday(line) && !unreflected.includes(line.source.id)
       ? [{ recurringCostId: line.source.id, name: line.name }]
       : [],
   );
@@ -94,6 +97,8 @@ export type DraftView = {
   readonly stale: boolean;
   readonly cardsChanged: boolean;
   readonly activeCards: readonly { readonly id: CardId; readonly name: NonEmptyText }[];
+  /** 写した残高に反映されているかを選ばせる定期支出（要件 §5.3-3） */
+  readonly recentCharges: readonly RecentCharge[];
   readonly nextVariableBudget: BoundedYen | null;
   readonly nextSweepRule: SweepRule;
   readonly preview: Result<DraftPreview, readonly CompletionError[]>;
@@ -197,6 +202,8 @@ export const buildDraft = (
   const activeCardIds = activeCards.map((c) => c.id);
   const pm = payMonth(today, settings.payday);
   const balances = draft.balances;
+  const lastSettledOn = PlainDate.fromInstant(cycle.startedAt);
+  const unreflectedCosts = balances?.unreflectedCosts ?? [];
   const variableIds = new Set(
     refreshedLines.flatMap((line) =>
       line.source !== "adhoc" && line.source.kind === "variable" ? [line.source.id] : [],
@@ -213,14 +220,14 @@ export const buildDraft = (
         return {
           result,
           needsUnrecordedConfirmation: needsUnrecordedConfirmation(result.unrecordedAmount),
-          chargesToday: chargesToday(refreshedLines, PlainDate.fromInstant(cycle.startedAt), today),
+          chargesToday: chargesToday(refreshedLines, lastSettledOn, today, unreflectedCosts),
         };
       });
 
   return Result.ok({
     draft: refreshedDraft,
     isFirstSettlement: ctx.previousSettlementId === null,
-    samePayPeriod: samePayPeriod(PlainDate.fromInstant(cycle.startedAt), today, settings.payday),
+    samePayPeriod: samePayPeriod(lastSettledOn, today, settings.payday),
     defaultSalary: settings.defaultSalary,
     previousActuals: [...ctx.previousActuals.entries()].flatMap(([recurringCostId, amount]) =>
       variableIds.has(recurringCostId) ? [{ recurringCostId, amount }] : [],
@@ -230,6 +237,12 @@ export const buildDraft = (
     stale: balances !== null && balances.atChangeCount !== cycle.expenseChangeCount,
     cardsChanged: balances !== null && !sameCards(balances.balances, activeCardIds),
     activeCards,
+    recentCharges: recentCharges(
+      refreshedLines,
+      DateRange.afterThrough(lastSettledOn, today),
+      today,
+      unreflectedCosts,
+    ),
     nextVariableBudget: nextBudget.isOk() ? nextBudget.value.total : null,
     nextSweepRule: settings.sweepRule,
     preview,

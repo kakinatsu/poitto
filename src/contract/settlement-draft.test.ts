@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vitest";
+import { COST_LINES_MAX } from "./cost-line";
 import {
   CompleteSettlementRequest,
   GetSettlementDraftResponse,
@@ -19,6 +20,7 @@ const omit = (obj: Readonly<Record<string, unknown>>, key: string): Record<strin
 
 const result = {
   netBalance: 118_000,
+  unreflectedCostTotal: 0,
   chargedCostTotal: 60_000,
   previousOutflow: 20_000,
   expectedNetBalance: 119_000,
@@ -87,6 +89,7 @@ const draft = {
     stale: false,
     cardsChanged: false,
     activeCards: [{ id: 1, name: "Aカード" }],
+    recentCharges: [],
   },
   nextVariableBudget: 50_000,
   sweepRule: { kind: "savings_only" },
@@ -148,6 +151,25 @@ describe("SettlementDraftResponse", () => {
   it.each(Object.keys(draft))("%s は必須", (key) => {
     expect(SettlementDraftResponse.safeParse(omit(draft, key)).success).toBe(false);
   });
+  it("引き落とし日を過ぎたばかりの定期支出は、項目がそろったものだけを受け付ける。額だけは null でもよい", () => {
+    const charge = {
+      recurringCostId: 3,
+      name: "奨学金",
+      chargedOn: "2026-12-27",
+      amount: 10_000,
+      unreflected: true,
+    };
+    const parse = (recentCharge: unknown) =>
+      SettlementDraftResponse.safeParse({
+        ...draft,
+        step3: { ...draft.step3, recentCharges: [recentCharge] },
+      });
+    expect(parse(charge).data?.step3.recentCharges).toEqual([charge]);
+    expect(parse({ ...charge, amount: null }).success).toBe(true);
+    for (const key of Object.keys(charge)) {
+      expect(parse(omit(charge, key)).success).toBe(false);
+    }
+  });
   it("入れ子の不正や知らないキーを拒む", () => {
     expect(SettlementDraftResponse.safeParse({ ...draft, step3: {} }).success).toBe(false);
     expect(SettlementDraftResponse.safeParse({ ...draft, x: 1 }).success).toBe(false);
@@ -204,8 +226,18 @@ describe("開始とステップ 1〜3 の要求", () => {
       paypay: 2_000,
       cash: 5_000,
       cards: [{ cardId: 1, unpaid: 12_000 }],
+      unreflectedCostIds: [3, 4],
     };
     expect(UpdateSettlementStep3Request.parse(req)).toEqual(req);
+    const withIds = (unreflectedCostIds: unknown) =>
+      UpdateSettlementStep3Request.safeParse({ ...req, unreflectedCostIds }).success;
+    expect(withIds([])).toBe(true);
+    expect(withIds(undefined)).toBe(false);
+    expect(withIds([0])).toBe(false);
+    expect(withIds([3, 3])).toBe(false);
+    const ids = Array.from({ length: COST_LINES_MAX + 1 }, (_, i) => i + 1);
+    expect(withIds(ids.slice(1))).toBe(true);
+    expect(withIds(ids)).toBe(false);
     expect(UpdateSettlementStep3Request.safeParse({ ...req, main: -1 }).success).toBe(false);
   });
 });

@@ -70,6 +70,7 @@ const makeDetail = (overrides?: Partial<SettlementDetailViewData>): SettlementDe
   },
   result: {
     netBalance: -45_000,
+    unreflectedCostTotal: 10_000,
     expectedNetBalance: -44_500,
     unrecordedAmount: -500,
     totalSweep: -15_000,
@@ -131,6 +132,7 @@ describe("SettlementDetailView（ui-design §6.7 精算詳細 UI）", () => {
     expect(screen.getByText("メインカードの未払い")).toBeDefined();
     expect(screen.getByText(`${"カ".repeat(50)}の未払い`)).toBeDefined();
     expect(screen.getByText("100,000,000円")).toBeDefined();
+    expect(screen.getByText("まだ引かれていない定期支出")).toBeDefined();
 
     // 入力（200 文字メモ・50 文字項目名）と定期支出の行
     expect(screen.getByText("メ".repeat(200))).toBeDefined();
@@ -169,6 +171,7 @@ describe("SettlementDetailView（ui-design §6.7 精算詳細 UI）", () => {
           },
           result: {
             netBalance: 0,
+            unreflectedCostTotal: 0,
             expectedNetBalance: 0,
             unrecordedAmount: 0,
             totalSweep: 62_000,

@@ -67,6 +67,7 @@ const makeDraft = (balances: unknown) => ({
     stale: false,
     cardsChanged: false,
     activeCards: [],
+    recentCharges: [],
   },
   nextVariableBudget: 50_000,
   sweepRule: { kind: "savings_only" },

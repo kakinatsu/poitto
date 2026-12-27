@@ -86,10 +86,12 @@ export const SettlementWizardScreen = ({ onAppStateChanged, onNavigate }: Props)
       step3={{
         places: step3.places,
         placeErrors: step3.placeErrors,
+        recentCharges: step3.recentCharges,
         cards: step3.cards,
         stale: draft.step3.stale,
         cardsChanged: draft.step3.cardsChanged,
         onPlaceChange: wizard.setBalanceText,
+        onChargeUnreflectedChange: wizard.setChargeUnreflected,
         onCardChange: wizard.setCardAmountText,
       }}
       step4={{
@@ -98,6 +100,7 @@ export const SettlementWizardScreen = ({ onAppStateChanged, onNavigate }: Props)
           preview.kind === "ready"
             ? {
                 netBalance: preview.result.netBalance,
+                unreflectedCostTotal: preview.result.unreflectedCostTotal,
                 expectedNetBalance: preview.result.expectedNetBalance,
                 unrecordedAmount: preview.result.unrecordedAmount,
                 totalSweep: preview.result.totalSweep,

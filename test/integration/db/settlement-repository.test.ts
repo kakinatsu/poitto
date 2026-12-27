@@ -46,6 +46,7 @@ const emptyBalances = {
   cash: Yen.zero,
   cards: [],
 };
+const emptyStep3 = { ...emptyBalances, unreflectedCosts: [] };
 
 const setup = async () => {
   const deps = buildDeps(jst(date));
@@ -121,7 +122,7 @@ describe("精算下書きの DB 制約と境界", () => {
     const { deps, cycle } = await setup();
     await startSettlement(deps);
     const saved = await updateStep3(deps, {
-      ...emptyBalances,
+      ...emptyStep3,
       main: Yen.input.nonNegative(100_000).unwrap(),
     });
     expect(saved.isOk()).toBe(true);
@@ -324,7 +325,7 @@ describe("精算下書きの再開と割り込み", () => {
           },
         },
       },
-      emptyBalances,
+      emptyStep3,
     );
     expect(result).toEqual(Result.err({ type: "DraftNotFound" }));
   });
@@ -356,8 +357,8 @@ it("DB の読み取りで想定外の行を検証済みの値として扱わな�
   const row = (await deps.db.select().from(settlements))[0];
   const line = (await deps.db.select().from(settlementCostLines))[0];
   if (!row || !line) throw new Error("テスト用の行がありません");
-  expect(readDraft({ ...row, currentStep: 5 }, [], []).currentStep).toBe(5);
-  expect(() => readDraft({ ...row, currentStep: 6 }, [], [])).toThrow("current_step");
+  expect(readDraft({ ...row, currentStep: 5 }, [], [], []).currentStep).toBe(5);
+  expect(() => readDraft({ ...row, currentStep: 6 }, [], [], [])).toThrow("current_step");
   expect(() => readCostLine({ ...line, confirmed: 1, amount: null })).toThrow("amount");
   expect(() => readCostLine({ ...line, source: "adhoc", confirmed: 0, amount: null })).toThrow(
     "未確定",
@@ -436,7 +437,7 @@ describe("精算ユースケース・リポジトリの境界と年払い積立�
     });
     await startSettlement(deps);
     const updated = await updateStep3(deps, {
-      ...emptyBalances,
+      ...emptyStep3,
       cards: [
         { cardId: Id.of<"Card">(2).unwrap(), unpaid: Yen.zero },
         { cardId: Id.of<"Card">(1).unwrap(), unpaid: Yen.zero },
@@ -506,7 +507,7 @@ describe("精算ユースケース・リポジトリの境界と年払い積立�
     ]);
     expect(editedArchived.unwrap().draft.costLines[1]).toMatchObject({ amount: 700, edited: true });
     await updateStep3(deps, {
-      ...emptyBalances,
+      ...emptyStep3,
       main: nonNeg(300_000),
       debit: nonNeg(50_000),
     });
@@ -554,7 +555,7 @@ describe("精算ユースケース・リポジトリの境界と年払い積立�
         amount: { entry: "manual", value: nonNeg(100) },
       },
     ]);
-    await updateStep3(deps, emptyBalances);
+    await updateStep3(deps, emptyStep3);
     expect((await completeSettlement(deps, ack)).isOk()).toBe(true);
     await env.DB.prepare("ALTER TABLE settlement_cost_lines RENAME TO saved_cost_lines").run();
     await env.DB.prepare(
@@ -574,7 +575,7 @@ describe("精算ユースケース・リポジトリの境界と年払い積立�
     deps.clock.set(jst(date));
     expect(
       await updateStep3(deps, {
-        ...emptyBalances,
+        ...emptyStep3,
         cards: [{ cardId: Id.of<"Card">(999_999).unwrap(), unpaid: Yen.zero }],
       }),
     ).toEqual(Result.err({ type: "CardSetChanged" }));
@@ -583,13 +584,13 @@ describe("精算ユースケース・リポジトリの境界と年払い積立�
       cardId: Id.of<"Card">(c.id).unwrap(),
       unpaid: nonNeg(Yen.inputLimit),
     }));
-    expect(await updateStep3(deps, { ...emptyBalances, cards: hugeCards })).toEqual(
+    expect(await updateStep3(deps, { ...emptyStep3, cards: hugeCards })).toEqual(
       Result.err({ type: "BalanceTotalOutOfRange" }),
     );
     await env.DB.prepare("UPDATE cards SET archived_at = '2026-12-10T00:00:00.000Z'").run();
     await updateStep1(deps, { salary: Yen.zero, extraIncome: Yen.zero, extraIncomeMemo: null });
     await updateStep2(deps, []);
-    await updateStep3(deps, emptyBalances);
+    await updateStep3(deps, emptyStep3);
     await env.DB.prepare(
       `WITH RECURSIVE n(i) AS (SELECT 1 UNION ALL SELECT i + 1 FROM n WHERE i < 10001)
        INSERT INTO budget_boxes (name, kind, amount, sort_order) SELECT '枠' || i, 'period', 100000000, i + 10 FROM n`,

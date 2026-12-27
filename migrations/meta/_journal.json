@@ -15,6 +15,13 @@
       "when": 1797251848797,
       "tag": "0001_net_balance_triggers",
       "breakpoints": true
+    },
+    {
+      "idx": 2,
+      "version": "6",
+      "when": 1798393414804,
+      "tag": "0002_settlement_unreflected_costs",
+      "breakpoints": true
     }
   ]
 }

@@ -29,7 +29,8 @@ const fields = (
   cash: yen(cash),
   cards: cards.map((unpaid, i) => card(i + 1, unpaid)),
 });
-const net = (f: BalancesFields) => netBalance(Balances.of(f).unwrap());
+const net = (f: BalancesFields, unreflected = 0) =>
+  netBalance(Balances.of(f).unwrap(), Yen.bounded(unreflected).unwrap());
 
 describe("Balances.of（写した残高）", () => {
   it("5 つの場所の合計と、カードの未払い合計を持つ", () => {
@@ -52,6 +53,10 @@ describe("Balances.of（写した残高）", () => {
 describe("netBalance（正味残高。要件 §4 用語・§6）", () => {
   it("例：要件 §6 例1 の残高は 120,000 円", () => {
     expect(net(fields(140_000, 15_000, 2_000, 0, 3_000, [40_000]))).toBe(120_000);
+  });
+
+  it("引き落とし済みと数えたのに、まだ反映されていない額を引く", () => {
+    expect(net(fields(150_000, 15_000, 2_000, 0, 3_000, [40_000]), 10_000)).toBe(120_000);
   });
 
   const amount = fc.integer({ min: 0, max: 100_000_000 });

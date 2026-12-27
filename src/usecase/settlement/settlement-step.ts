@@ -3,7 +3,12 @@ import { PlainDate } from "../../domain/calendar/plain-date";
 import type { CardId, RecurringCostId } from "../../domain/ids";
 import { type BoundedYen, Yen } from "../../domain/money/yen";
 import type { NonEmptyText } from "../../domain/non-empty-text";
-import { type CostLine, costRef, initialCostLine } from "../../domain/recurring-cost/cost-line";
+import {
+  type CostLine,
+  costRef,
+  initialCostLine,
+  refreshCostLines,
+} from "../../domain/recurring-cost/cost-line";
 import { Balances, type CardBalance } from "../../domain/settlement/balances";
 import type { CalendarOutOfRange } from "../dashboard/get-dashboard";
 import type { DraftContext, DraftStepWrite, StoredDraft } from "../ports";
@@ -40,6 +45,7 @@ export type Step3Input = {
   readonly paypay: BoundedYen;
   readonly cash: BoundedYen;
   readonly cards: readonly { readonly cardId: CardId; readonly unpaid: BoundedYen }[];
+  readonly unreflectedCosts: readonly RecurringCostId[];
 };
 
 export type StepError =
@@ -155,6 +161,20 @@ const resolveStep3Balances = (
   }).mapError((): StepError => ({ type: "BalanceTotalOutOfRange" }));
 };
 
+/** 選べるのは、今の定期支出の行だけ。ほかの画面でアーカイブされた項目などは拒む */
+const resolveUnreflectedCosts = (
+  ids: readonly RecurringCostId[],
+  context: DraftContext,
+  draft: StoredDraft,
+): Result<readonly RecurringCostId[], StepError> => {
+  const lines = refreshCostLines(draft.costLines, activeRecurringCosts(context.recurringCosts));
+  const known = new Set(lines.flatMap((line) => (line.source === "adhoc" ? [] : [line.source.id])));
+  const unknown = ids.find((id) => !known.has(id));
+  return unknown === undefined
+    ? Result.ok(ids)
+    : Result.err({ type: "RecurringCostNotFound", recurringCostId: unknown });
+};
+
 const saveStep = async (
   deps: SettlementDeps,
   prepare: (context: DraftContext, draft: StoredDraft) => Result<DraftStepWrite, StepError>,
@@ -187,6 +207,14 @@ export const updateStep2 = (deps: SettlementDeps, lines: readonly Step2LineInput
   );
 
 export const updateStep3 = (deps: SettlementDeps, input: Step3Input) =>
-  saveStep(deps, (context) =>
-    resolveStep3Balances(input, context).map((balances) => ({ step: 3, balances })),
+  saveStep(deps, (context, draft) =>
+    Result.gen(function* () {
+      const balances = yield* resolveStep3Balances(input, context);
+      const unreflectedCosts = yield* resolveUnreflectedCosts(
+        input.unreflectedCosts,
+        context,
+        draft,
+      );
+      return Result.ok({ step: 3 as const, balances, unreflectedCosts });
+    }),
   );

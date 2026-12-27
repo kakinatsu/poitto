@@ -1489,6 +1489,7 @@ no additional properties
   - **`sweepReduction` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
   - **`totalSweep` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
   - **`unrecordedAmount` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+  - **`unreflectedCostTotal` (required)**: `integer`, minimum: `0`, maximum: `9007199254740991`
 - **`startedAt` (required)**: `string`, format: `date-time`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$`
 - **`transfers` (required)**: `array`
 
@@ -1620,6 +1621,7 @@ no additional properties
           - **`amount` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
           - **`kind` (required)**: `string`, const: `"savings_withdrawal"`
       - **`unrecordedAmount` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+      - **`unreflectedCostTotal` (required)**: `integer`, minimum: `0`, maximum: `9007199254740991`
   - `object`, no additional properties
     - **`errors` (required)**: `array`, minItems: `1`
 
@@ -1737,6 +1739,16 @@ no additional properties
     - **`paypay` (required)**: `integer`, minimum: `0`, maximum: `100000000`
     - **`suica` (required)**: `integer`, minimum: `0`, maximum: `100000000`
   - **`cardsChanged` (required)**: `boolean`
+  - **`recentCharges` (required)**: `array`
+
+    **Items:**
+
+    no additional properties
+    - **`amount` (required)**: `integer | null`, minimum: `0`, maximum: `100000000`
+    - **`chargedOn` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
+    - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+    - **`recurringCostId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+    - **`unreflected` (required)**: `boolean`
   - **`stale` (required)**: `boolean`
 - **`sweepRule` (required)**
 
@@ -1844,6 +1856,7 @@ no additional properties
           - **`amount` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
           - **`kind` (required)**: `string`, const: `"savings_withdrawal"`
       - **`unrecordedAmount` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+      - **`unreflectedCostTotal` (required)**: `integer`, minimum: `0`, maximum: `9007199254740991`
   - `object`, no additional properties
     - **`errors` (required)**: `array`, minItems: `1`
 
@@ -1961,6 +1974,16 @@ no additional properties
     - **`paypay` (required)**: `integer`, minimum: `0`, maximum: `100000000`
     - **`suica` (required)**: `integer`, minimum: `0`, maximum: `100000000`
   - **`cardsChanged` (required)**: `boolean`
+  - **`recentCharges` (required)**: `array`
+
+    **Items:**
+
+    no additional properties
+    - **`amount` (required)**: `integer | null`, minimum: `0`, maximum: `100000000`
+    - **`chargedOn` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
+    - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+    - **`recurringCostId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+    - **`unreflected` (required)**: `boolean`
   - **`stale` (required)**: `boolean`
 - **`sweepRule` (required)**
 
@@ -2074,6 +2097,7 @@ no additional properties
           - **`amount` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
           - **`kind` (required)**: `string`, const: `"savings_withdrawal"`
       - **`unrecordedAmount` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+      - **`unreflectedCostTotal` (required)**: `integer`, minimum: `0`, maximum: `9007199254740991`
   - `object`, no additional properties
     - **`errors` (required)**: `array`, minItems: `1`
 
@@ -2191,6 +2215,16 @@ no additional properties
     - **`paypay` (required)**: `integer`, minimum: `0`, maximum: `100000000`
     - **`suica` (required)**: `integer`, minimum: `0`, maximum: `100000000`
   - **`cardsChanged` (required)**: `boolean`
+  - **`recentCharges` (required)**: `array`
+
+    **Items:**
+
+    no additional properties
+    - **`amount` (required)**: `integer | null`, minimum: `0`, maximum: `100000000`
+    - **`chargedOn` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
+    - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+    - **`recurringCostId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+    - **`unreflected` (required)**: `boolean`
   - **`stale` (required)**: `boolean`
 - **`sweepRule` (required)**
 
@@ -2280,6 +2314,11 @@ no additional properties
   - **`main` (required)**: `integer`, minimum: `0`, maximum: `100000000`
   - **`paypay` (required)**: `integer`, minimum: `0`, maximum: `100000000`
   - **`suica` (required)**: `integer`, minimum: `0`, maximum: `100000000`
+  - **`unreflectedCostIds` (required)**: `array`, maxItems: `200`
+
+    **Items:**
+
+    `integer`, minimum: `1`, maximum: `9007199254740991`
 
 #### Responses
 
@@ -2349,6 +2388,7 @@ no additional properties
           - **`amount` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
           - **`kind` (required)**: `string`, const: `"savings_withdrawal"`
       - **`unrecordedAmount` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+      - **`unreflectedCostTotal` (required)**: `integer`, minimum: `0`, maximum: `9007199254740991`
   - `object`, no additional properties
     - **`errors` (required)**: `array`, minItems: `1`
 
@@ -2466,6 +2506,16 @@ no additional properties
     - **`paypay` (required)**: `integer`, minimum: `0`, maximum: `100000000`
     - **`suica` (required)**: `integer`, minimum: `0`, maximum: `100000000`
   - **`cardsChanged` (required)**: `boolean`
+  - **`recentCharges` (required)**: `array`
+
+    **Items:**
+
+    no additional properties
+    - **`amount` (required)**: `integer | null`, minimum: `0`, maximum: `100000000`
+    - **`chargedOn` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
+    - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+    - **`recurringCostId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+    - **`unreflected` (required)**: `boolean`
   - **`stale` (required)**: `boolean`
 - **`sweepRule` (required)**
 
@@ -2583,6 +2633,7 @@ no additional properties
     - **`sweepReduction` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
     - **`totalSweep` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
     - **`unrecordedAmount` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+    - **`unreflectedCostTotal` (required)**: `integer`, minimum: `0`, maximum: `9007199254740991`
   - **`startedAt` (required)**: `string`, format: `date-time`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$`
   - **`transfers` (required)**: `array`
 

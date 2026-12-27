@@ -42,6 +42,8 @@ export type PlannedTransfer = z.infer<typeof PlannedTransfer>;
 /** 精算の計算結果の数値部分（完了済み精算でも共有。domain-design §3.5） */
 export const SettlementResultValues = z.strictObject({
   netBalance: signedAmount,
+  /** 引き落とし済みと数えたうち、写した残高にまだ反映されていない額。netBalance はこれを引いた額 */
+  unreflectedCostTotal: nonNegativeAmount,
   chargedCostTotal: nonNegativeAmount,
   previousOutflow: signedAmount,
   expectedNetBalance: signedAmount,
