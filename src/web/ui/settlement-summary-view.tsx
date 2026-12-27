@@ -73,7 +73,7 @@ export const UnrecordedCard = (props: {
         {`正味残高から引いた、まだ引かれていない定期支出：${formatYen(props.unreflectedCostTotal)}`}
       </p>
     ) : null}
-    <p className="text-muted text-xs">記録しなかった支出として、今月の変動費に入れます。</p>
+    <p className="text-muted text-xs">今月の変動費に入れます。</p>
     {props.unrecordedAmount < 0 ? (
       <p className="rounded-control bg-warning-soft p-3 text-warning text-xs">
         記録の重複・返金・臨時収入の入れ忘れなどの可能性があります。
@@ -167,7 +167,7 @@ export const Step4PreviewView = (props: Step4Props) => {
         </p>
         {result.sweepReduction > 0 ? (
           <p className="text-muted text-xs">
-            {`メイン口座にカードの未払いと、まだ引き落とされていない定期支出の分を残すため、${formatYen(result.sweepReduction)} 減らしました。`}
+            {`カード未払い・未反映の定期支出を残すため、${formatYen(result.sweepReduction)} 減らしました。`}
           </p>
         ) : null}
         {result.allocation.kind === "deficit" ? (
@@ -194,9 +194,7 @@ export const Step4PreviewView = (props: Step4Props) => {
             </dd>
           </div>
           <div className="flex items-baseline justify-between gap-2">
-            <dt className="min-w-0 flex-1 break-words text-muted">
-              うちカードの未払いなどに充てる額
-            </dt>
+            <dt className="min-w-0 flex-1 break-words text-muted">うち未払いなどに充てる額</dt>
             <dd className="shrink-0 font-medium text-text tabular-nums">
               {formatYen(result.mainRequired)}
             </dd>
@@ -205,12 +203,7 @@ export const Step4PreviewView = (props: Step4Props) => {
       </Card>
 
       <Card>
-        <div className="flex flex-col gap-1">
-          <h2 className="font-bold text-sm text-text">銀行振替の予定</h2>
-          <p className="text-muted text-xs">
-            「精算を確定する」を押すと、下の振替チェックリストが保存されます。
-          </p>
-        </div>
+        <h2 className="font-bold text-sm text-text">銀行振替の予定</h2>
         <SettlementTransferList mode="preview" transfers={result.transfers} />
       </Card>
     </div>

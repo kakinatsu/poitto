@@ -1,10 +1,12 @@
 // 月次精算ウィザード Step 1〜3 の表示部品（要件 §5.3・§5.9、ui-design §6.6）
-import { formatDate } from "../format/date";
+import { type ReactNode, useId, useState } from "react";
+import { formatShortDate } from "../format/date";
 import { formatYen, parseYen } from "../format/yen";
 import { AccordionSection, SwitchRow } from "./controls";
+import { BottomSheet } from "./dialog";
 import { Badge, Banner } from "./feedback";
 import { YenField } from "./fields";
-import { TrashIcon } from "./icons";
+import { AlertIcon, TrashIcon } from "./icons";
 import { Button, Card, TextField } from "./parts";
 
 export type CostGroupLabelKey = "living" | "subscription" | "debt_minimum" | "other";
@@ -467,27 +469,267 @@ type Step3Props = {
   readonly onCardChange: (cardId: number, field: CardAmountKey, text: string) => void;
 };
 
+type Step3HelpTopic = "balances" | "charges" | "cards";
+
+type HelpItem = {
+  readonly question: string;
+  readonly answer: string;
+  readonly example?: string;
+  readonly warn?: boolean;
+};
+
+const helpSheetContent = (
+  topic: Step3HelpTopic,
+): { readonly title: string; readonly items: readonly HelpItem[] } => {
+  switch (topic) {
+    case "balances":
+      return {
+        title: "今の残高の写し方",
+        items: [
+          {
+            question: "銀行アプリなどがメンテナンス中のとき",
+            answer: "少し前の残高をそのまま写して構いません。",
+          },
+          {
+            question: "使っていない口座・電子マネー",
+            answer: "空欄のままで大丈夫です（0 円として扱います）。",
+          },
+        ],
+      };
+    case "charges":
+      return {
+        title: "まだ引かれていない定期支出",
+        items: [
+          {
+            question: "オンにするとどうなる？",
+            answer: "写した残高から、アプリが自動で引きます（自分で引き算しなくて大丈夫です）。",
+          },
+          {
+            question: "引き落とし日が土日祝のとき",
+            answer:
+              "次の平日に引かれることがあります。銀行の残高からまだ引かれていなければオンにします。",
+          },
+        ],
+      };
+    case "cards":
+      return {
+        title: "カードの未払いの写し方",
+        items: [
+          {
+            question: "どの額を入れる？",
+            answer: "写した残高から、まだ引かれていない額を入れます。",
+          },
+          {
+            question: "2 つの欄の入れ方",
+            answer:
+              "カード会社のアプリの「次回請求額」と「未確定の利用額」をそのまま写します。2 欄の足し算はアプリがします。",
+          },
+          {
+            question: "引き落とし前に「次回請求額」が翌月分に変わっていたら",
+            answer:
+              "まだ口座から引かれていない今月分を、自分で足してから「次回請求額」に入れます。",
+            example: "例：今月分 30,000円（未引落）＋ 翌月分 20,000円 →「次回請求額」に 50,000",
+            warn: true,
+          },
+        ],
+      };
+  }
+};
+
+const Step3HelpSheet = ({
+  topic,
+  onClose,
+}: {
+  readonly topic: Step3HelpTopic | null;
+  readonly onClose: () => void;
+}) => {
+  const content = topic === null ? null : helpSheetContent(topic);
+  return (
+    <BottomSheet open={content !== null} title={content?.title ?? ""} onClose={onClose}>
+      {content === null ? null : (
+        <ul className="flex min-w-0 flex-col gap-2">
+          {content.items.map((item) => (
+            <li
+              key={item.question}
+              className={
+                item.warn === true
+                  ? "flex min-w-0 flex-col gap-1.5 rounded-control border border-warning-border bg-warning-soft px-3 py-2.5"
+                  : "flex min-w-0 flex-col gap-1 rounded-control border border-border bg-surface-subtle px-3 py-2.5"
+              }
+            >
+              <p
+                className={
+                  item.warn === true
+                    ? "flex items-start gap-1.5 break-words font-bold text-sm text-warning"
+                    : "break-words font-bold text-sm text-text"
+                }
+              >
+                {item.warn === true ? (
+                  <span className="mt-0.5 shrink-0">
+                    <AlertIcon size="sm" />
+                  </span>
+                ) : null}
+                <span>{item.question}</span>
+              </p>
+              <p
+                className={
+                  item.warn === true
+                    ? "break-words text-text text-xs leading-relaxed"
+                    : "break-words text-muted text-xs leading-relaxed"
+                }
+              >
+                {item.answer}
+              </p>
+              {item.example === undefined ? null : (
+                <p className="break-words rounded-control border border-warning-border bg-surface px-2.5 py-1.5 font-semibold text-text text-xs tabular-nums">
+                  {item.example}
+                </p>
+              )}
+            </li>
+          ))}
+        </ul>
+      )}
+    </BottomSheet>
+  );
+};
+
+const Step3Notice = ({
+  message,
+  bold = false,
+}: {
+  readonly message: string;
+  readonly bold?: boolean;
+}) => (
+  <div
+    role="alert"
+    className={`flex min-w-0 gap-2 rounded-control border border-warning-border bg-warning-soft px-3 py-2.5 text-warning text-xs ${
+      bold ? "items-center font-bold" : "items-start"
+    }`}
+  >
+    <span className={bold ? "shrink-0" : "mt-0.5 shrink-0"}>
+      <AlertIcon size="sm" />
+    </span>
+    <p className="min-w-0 flex-1 break-words">{message}</p>
+  </div>
+);
+
+const HelpButton = ({
+  ariaLabel,
+  onClick,
+}: {
+  readonly ariaLabel: string;
+  readonly onClick: () => void;
+}) => (
+  <button
+    type="button"
+    aria-label={ariaLabel}
+    aria-haspopup="dialog"
+    onClick={onClick}
+    className="-my-2 -mr-2.5 inline-flex min-h-11 min-w-11 shrink-0 items-center justify-center rounded-pill"
+  >
+    <span
+      aria-hidden="true"
+      className="inline-flex size-7 items-center justify-center rounded-pill border border-border-strong bg-surface font-bold text-primary text-sm leading-none"
+    >
+      ？
+    </span>
+  </button>
+);
+
+const InlineYenRow = ({
+  label,
+  prefix,
+  labelWidth,
+  value,
+  placeholder,
+  error,
+  disabled,
+  onChange,
+}: {
+  readonly label: string;
+  readonly prefix?: string;
+  readonly labelWidth: "place" | "card";
+  readonly value: string;
+  readonly placeholder?: string;
+  readonly error: string | null;
+  readonly disabled: boolean;
+  readonly onChange: (text: string) => void;
+}) => {
+  const inputId = useId();
+  const errorId = useId();
+  return (
+    <div className="flex min-w-0 flex-col gap-1 py-1.5 first:pt-0 last:pb-0">
+      <div className="flex min-h-11 min-w-0 items-center justify-between gap-2">
+        <span
+          className={
+            labelWidth === "place"
+              ? "w-24 shrink-0 break-words font-medium text-sm text-text"
+              : "w-28 shrink-0 break-words font-medium text-muted text-xs"
+          }
+        >
+          {prefix === undefined ? null : <span aria-hidden="true">{prefix}</span>}
+          <label htmlFor={inputId}>{label}</label>
+        </span>
+        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+          <input
+            id={inputId}
+            type="text"
+            inputMode="numeric"
+            value={value}
+            placeholder={placeholder}
+            disabled={disabled}
+            aria-invalid={error !== null}
+            aria-describedby={error !== null ? errorId : undefined}
+            onChange={(event) => onChange(event.target.value)}
+            className={`min-h-11 w-full min-w-0 rounded-control border bg-surface px-2.5 py-2 text-right font-semibold text-base text-text tabular-nums disabled:bg-surface-subtle disabled:opacity-50 ${
+              error !== null ? "border-danger" : "border-border-strong"
+            }`}
+          />
+          <span className="shrink-0 font-medium text-sm text-text">円</span>
+        </div>
+      </div>
+      {error === null ? null : (
+        <p id={errorId} role="alert" className="break-words text-danger text-xs">
+          {error}
+        </p>
+      )}
+    </div>
+  );
+};
+
+const CompactCard = ({ children }: { readonly children: ReactNode }) => (
+  <section className="flex min-w-0 flex-col gap-2.5 rounded-card border border-border bg-surface px-3.5 py-3">
+    {children}
+  </section>
+);
+
 /** 写した残高にまだ反映されていない定期支出を選ぶ。引き落とし日を過ぎたばかりの項目がなければ出さない */
 const RecentChargesCard = (
-  props: Pick<Step3Props, "recentCharges" | "busy" | "onChargeUnreflectedChange">,
+  props: Pick<Step3Props, "recentCharges" | "busy" | "onChargeUnreflectedChange"> & {
+    readonly onOpenHelp: () => void;
+  },
 ) =>
   props.recentCharges.length === 0 ? null : (
-    <Card>
+    <CompactCard>
       <div className="flex flex-col gap-1">
-        <h2 className="font-bold text-sm text-text">まだ引かれていない定期支出</h2>
-        <p className="text-muted text-xs">
-          上で写した残高からまだ引かれていないものを、オンにします。引き算はアプリがします。
-        </p>
-        <p className="text-muted text-xs">
-          引き落とし日が土日祝なら、次の平日に引かれることがあります。カード払いの項目は、カードのアプリにまだ出ていなければオンにします。
-        </p>
+        <div className="flex min-h-7 min-w-0 items-center justify-between gap-2">
+          <h2 className="min-w-0 break-words font-bold text-sm text-text">
+            まだ引かれていない定期支出
+          </h2>
+          <HelpButton
+            ariaLabel="まだ引かれていない定期支出の説明を見る"
+            onClick={props.onOpenHelp}
+          />
+        </div>
+        <p className="text-muted text-xs">写した残高からまだ引かれていないものをオンにします。</p>
+        <p className="text-muted text-xs">カード払いは、カードアプリに未反映ならオンにします。</p>
       </div>
       <ul className="flex min-w-0 flex-col gap-2">
         {props.recentCharges.map((charge) => (
           <li key={charge.recurringCostId}>
             <SwitchRow
               label={charge.name}
-              description={`引き落とし日 ${formatDate(charge.chargedOn)}・${charge.amount === null ? "金額は未確定" : formatYen(charge.amount)}`}
+              description={`${formatShortDate(charge.chargedOn)} 引き落とし・${charge.amount === null ? "金額は未確定" : formatYen(charge.amount)}`}
               checked={charge.unreflected}
               disabled={props.busy}
               onChange={(checked) =>
@@ -497,106 +739,189 @@ const RecentChargesCard = (
           </li>
         ))}
       </ul>
-    </Card>
+    </CompactCard>
   );
 
-/** Step 3「残高を写す」（要件 §5.3-3、ui-design §6.6）。計算結果はここでは出さない */
-export const Step3BalancesView = (props: Step3Props) => (
-  <fieldset disabled={props.busy} className="flex min-w-0 flex-col gap-4">
-    <Banner
-      tone="warning"
-      title="振替をする前に写してください"
-      message="振替の後に写すと、その額が記録漏れに見えます。"
-    />
-    {props.stale ? (
-      <Banner
-        tone="warning"
-        message="残高を写したあとに支出が変更されました。今の残高を写し直してください。"
-      />
-    ) : null}
-    {props.cardsChanged ? (
-      <Banner
-        tone="warning"
-        message="カードが追加・アーカイブされました。カードの欄を確かめてください。"
-      />
-    ) : null}
+const Step3CardItem = ({
+  card,
+  busy,
+  expanded,
+  onExpand,
+  onCollapse,
+  onCardChange,
+}: {
+  readonly card: Step3CardView;
+  readonly busy: boolean;
+  readonly expanded: boolean;
+  readonly onExpand: () => void;
+  readonly onCollapse: () => void;
+  readonly onCardChange: (cardId: number, field: CardAmountKey, text: string) => void;
+}) => {
+  const hasInputOrError =
+    card.billedText !== "" ||
+    card.pendingText !== "" ||
+    card.billedError !== null ||
+    card.pendingError !== null;
+  const isEditing = card.savedTotal === null || expanded || hasInputOrError;
 
-    <Card>
-      <div className="flex flex-col gap-1">
-        <h2 className="font-bold text-sm text-text">今の残高</h2>
-        <p className="text-muted text-xs">
-          銀行アプリなどに出ている残高を、そのまま写します。メンテナンス中などで少し前の残高でも構いません。使っていない場所は
-          0 円のままで構いません。
-        </p>
-      </div>
-      {PLACE_ORDER.map((place) => (
-        <YenField
-          key={place}
-          label={PLACE_LABELS[place]}
-          placeholder="0"
-          value={props.places[place]}
-          error={props.placeErrors[place] ?? null}
-          disabled={props.busy}
-          onChange={(text) => props.onPlaceChange(place, text)}
-        />
-      ))}
-    </Card>
-
-    <RecentChargesCard
-      recentCharges={props.recentCharges}
-      busy={props.busy}
-      onChargeUnreflectedChange={props.onChargeUnreflectedChange}
-    />
-
-    <Card>
-      <div className="flex flex-col gap-1">
-        <h2 className="font-bold text-sm text-text">カードの未払い</h2>
-        <p className="text-muted text-xs">
-          上で写した残高からまだ引かれていない額を入れます。カード会社のアプリの「次回請求額」と「未確定の利用額」を、それぞれそのまま写します。足し算はアプリがします。
-        </p>
-        <p className="text-muted text-xs">
-          引かれる前なのに「次回請求額」が翌月分に変わっていたら、今月分も足して入れます。
-        </p>
-      </div>
-      {props.cards.length === 0 ? (
-        <p className="text-muted text-sm">使っているカードはありません。</p>
-      ) : (
-        <ul className="flex min-w-0 flex-col gap-3">
-          {props.cards.map((card) => (
-            <li
-              key={card.cardId}
-              className="min-w-0 rounded-control border border-border bg-surface-subtle p-3"
+  return (
+    <li className="min-w-0 rounded-control border border-border bg-surface-subtle px-3 py-2.5">
+      <fieldset className="flex min-w-0 flex-col gap-1.5">
+        <legend className="sr-only">{card.name}</legend>
+        {!isEditing && card.savedTotal !== null ? (
+          <div className="flex min-h-11 min-w-0 items-center justify-between gap-2">
+            <div className="flex min-w-0 flex-1 flex-col gap-0.5">
+              <span className="break-words font-bold text-sm text-text">{card.name}</span>
+              <span className="break-words text-muted text-xs tabular-nums">
+                {`前回 ${formatYen(card.savedTotal)}（変更なければそのまま）`}
+              </span>
+            </div>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={onExpand}
+              className="min-h-11 shrink-0 rounded-control border border-border-strong bg-surface px-3 py-2 font-bold text-primary text-xs disabled:opacity-50"
             >
-              <fieldset className="flex min-w-0 flex-col gap-3">
-                <legend className="mb-3 max-w-full break-words font-bold text-sm text-text">
-                  {card.name}
-                </legend>
-                {card.savedTotal === null ? null : (
-                  <p className="text-muted text-xs">
-                    {`前に写した合計は ${formatYen(card.savedTotal)} です。変わっていなければ、2 つとも空欄のままで構いません。直すときは、2 つとも入れ直してください。`}
-                  </p>
-                )}
-                <YenField
-                  label="次回請求額"
-                  {...(card.savedTotal === null ? { placeholder: "0" } : {})}
-                  value={card.billedText}
-                  error={card.billedError}
-                  disabled={props.busy}
-                  onChange={(text) => props.onCardChange(card.cardId, "billed", text)}
+              入れ直す
+            </button>
+          </div>
+        ) : (
+          <>
+            <div className="flex min-w-0 items-center justify-between gap-2">
+              <span className="min-w-0 break-words font-bold text-sm text-text">{card.name}</span>
+              {card.savedTotal !== null && !hasInputOrError ? (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={onCollapse}
+                  className="min-h-11 shrink-0 rounded-control border border-border-strong bg-surface px-2.5 py-2 font-semibold text-muted text-xs disabled:opacity-50"
+                >
+                  やめる
+                </button>
+              ) : null}
+            </div>
+            {card.savedTotal === null ? null : (
+              <p className="break-words text-muted text-xs tabular-nums">
+                {`前回 ${formatYen(card.savedTotal)}・直すときは 2 欄とも入力（なければ 0）`}
+              </p>
+            )}
+            <div className="flex min-w-0 flex-col divide-y divide-border">
+              <InlineYenRow
+                label="次回請求額"
+                labelWidth="card"
+                {...(card.savedTotal === null ? { placeholder: "0" } : {})}
+                value={card.billedText}
+                error={card.billedError}
+                disabled={busy}
+                onChange={(text) => onCardChange(card.cardId, "billed", text)}
+              />
+              <InlineYenRow
+                prefix="＋ "
+                label="未確定の利用額"
+                labelWidth="card"
+                {...(card.savedTotal === null ? { placeholder: "0" } : {})}
+                value={card.pendingText}
+                error={card.pendingError}
+                disabled={busy}
+                onChange={(text) => onCardChange(card.cardId, "pending", text)}
+              />
+            </div>
+          </>
+        )}
+      </fieldset>
+    </li>
+  );
+};
+
+/** Step 3「残高を写す」（要件 §5.3-3、ui-design §6.6）。計算結果はここでは出さない */
+export const Step3BalancesView = (props: Step3Props) => {
+  const [helpTopic, setHelpTopic] = useState<Step3HelpTopic | null>(null);
+  const [expandedCardIds, setExpandedCardIds] = useState<readonly number[]>([]);
+
+  const expandCard = (cardId: number) => {
+    setExpandedCardIds((current) => (current.includes(cardId) ? current : [...current, cardId]));
+  };
+  const collapseCard = (cardId: number) => {
+    setExpandedCardIds((current) => current.filter((id) => id !== cardId));
+  };
+
+  return (
+    <>
+      <fieldset disabled={props.busy} className="flex min-w-0 flex-col gap-3">
+        <Step3Notice bold={true} message="振替をする前に写す（後だと記録漏れに見えます）" />
+        {props.cardsChanged ? (
+          <Step3Notice message="カードが変更されました。下の「カードの未払い」を確かめてください。" />
+        ) : null}
+
+        <CompactCard>
+          <div className="flex min-h-7 min-w-0 items-center justify-between gap-2">
+            <h2 className="min-w-0 break-words font-bold text-sm text-text">今の残高</h2>
+            <div className="flex shrink-0 items-center gap-2">
+              <Badge tone="neutral">空欄は 0 円</Badge>
+              <HelpButton
+                ariaLabel="今の残高の写し方を見る"
+                onClick={() => setHelpTopic("balances")}
+              />
+            </div>
+          </div>
+          {props.stale ? (
+            <Step3Notice message="残高を写したあとに支出が変更されました。今の残高を写し直してください。" />
+          ) : null}
+          <div className="flex min-w-0 flex-col divide-y divide-border">
+            {PLACE_ORDER.map((place) => (
+              <InlineYenRow
+                key={place}
+                label={PLACE_LABELS[place]}
+                labelWidth="place"
+                placeholder="0"
+                value={props.places[place]}
+                error={props.placeErrors[place] ?? null}
+                disabled={props.busy}
+                onChange={(text) => props.onPlaceChange(place, text)}
+              />
+            ))}
+          </div>
+        </CompactCard>
+
+        <RecentChargesCard
+          recentCharges={props.recentCharges}
+          busy={props.busy}
+          onChargeUnreflectedChange={props.onChargeUnreflectedChange}
+          onOpenHelp={() => setHelpTopic("charges")}
+        />
+
+        <CompactCard>
+          <div className="flex min-h-7 min-w-0 items-center justify-between gap-2">
+            <h2 className="min-w-0 break-words font-bold text-sm text-text">カードの未払い</h2>
+            <HelpButton
+              ariaLabel="カードの未払いの写し方を見る"
+              onClick={() => setHelpTopic("cards")}
+            />
+          </div>
+          {props.cardsChanged ? (
+            <Step3Notice message="カードが追加・アーカイブされました。下の欄を確かめてください。" />
+          ) : null}
+          {props.cards.length === 0 ? (
+            <p className="text-muted text-sm">使っているカードはありません。</p>
+          ) : (
+            <ul className="flex min-w-0 flex-col gap-2.5">
+              {props.cards.map((card) => (
+                <Step3CardItem
+                  key={card.cardId}
+                  card={card}
+                  busy={props.busy}
+                  expanded={expandedCardIds.includes(card.cardId)}
+                  onExpand={() => expandCard(card.cardId)}
+                  onCollapse={() => collapseCard(card.cardId)}
+                  onCardChange={props.onCardChange}
                 />
-                <YenField
-                  label="未確定の利用額"
-                  {...(card.savedTotal === null ? { placeholder: "0" } : {})}
-                  value={card.pendingText}
-                  error={card.pendingError}
-                  disabled={props.busy}
-                  onChange={(text) => props.onCardChange(card.cardId, "pending", text)}
-                />
-              </fieldset>
-            </li>
-          ))}
-        </ul>
-      )}
-    </Card>
-  </fieldset>
-);
+              ))}
+            </ul>
+          )}
+        </CompactCard>
+      </fieldset>
+
+      <Step3HelpSheet topic={helpTopic} onClose={() => setHelpTopic(null)} />
+    </>
+  );
+};
