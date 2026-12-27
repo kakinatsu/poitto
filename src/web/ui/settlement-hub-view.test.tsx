@@ -78,7 +78,7 @@ describe("SettlementHubView（ui-design §6.7 精算ハブ＆履歴一覧 UI）"
 
     expect(screen.getByRole("navigation", { name: "メインナビゲーション" })).toBeDefined();
     expect(screen.getByRole("heading", { name: "精算" })).toBeDefined();
-    expect(screen.getByText(/精算目安は 12\/28 です/)).toBeDefined();
+    expect(screen.getByText("精算目安：12/28。いつでも始められます。")).toBeDefined();
     expect(screen.getByText("完了した精算はまだありません")).toBeDefined();
     expect(screen.queryByText("最新の振替チェックリスト")).toBeNull();
 
@@ -105,6 +105,7 @@ describe("SettlementHubView（ui-design §6.7 精算ハブ＆履歴一覧 UI）"
     expect(screen.getByText("下書きあり")).toBeDefined();
     expect(screen.getByText("精算時期")).toBeDefined();
     expect(screen.getByText("（確認が必要）")).toBeDefined();
+    expect(screen.getByText("精算目安：12/28。続きから再開できます。")).toBeDefined();
     expect(screen.getByRole("button", { name: "下書きから再開する（Step 4 / 5）" })).toBeDefined();
 
     // エラーバナーと再読み込み
@@ -114,6 +115,10 @@ describe("SettlementHubView（ui-design §6.7 精算ハブ＆履歴一覧 UI）"
 
     // 最新チェックリスト（未完了 1 件）と操作
     expect(screen.getByText("未完了 1 件")).toBeDefined();
+    expect(screen.getByText("チェックは自動保存されます。")).toBeDefined();
+    expect(
+      screen.getByText("次のサイクルに支出を記録する前なら、下書きへ戻せます。"),
+    ).toBeDefined();
     fireEvent.click(screen.getByRole("checkbox", { name: /貯金口座 → メイン口座/ }));
     expect(props.onToggleLatestTransfer).toHaveBeenCalledWith(12, 201, true);
 

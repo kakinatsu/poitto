@@ -145,6 +145,7 @@ describe("SettlementDetailView（ui-design §6.7 精算詳細 UI）", () => {
     expect(screen.getByText("臨時固定費")).toBeDefined();
 
     // 振替チェック・戻る・再読み込み
+    expect(screen.getByText("チェックは自動保存されます。")).toBeDefined();
     expect(screen.getByText("1 / 2 件完了")).toBeDefined();
     fireEvent.click(screen.getByRole("checkbox", { name: /デビット口座 → メイン口座/ }));
     expect(onToggleTransfer).toHaveBeenCalledWith(301, true);

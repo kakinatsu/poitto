@@ -1,10 +1,11 @@
 // 月次精算ウィザード Step 1〜3 の表示部品（要件 §5.3・§5.9、ui-design §6.6）
+import { type ReactNode, useId, useState } from "react";
 import { formatDate } from "../format/date";
 import { formatYen, parseYen } from "../format/yen";
 import { AccordionSection, SwitchRow } from "./controls";
 import { Badge, Banner } from "./feedback";
 import { YenField } from "./fields";
-import { TrashIcon } from "./icons";
+import { ChevronDownIcon, InfoIcon, TrashIcon } from "./icons";
 import { Button, Card, TextField } from "./parts";
 
 export type CostGroupLabelKey = "living" | "subscription" | "debt_minimum" | "other";
@@ -91,7 +92,7 @@ export const Step1IncomeView = (props: Step1Props) => {
           value={props.salaryText}
           {...(props.salaryWasUnset
             ? {
-                hint: "初期値として基本設定の「給料の手取り目安」を入れています。実際の額に直せます。",
+                hint: "基本設定の目安を入れています。実際の額に直せます。",
               }
             : {})}
           error={props.salaryError}
@@ -108,7 +109,7 @@ export const Step1IncomeView = (props: Step1Props) => {
           label="臨時収入"
           placeholder="例：10,000"
           value={props.extraIncomeText}
-          hint="返金や立替分の入金も、ここに入れてください（0円〜1億円）。"
+          hint="返金や立替分の入金もここに入れます。"
           error={props.extraIncomeError}
           disabled={props.busy}
           onChange={props.onExtraIncomeChange}
@@ -347,7 +348,7 @@ export const Step2CostsView = (props: Step2Props) => {
         <div className="flex flex-col gap-1">
           <h2 className="font-bold text-sm text-text">臨時固定費（任意）</h2>
           <p className="text-muted text-xs">
-            その月限りの単発の固定支出（冠婚葬祭など）を追加します。今回の期間中に支払い済みのものを入れます。
+            単発の固定支出（冠婚葬祭など）。今回の期間中に支払い済みのものを入れます。
           </p>
         </div>
 
@@ -467,6 +468,45 @@ type Step3Props = {
   readonly onCardChange: (cardId: number, field: CardAmountKey, text: string) => void;
 };
 
+type NoteDisclosureProps = {
+  readonly label: string;
+  readonly children: ReactNode;
+};
+
+/** 必要なときだけ開く補足説明（キーボード・スクリーンリーダー対応） */
+const NoteDisclosure = ({ label, children }: NoteDisclosureProps) => {
+  const [open, setOpen] = useState(false);
+  const contentId = useId();
+
+  return (
+    <div className="flex min-w-0 flex-col gap-2">
+      <div className="flex min-w-0">
+        <button
+          type="button"
+          aria-expanded={open}
+          aria-controls={contentId}
+          onClick={() => setOpen((current) => !current)}
+          className="inline-flex min-h-11 max-w-full items-center gap-1.5 rounded-control py-2 pr-2 text-left font-medium text-primary text-xs disabled:opacity-50"
+        >
+          <InfoIcon size="sm" />
+          <span className="min-w-0 break-words">{label}</span>
+          <span className={`shrink-0 ${open ? "rotate-180" : ""}`}>
+            <ChevronDownIcon size="sm" />
+          </span>
+        </button>
+      </div>
+      {open ? (
+        <div
+          id={contentId}
+          className="flex min-w-0 flex-col gap-1.5 rounded-control border border-border bg-surface-subtle p-3 text-muted text-xs"
+        >
+          {children}
+        </div>
+      ) : null}
+    </div>
+  );
+};
+
 /** 写した残高にまだ反映されていない定期支出を選ぶ。引き落とし日を過ぎたばかりの項目がなければ出さない */
 const RecentChargesCard = (
   props: Pick<Step3Props, "recentCharges" | "busy" | "onChargeUnreflectedChange">,
@@ -476,11 +516,12 @@ const RecentChargesCard = (
       <div className="flex flex-col gap-1">
         <h2 className="font-bold text-sm text-text">まだ引かれていない定期支出</h2>
         <p className="text-muted text-xs">
-          上で写した残高からまだ引かれていないものを、オンにします。引き算はアプリがします。
+          写した残高からまだ引かれていないものをオンにします（引き算は自動）。
         </p>
-        <p className="text-muted text-xs">
-          引き落とし日が土日祝なら、次の平日に引かれることがあります。カード払いの項目は、カードのアプリにまだ出ていなければオンにします。
-        </p>
+        <NoteDisclosure label="土日祝やカード払いのとき">
+          <p>引き落とし日が土日祝なら、次の平日に引かれることがあります。</p>
+          <p>カード払いの項目は、カードのアプリにまだ出ていなければオンにします。</p>
+        </NoteDisclosure>
       </div>
       <ul className="flex min-w-0 flex-col gap-2">
         {props.recentCharges.map((charge) => (
@@ -505,8 +546,8 @@ export const Step3BalancesView = (props: Step3Props) => (
   <fieldset disabled={props.busy} className="flex min-w-0 flex-col gap-4">
     <Banner
       tone="warning"
-      title="振替をする前に写してください"
-      message="振替の後に写すと、その額が記録漏れに見えます。"
+      title="振替の前に写してください"
+      message="後に写すと、振替額が記録漏れに見えます。"
     />
     {props.stale ? (
       <Banner
@@ -524,10 +565,11 @@ export const Step3BalancesView = (props: Step3Props) => (
     <Card>
       <div className="flex flex-col gap-1">
         <h2 className="font-bold text-sm text-text">今の残高</h2>
-        <p className="text-muted text-xs">
-          銀行アプリなどに出ている残高を、そのまま写します。メンテナンス中などで少し前の残高でも構いません。使っていない場所は
-          0 円のままで構いません。
-        </p>
+        <p className="text-muted text-xs">銀行アプリなどの残高を写します（空欄は 0 円）。</p>
+        <NoteDisclosure label="少し前の残高を写すとき">
+          <p>メンテナンス中などで少し前の残高でも構いません。</p>
+          <p>使っていない場所は空欄（0 円）のままで構いません。</p>
+        </NoteDisclosure>
       </div>
       {PLACE_ORDER.map((place) => (
         <YenField
@@ -552,11 +594,14 @@ export const Step3BalancesView = (props: Step3Props) => (
       <div className="flex flex-col gap-1">
         <h2 className="font-bold text-sm text-text">カードの未払い</h2>
         <p className="text-muted text-xs">
-          上で写した残高からまだ引かれていない額を入れます。カード会社のアプリの「次回請求額」と「未確定の利用額」を、それぞれそのまま写します。足し算はアプリがします。
+          写した残高からまだ引かれていない額を入れます（足し算は自動）。
         </p>
-        <p className="text-muted text-xs">
-          引かれる前なのに「次回請求額」が翌月分に変わっていたら、今月分も足して入れます。
-        </p>
+        <NoteDisclosure label="次回請求額が翌月分に変わったとき">
+          <p>引かれる前に「次回請求額」が翌月分に変わっていたら、今月分も足して入れます。</p>
+          <p>
+            カードアプリの「次回請求額」と「未確定の利用額」をそのまま写せば、アプリが足します。
+          </p>
+        </NoteDisclosure>
       </div>
       {props.cards.length === 0 ? (
         <p className="text-muted text-sm">使っているカードはありません。</p>
@@ -572,8 +617,8 @@ export const Step3BalancesView = (props: Step3Props) => (
                   {card.name}
                 </legend>
                 {card.savedTotal === null ? null : (
-                  <p className="text-muted text-xs">
-                    {`前に写した合計は ${formatYen(card.savedTotal)} です。変わっていなければ、2 つとも空欄のままで構いません。直すときは、2 つとも入れ直してください。`}
+                  <p className="text-muted text-xs tabular-nums">
+                    {`前に写した合計：${formatYen(card.savedTotal)}（同じなら空欄。直すときは両方入力）`}
                   </p>
                 )}
                 <YenField

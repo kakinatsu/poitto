@@ -123,10 +123,10 @@ export const SettlementHubView = (props: Props) => {
           </div>
           <p className="text-muted text-sm tabular-nums">
             {clampedDraftStep !== null
-              ? `Step ${clampedDraftStep} / 5 まで進んでいます。続きから精算を再開できます（精算目安 ${shortTarget}）。`
+              ? `精算目安：${shortTarget}。続きから再開できます。`
               : props.settlementDue
-                ? `精算時期です（目安 ${shortTarget}）。今月の精算を進められます。`
-                : `精算目安は ${shortTarget} です。必要なときはいつでも精算を始められます。`}
+                ? `精算目安：${shortTarget}。今月の精算を進められます。`
+                : `精算目安：${shortTarget}。いつでも始められます。`}
           </p>
           <button
             type="button"
@@ -172,9 +172,7 @@ export const SettlementHubView = (props: Props) => {
               </button>
             </div>
 
-            <p className="text-muted text-xs">
-              チェック状態は自動で保存されるため、銀行アプリと往復しても保持されます。
-            </p>
+            <p className="text-muted text-xs">チェックは自動保存されます。</p>
 
             <SettlementTransferList
               mode="checklist"
@@ -187,7 +185,7 @@ export const SettlementHubView = (props: Props) => {
 
             <div className="flex flex-col gap-2 border-t border-border pt-3">
               <p className="text-muted text-xs">
-                次のサイクルに支出をまだ記録していない場合に限り、直近の精算を取り消して下書きへ戻せます。
+                次のサイクルに支出を記録する前なら、下書きへ戻せます。
               </p>
               <div className="flex">
                 <Button

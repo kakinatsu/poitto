@@ -70,7 +70,7 @@ export const UnrecordedCard = (props: {
     </p>
     {props.unreflectedCostTotal > 0 ? (
       <p className="break-words text-muted text-xs tabular-nums">
-        {`正味残高から引いた、まだ引かれていない定期支出：${formatYen(props.unreflectedCostTotal)}`}
+        {`まだ引かれていない定期支出：− ${formatYen(props.unreflectedCostTotal)}`}
       </p>
     ) : null}
     <p className="text-muted text-xs">記録しなかった支出として、今月の変動費に入れます。</p>
@@ -167,7 +167,7 @@ export const Step4PreviewView = (props: Step4Props) => {
         </p>
         {result.sweepReduction > 0 ? (
           <p className="text-muted text-xs">
-            {`メイン口座にカードの未払いと、まだ引き落とされていない定期支出の分を残すため、${formatYen(result.sweepReduction)} 減らしました。`}
+            {`カード未払い・未引き落とし分をメイン口座に残すため、${formatYen(result.sweepReduction)} 減らしました。`}
           </p>
         ) : null}
         {result.allocation.kind === "deficit" ? (
@@ -207,9 +207,7 @@ export const Step4PreviewView = (props: Step4Props) => {
       <Card>
         <div className="flex flex-col gap-1">
           <h2 className="font-bold text-sm text-text">銀行振替の予定</h2>
-          <p className="text-muted text-xs">
-            「精算を確定する」を押すと、下の振替チェックリストが保存されます。
-          </p>
+          <p className="text-muted text-xs">確定すると、下の振替チェックリストが保存されます。</p>
         </div>
         <SettlementTransferList mode="preview" transfers={result.transfers} />
       </Card>
@@ -289,10 +287,7 @@ export const Step5CompleteView = (props: Step5Props) => {
           ) : null}
         </div>
         <p className="text-muted text-xs">
-          チェックはすぐに保存されるので、銀行アプリと行き来しても消えません。
-        </p>
-        <p className="text-muted text-xs">
-          チェックした振替は、次回の精算で「前回の外への振替」として使います。
+          チェックは自動保存されます。チェックした分は、次回精算の「前回の外への振替」に使います。
         </p>
         <SettlementTransferList
           mode="checklist"
@@ -304,9 +299,7 @@ export const Step5CompleteView = (props: Step5Props) => {
 
       <Card variant="subtle">
         <h2 className="font-bold text-sm text-text">精算をやり直す</h2>
-        <p className="text-muted text-xs">
-          次のサイクルに支出をまだ記録していない場合に限り、直近の精算を取り消して下書きへ戻せます。
-        </p>
+        <p className="text-muted text-xs">次のサイクルに支出を記録する前なら、下書きへ戻せます。</p>
         <div className="flex">
           <Button variant="secondary" disabled={props.busy} onClick={props.onOpenUndo}>
             直近の精算を取り消す

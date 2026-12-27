@@ -193,9 +193,7 @@ export const SettlementDetailView = (props: Props) => {
             </Badge>
           ) : null}
         </div>
-        <p className="text-muted text-xs">
-          チェックはすぐに保存されるので、銀行アプリと行き来しても消えません。
-        </p>
+        <p className="text-muted text-xs">チェックは自動保存されます。</p>
         <SettlementTransferList
           mode="checklist"
           transfers={settlement.transfers}
