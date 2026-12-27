@@ -1,4 +1,4 @@
-// 下から出るシートと確認ダイアログ（ui-design §5.1・§5.2 パターン 4・§5.3）
+// 下から出るシート（広い画面では中央のダイアログ）と確認ダイアログ（ui-design §5.1・§5.2 パターン 4・§5.3）
 import { type ReactNode, useEffect, useId, useRef } from "react";
 import { CloseIcon } from "./icons";
 import { Button } from "./parts";
@@ -46,7 +46,7 @@ export const BottomSheet = ({
   }
 
   return (
-    <div className="fixed inset-0 z-50 flex items-end justify-center">
+    <div className="fixed inset-0 z-50 flex items-end justify-center lg:items-center lg:p-4">
       {dismissible ? (
         <button
           type="button"
@@ -64,7 +64,7 @@ export const BottomSheet = ({
         aria-modal="true"
         aria-labelledby={titleId}
         tabIndex={-1}
-        className="relative z-10 flex max-h-dvh w-full max-w-md flex-col rounded-t-card bg-surface pb-safe-0"
+        className="relative z-10 flex max-h-dvh w-full max-w-md flex-col rounded-t-card bg-surface pb-safe-0 lg:max-h-full lg:rounded-card"
       >
         <div className="flex min-h-12 items-center justify-between gap-2 border-b border-border px-4 py-2">
           <h2 id={titleId} className="min-w-0 flex-1 truncate font-bold text-base text-text">
