@@ -1,14 +1,16 @@
 import { Result } from "better-result";
-import { type NonNegativeYen, Yen, type YenError } from "../money/yen";
+import { Yen, type YenError } from "../money/yen";
 import { type Allocation, allocate } from "./allocation";
-import { netBalance } from "./balances";
+import { type Balances, netBalance } from "./balances";
 import type { ReadySettlement } from "./ready-settlement";
 import { buildTransfers, type Transfer } from "./transfer";
 
 /** 精算の計算結果（domain-design §3.5） */
 export type SettlementResult = {
-  /** 正味残高 */
+  /** 正味残高。写した残高から、まだ反映されていない引き落としを引いた額 */
   readonly netBalance: Yen;
+  /** 引き落とし済みと数えたうち、写した残高にまだ反映されていない額 */
+  readonly unreflectedCostTotal: Yen;
   /** 期間中に引き落とされた定期支出 */
   readonly chargedCostTotal: Yen;
   /** 前回の外への振替 */
@@ -55,10 +57,11 @@ export const computeSettlement = (input: ReadySettlement): SettlementResult => {
     chargedCostTotal: charged,
     pendingCostTotal: pending,
     annualReserveBalance: reserve,
+    unreflectedCostTotal: unreflected,
   } = input;
   const { assets, cardsUnpaid, main, debit } = balances;
 
-  const net = netBalance(balances);
+  const net = netBalance(balances, unreflected);
   // 見込みの正味残高 ＝ 前回の正味残高 − 前回の外への振替 ＋（給料 ＋ 臨時収入）
   //                    − 期間中に引き落とされた定期支出 − 当サイクルの支出合計
   const expectedNetBalance = Yen.linear(
@@ -74,24 +77,29 @@ export const computeSettlement = (input: ReadySettlement): SettlementResult => {
   // 給料・臨時収入・当サイクルの支出合計は打ち消し合い、次の式になる：
   //   正味残高 − 前回の正味残高 ＋ 前回の外への振替 ＋ 期間中に引き落とされた定期支出
   //   − 定期支出・臨時固定費の実績合計 ＋ 当月の変動費の枠 − 来月の変動費の枠
-  // 正味残高は、5 つの場所の合計 − カードの未払い合計 に展開する
+  // 正味残高は、5 つの場所の合計 − カードの未払い合計 − まだ反映されていない引き落とし に展開する
   const flowSweep = Yen.linear(
     [assets, previousOutflow, charged, currentBudget],
-    [cardsUnpaid, opening, costTotal, nextBudget],
+    [cardsUnpaid, unreflected, opening, costTotal, nextBudget],
   );
 
   // デビットに移す額 ＝ 来月の変動費の枠 − 写したデビット口座残高
   const debitRefill = Yen.linear([nextBudget], [debit]);
-  // メイン口座に必要な額 ＝ 全カードの未払い合計 ＋ 未引き落としの今月の定期支出 ＋ 年払いの積立残高
-  const mainRequired = Yen.linear([cardsUnpaid, pending, reserve], []);
+  // メイン口座に必要な額 ＝ 全カードの未払い合計 ＋ まだ反映されていない引き落とし
+  //                          ＋ 未引き落としの今月の定期支出 ＋ 年払いの積立残高
+  const mainRequired = Yen.linear([cardsUnpaid, unreflected, pending, reserve], []);
   // 写したメイン口座残高 − デビットに移す額 − メイン口座に必要な額（上の 2 つを展開した式）
-  const mainAvailable = Yen.linear([main, debit], [nextBudget, cardsUnpaid, pending, reserve]);
+  const mainAvailable = Yen.linear(
+    [main, debit],
+    [nextBudget, cardsUnpaid, unreflected, pending, reserve],
+  );
   // 総スイープ額 ＝ min(出入りから出したスイープ額, メイン口座残高 − デビットに移す額 − メイン口座に必要な額)
   const totalSweep = Yen.min(flowSweep, mainAvailable);
 
   const allocation = allocate(totalSweep, input.rule);
   return {
     netBalance: net,
+    unreflectedCostTotal: unreflected,
     chargedCostTotal: charged,
     previousOutflow,
     expectedNetBalance,
@@ -109,17 +117,31 @@ export const computeSettlement = (input: ReadySettlement): SettlementResult => {
 };
 
 /**
- * 完了した精算の保存列から、DB に保存しない 2 つの表示項目を求め直す（domain-design §3.5）。
+ * 完了した精算の保存列から、DB に保存しない 3 つの表示項目を求め直す（domain-design §3.5）。
  */
 export const restoreDerivedTotals = (saved: {
-  readonly main: NonNegativeYen;
+  readonly balances: Balances;
+  readonly netBalance: Yen;
   readonly flowSweep: Yen;
   readonly debitRefill: Yen;
   readonly totalSweep: Yen;
-}): Result<{ readonly mainRemaining: Yen; readonly sweepReduction: Yen }, YenError> =>
+}): Result<
+  {
+    readonly unreflectedCostTotal: Yen;
+    readonly mainRemaining: Yen;
+    readonly sweepReduction: Yen;
+  },
+  YenError
+> =>
   Result.gen(function* () {
-    const afterRefill = yield* Yen.sub(saved.main, saved.debitRefill);
+    const { main } = saved.balances;
+    // 正味残高の式を、まだ反映されていない引き落としについて解く
+    const unreflectedCostTotal = yield* Yen.sub(
+      netBalance(saved.balances, Yen.zero),
+      saved.netBalance,
+    );
+    const afterRefill = yield* Yen.sub(main, saved.debitRefill);
     const mainRemaining = yield* Yen.sub(afterRefill, saved.totalSweep);
     const sweepReduction = yield* Yen.sub(saved.flowSweep, saved.totalSweep);
-    return Result.ok({ mainRemaining, sweepReduction });
+    return Result.ok({ unreflectedCostTotal, mainRemaining, sweepReduction });
   });

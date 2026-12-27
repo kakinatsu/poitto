@@ -6,7 +6,7 @@ import { DateRange } from "../calendar/date-range";
 import { type DayOfMonth, nextPaydayAfter, samePayPeriod } from "../calendar/payday";
 import { PlainDate } from "../calendar/plain-date";
 import type { OpenCycle } from "../cycle/cycle";
-import type { CardId, CycleId } from "../ids";
+import type { CardId, CycleId, RecurringCostId } from "../ids";
 import { type BoundedYen, type SignedBoundedYen, Yen } from "../money/yen";
 import type { NonEmptyText } from "../non-empty-text";
 import {
@@ -14,6 +14,7 @@ import {
   chargedCostTotal,
   pendingCostTotal,
   type ReserveHistory,
+  unreflectedCostTotal,
 } from "../recurring-cost/charged-cost";
 import {
   type ConfirmedCostLine,
@@ -24,7 +25,7 @@ import {
 } from "../recurring-cost/cost-line";
 import { type Balances, sameCards } from "./balances";
 import { computeSettlement } from "./compute-settlement";
-import type { SettlementDraft } from "./settlement-draft";
+import type { BalancesEntry, SettlementDraft } from "./settlement-draft";
 import type { SweepRule } from "./sweep-rule";
 import { needsUnrecordedConfirmation } from "./unrecorded";
 
@@ -63,7 +64,7 @@ export type CompletionError =
   | { readonly type: "CycleMismatch" }
   | { readonly type: "SalaryMissing" }
   | { readonly type: "CostLineUnconfirmed"; readonly name: NonEmptyText }
-  // 確定した行の合計か、行から求めた額（期間中に引き落とされた額・未引き落とし・年払いの積立残高）が
+  // 確定した行の合計か、行から求めた額（期間中に引き落とされた額・未引き落とし・年払いの積立残高・未反映の額）が
   // 合計の上限（1兆円）を超える
   | { readonly type: "CostTotalOutOfRange" }
   | { readonly type: "BalancesMissing" }
@@ -91,11 +92,13 @@ type ReadyFields = {
   readonly openingNetBalance: SignedBoundedYen;
   readonly previousOutflow: SignedBoundedYen;
   readonly balances: Balances;
+  readonly unreflectedCosts: readonly RecurringCostId[];
   readonly currentVariableBudget: BoundedYen;
   readonly nextVariableBudget: BoundedYen;
   readonly chargedCostTotal: BoundedYen;
   readonly pendingCostTotal: BoundedYen;
   readonly annualReserveBalance: BoundedYen;
+  readonly unreflectedCostTotal: BoundedYen;
   readonly settledOn: PlainDate;
   readonly rule: SweepRule;
 };
@@ -103,7 +106,7 @@ type ReadyFields = {
 /**
  * 入力がすべて揃い、古くなっていない精算の入力（domain-design §3.5）。
  * 作れるのは validateForCompletion だけ。#validated があるので、同じ形のオブジェクトリテラルも代入できない。
- * 期間中に引き落とされた定期支出・未引き落とし・年払いの積立残高は、期間の長さや履歴の件数で
+ * 期間中に引き落とされた定期支出・未引き落とし・年払いの積立残高・未反映の額は、期間の長さや履歴の件数で
  * 上限を超えうるので、検証で求めて持つ。こうすると computeSettlement は失敗しない（domain-design §1.2）。
  */
 export class ReadySettlement {
@@ -118,6 +121,8 @@ export class ReadySettlement {
   readonly openingNetBalance: SignedBoundedYen;
   readonly previousOutflow: SignedBoundedYen;
   readonly balances: Balances;
+  /** 引き落とし日を過ぎたが、写した残高にまだ反映されていない定期支出 */
+  readonly unreflectedCosts: readonly RecurringCostId[];
   /** 当サイクルの枠の合計 */
   readonly currentVariableBudget: BoundedYen;
   /** 次のサイクルの枠の合計 */
@@ -127,6 +132,8 @@ export class ReadySettlement {
   /** 今日の翌日〜次の給料日の前日に引き落とされる定期支出 */
   readonly pendingCostTotal: BoundedYen;
   readonly annualReserveBalance: BoundedYen;
+  /** 引き落とし済みと数えたうち、写した残高にまだ反映されていない額 */
+  readonly unreflectedCostTotal: BoundedYen;
   readonly settledOn: PlainDate;
   readonly rule: SweepRule;
   readonly #validated = true;
@@ -140,11 +147,13 @@ export class ReadySettlement {
     this.openingNetBalance = fields.openingNetBalance;
     this.previousOutflow = fields.previousOutflow;
     this.balances = fields.balances;
+    this.unreflectedCosts = fields.unreflectedCosts;
     this.currentVariableBudget = fields.currentVariableBudget;
     this.nextVariableBudget = fields.nextVariableBudget;
     this.chargedCostTotal = fields.chargedCostTotal;
     this.pendingCostTotal = fields.pendingCostTotal;
     this.annualReserveBalance = fields.annualReserveBalance;
+    this.unreflectedCostTotal = fields.unreflectedCostTotal;
     this.settledOn = fields.settledOn;
     this.rule = fields.rule;
   }
@@ -169,7 +178,7 @@ export class ReadySettlement {
       return Result.err([{ type: "CycleMismatch" }]);
     }
     const salary = checkSalary(draft);
-    const costs = checkCostLines(draft.costLines, context);
+    const costs = checkCostLines(draft, context);
     const balances = checkBalances(draft, context);
     const lowVariable = checkLowVariable(draft.costLines, context, acknowledged.lowVariable);
     const payPeriod = checkSamePayPeriod(context, acknowledged.samePayPeriod);
@@ -190,7 +199,8 @@ export class ReadySettlement {
         expenseTotal: context.current.expenseTotal,
         openingNetBalance: cycle.openingNetBalance,
         previousOutflow: context.previousOutflow,
-        balances: balances.value,
+        balances: balances.value.balances,
+        unreflectedCosts: balances.value.unreflectedCosts,
         ...budgets.value,
         settledOn: dates.today,
         rule: context.next.rule,
@@ -222,17 +232,19 @@ type CostTotals = {
   readonly chargedCostTotal: BoundedYen;
   readonly pendingCostTotal: BoundedYen;
   readonly annualReserveBalance: BoundedYen;
+  readonly unreflectedCostTotal: BoundedYen;
 };
 
 const costTotalOutOfRange = (): readonly CompletionError[] => [{ type: "CostTotalOutOfRange" }];
 
 /**
- * すべての行が確定していれば、行の合計と、行から求めた 3 つの額（要件 §6）。
+ * すべての行が確定していれば、行の合計と、行から求めた 4 つの額（要件 §6）。
  * - 期間中に引き落とされた定期支出：前回の精算日の翌日〜今日
+ * - 未反映：そのうち、写した残高にまだ反映されていないと選ばれたもの
  * - 未引き落とし：今日の翌日〜次の給料日の前日。暦の上限で次の給料日が無ければ、今日の翌日から暦の上限まで
  */
 const checkCostLines = (
-  lines: readonly CostLine[],
+  { costLines: lines, balances }: SettlementDraft,
   context: CompletionContext,
 ): Check<CostTotals> => {
   const confirmed = lines.flatMap((line) => (line.state === "confirmed" ? [line] : []));
@@ -248,11 +260,15 @@ const checkCostLines = (
     ok: (next) => DateRange.between(today, next),
     err: () => DateRange.afterThrough(today, PlainDate.max),
   });
+  const period = DateRange.afterThrough(lastSettledOn, today);
   return Result.gen(function* () {
     const costTotal = yield* Yen.sumBounded(confirmed.map((line) => line.amount));
-    const charged = yield* chargedCostTotal(
+    const charged = yield* chargedCostTotal(confirmed, period);
+    const unreflected = yield* unreflectedCostTotal(
       confirmed,
-      DateRange.afterThrough(lastSettledOn, today),
+      period,
+      // Stryker disable next-line ArrayDeclaration: 残高がなければ checkBalances が必ず失敗し、この額は使われない
+      balances?.unreflectedCosts ?? [],
     );
     const pendingTotal = yield* pendingCostTotal(confirmed, pending);
     const reserve = yield* annualReserveBalance(confirmed, context.reserveHistory, today);
@@ -262,12 +278,16 @@ const checkCostLines = (
       chargedCostTotal: charged,
       pendingCostTotal: pendingTotal,
       annualReserveBalance: reserve,
+      unreflectedCostTotal: unreflected,
     });
   }).mapError(costTotalOutOfRange);
 };
 
 /** 残高を写していて、写した後に支出が変わっておらず、写したカードが今のカードと同じ（schema §4.4） */
-const checkBalances = (draft: SettlementDraft, context: CompletionContext): Check<Balances> => {
+const checkBalances = (
+  draft: SettlementDraft,
+  context: CompletionContext,
+): Check<BalancesEntry> => {
   if (draft.balances === null) {
     return Result.err([{ type: "BalancesMissing" }]);
   }
@@ -278,7 +298,7 @@ const checkBalances = (draft: SettlementDraft, context: CompletionContext): Chec
     ? []
     : [{ type: "BalancesCardsChanged" }];
   const errors = [...stale, ...cardsChanged];
-  return errors.length === 0 ? Result.ok(balances) : Result.err(errors);
+  return errors.length === 0 ? Result.ok(draft.balances) : Result.err(errors);
 };
 
 /** 低い変動費の確認ダイアログを、サーバーでも求める（要件 §5.3-2） */

@@ -170,6 +170,9 @@ export const settlementDraftRoutes = (deps: SettlementDeps) =>
                 cardId: toId<"Card">(card.cardId),
                 unpaid: toAmount(card.unpaid),
               })),
+              unreflectedCosts: parsed.data.unreflectedCostIds.map((id) =>
+                toId<"RecurringCost">(id),
+              ),
             });
             return r.isOk()
               ? c.json(settlementDraftResponse(r.value), 200)

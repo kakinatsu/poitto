@@ -25,6 +25,7 @@ export type SweepRuleDisplay =
 /** Step 4 に出す見込み（API の SettlementResult の値をそのまま渡す。画面では計算しない） */
 export type PreviewResultView = {
   readonly netBalance: number;
+  readonly unreflectedCostTotal: number;
   readonly expectedNetBalance: number;
   readonly unrecordedAmount: number;
   readonly totalSweep: number;
@@ -56,6 +57,7 @@ export const sweepTone = (
 export const UnrecordedCard = (props: {
   readonly expectedNetBalance: number;
   readonly netBalance: number;
+  readonly unreflectedCostTotal: number;
   readonly unrecordedAmount: number;
 }) => (
   <Card>
@@ -66,6 +68,11 @@ export const UnrecordedCard = (props: {
     <p className="break-words text-sm text-text tabular-nums">
       {`見込み ${formatSignedYen(props.expectedNetBalance)} − 写した正味残高 ${formatSignedYen(props.netBalance)} ＝ 記録漏れ ${formatSignedYen(props.unrecordedAmount)}`}
     </p>
+    {props.unreflectedCostTotal > 0 ? (
+      <p className="break-words text-muted text-xs tabular-nums">
+        {`正味残高から引いた、まだ引かれていない定期支出：${formatYen(props.unreflectedCostTotal)}`}
+      </p>
+    ) : null}
     <p className="text-muted text-xs">記録しなかった支出として、今月の変動費に入れます。</p>
     {props.unrecordedAmount < 0 ? (
       <p className="rounded-control bg-warning-soft p-3 text-warning text-xs">
@@ -146,6 +153,7 @@ export const Step4PreviewView = (props: Step4Props) => {
       <UnrecordedCard
         expectedNetBalance={result.expectedNetBalance}
         netBalance={result.netBalance}
+        unreflectedCostTotal={result.unreflectedCostTotal}
         unrecordedAmount={result.unrecordedAmount}
       />
 

@@ -27,6 +27,7 @@ const settlement = (id: number, cycleId: number, completedAt: string): Completed
   },
   result: {
     netBalance: 0,
+    unreflectedCostTotal: 0,
     chargedCostTotal: 0,
     previousOutflow: 0,
     expectedNetBalance: 0,

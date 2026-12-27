@@ -26,6 +26,7 @@ const settlement = {
   },
   result: {
     netBalance: 0,
+    unreflectedCostTotal: 0,
     chargedCostTotal: 0,
     previousOutflow: 0,
     expectedNetBalance: 0,

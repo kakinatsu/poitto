@@ -464,6 +464,23 @@ export const settlementBalances = sqliteTable(
   ],
 );
 
+/** 精算の下書きで「写した残高にまだ反映されていない」と選ばれた定期支出。残高と一緒に書き直す */
+export const settlementUnreflectedCosts = sqliteTable(
+  "settlement_unreflected_costs",
+  {
+    settlementId: integer("settlement_id")
+      .notNull()
+      .references(() => settlements.id, { onDelete: "restrict" }),
+    recurringCostId: integer("recurring_cost_id")
+      .notNull()
+      .references(() => recurringCosts.id, { onDelete: "restrict" }),
+  },
+  (t) => [
+    primaryKey({ columns: [t.settlementId, t.recurringCostId] }),
+    index("settlement_unreflected_costs_recurring_cost").on(t.recurringCostId),
+  ],
+);
+
 export const settlementTransfers = sqliteTable(
   "settlement_transfers",
   {

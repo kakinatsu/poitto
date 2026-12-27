@@ -51,6 +51,7 @@ export type SettlementDetailViewData = {
   };
   readonly result: {
     readonly netBalance: number;
+    readonly unreflectedCostTotal: number;
     readonly expectedNetBalance: number;
     readonly unrecordedAmount: number;
     readonly totalSweep: number;
@@ -316,6 +317,14 @@ export const SettlementDetailView = (props: Props) => {
               </dd>
             </div>
           ))}
+          {settlement.result.unreflectedCostTotal > 0 ? (
+            <div className="flex min-w-0 items-baseline justify-between gap-2">
+              <dt className="min-w-0 flex-1 break-words text-muted">まだ引かれていない定期支出</dt>
+              <dd className="shrink-0 font-medium text-text tabular-nums">
+                {formatYen(settlement.result.unreflectedCostTotal)}
+              </dd>
+            </div>
+          ) : null}
         </dl>
       </Card>
 

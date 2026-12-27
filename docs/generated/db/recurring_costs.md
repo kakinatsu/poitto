@@ -36,7 +36,7 @@ CREATE TABLE `recurring_costs` (
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
-| id | INTEGER |  | false | [settlement_cost_lines](settlement_cost_lines.md) |  |  |
+| id | INTEGER |  | false | [settlement_cost_lines](settlement_cost_lines.md) [settlement_unreflected_costs](settlement_unreflected_costs.md) |  |  |
 | name | TEXT |  | false |  |  | 名称（例：家賃・電気代・借入最低返済） |
 | cost_group | TEXT |  | false |  |  | 区分（生活費／サブスク／最低返済／その他）［要件 §5.4、仮定 A3］ |
 | kind | TEXT |  | false |  |  | 発生パターン（毎月定額／年払い積立／毎月変動／不定期）［要件 §4 用語］ |
@@ -65,6 +65,7 @@ CREATE TABLE `recurring_costs` (
 erDiagram
 
 "settlement_cost_lines" }o--o| "recurring_costs" : "FOREIGN KEY (recurring_cost_id) REFERENCES recurring_costs (id) ON UPDATE NO ACTION ON DELETE RESTRICT MATCH NONE"
+"settlement_unreflected_costs" |o--|| "recurring_costs" : "FOREIGN KEY (recurring_cost_id) REFERENCES recurring_costs (id) ON UPDATE NO ACTION ON DELETE RESTRICT MATCH NONE"
 
 "recurring_costs" {
   INTEGER id
@@ -92,6 +93,10 @@ erDiagram
   INTEGER confirmed
   INTEGER edited
   INTEGER sort_order
+}
+"settlement_unreflected_costs" {
+  INTEGER settlement_id PK
+  INTEGER recurring_cost_id PK
 }
 ```
 

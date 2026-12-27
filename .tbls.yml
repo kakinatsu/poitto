@@ -163,6 +163,12 @@ comments:
       name: place が card のときのカード名の写し。それ以外は NULL
       amount: 残高。card は未払いの合計（未確定分を含む）
 
+  - table: settlement_unreflected_costs
+    tableComment: 精算のステップ3 で「写した残高にまだ反映されていない」と選んだ定期支出。項目ごとに 1 行
+    columnComments:
+      settlement_id: 属する精算
+      recurring_cost_id: 引き落とし日を過ぎたが、写した残高にまだ反映されていない定期支出
+
   - table: settlement_transfers
     tableComment: 精算の完了時に作る振替のチェックリスト（schema §5.4）
     columnComments:

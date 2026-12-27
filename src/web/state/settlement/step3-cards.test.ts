@@ -25,6 +25,7 @@ const step3 = (unpaid: number | null): SettlementDraftResponse["step3"] => ({
   stale: false,
   cardsChanged: false,
   activeCards: [{ id: 7, name: "メインカード" }],
+  recentCharges: [],
 });
 
 const known = (billed: number, pending: number): CardBreakdowns =>
@@ -77,6 +78,7 @@ describe("createStep3Cards（2 つの欄の初期値）", () => {
         { id: 8, name: "新しいカード" },
         { id: 7, name: "メインカード" },
       ],
+      recentCharges: [],
     };
     expect(createStep3Cards(draft, new Map()).map((c) => [c.cardId, c.savedTotal])).toEqual([
       [8, null],

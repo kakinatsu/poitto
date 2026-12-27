@@ -26,6 +26,7 @@ import {
   settlementCostLines,
   settlements,
   settlementTransfers,
+  settlementUnreflectedCosts,
 } from "../schema";
 import { readSettings } from "../settings-row";
 import { readCostLine, readDraft, writeBalances, writeCostLines } from "../settlement-draft-row";
@@ -51,6 +52,7 @@ export const settlementRepository = (db: Database): SettlementRepository => {
         draftRows,
         lineRows,
         balanceRows,
+        unreflectedRows,
         totalRows,
         prevSettlementRows,
         prevCostRows,
@@ -92,6 +94,13 @@ export const settlementRepository = (db: Database): SettlementRepository => {
           .innerJoin(cycles, eq(cycles.id, settlements.cycleId))
           .where(and(eq(settlements.status, "draft"), isNull(cycles.closedAt)))
           .orderBy(asc(settlementBalances.id)),
+        db
+          .select({ unreflected: settlementUnreflectedCosts })
+          .from(settlementUnreflectedCosts)
+          .innerJoin(settlements, eq(settlements.id, settlementUnreflectedCosts.settlementId))
+          .innerJoin(cycles, eq(cycles.id, settlements.cycleId))
+          .where(and(eq(settlements.status, "draft"), isNull(cycles.closedAt)))
+          .orderBy(asc(settlementUnreflectedCosts.recurringCostId)),
         db
           .select({ total: sql<number>`coalesce(sum(${expenses.amount}), 0)` })
           .from(expenses)
@@ -231,6 +240,7 @@ export const settlementRepository = (db: Database): SettlementRepository => {
               draftRow,
               lineRows.map((entry) => readCostLine(entry.line)),
               balanceRows.map((entry) => entry.balance),
+              unreflectedRows.map((entry) => entry.unreflected),
             )
           : null,
         expenseTotal: readBounded(onlyRow(totalRows, "expenseTotal").total, "expenses.amount"),
@@ -307,13 +317,21 @@ export const settlementRepository = (db: Database): SettlementRepository => {
           return rows.length === 1;
         }
         case 3: {
-          const [, , rows] = await db.batch([
+          const [, , , , rows] = await db.batch([
             db
               .delete(settlementBalances)
               .where(sql`${settlementBalances.settlementId} = ${target}`),
             db.insert(settlementBalances).select(
               sql`SELECT NULL, s.id, j.value ->> '$.place', j.value ->> '$.cardId', j.value ->> '$.name', j.value ->> '$.amount'
               FROM settlements s CROSS JOIN json_each(${writeBalances(write.balances)}) j
+              WHERE s.id = ${target}`,
+            ),
+            db
+              .delete(settlementUnreflectedCosts)
+              .where(sql`${settlementUnreflectedCosts.settlementId} = ${target}`),
+            db.insert(settlementUnreflectedCosts).select(
+              sql`SELECT s.id, j.value
+              FROM settlements s CROSS JOIN json_each(${JSON.stringify(write.unreflectedCosts)}) j
               WHERE s.id = ${target}`,
             ),
             db

@@ -18,6 +18,7 @@
 | [settlement_cost_lines](settlement_cost_lines.md) | 14 | 精算のステップ2 で確認・修正した定期支出と臨時固定費の行（schema §5.2） | table |
 | [settlement_transfers](settlement_transfers.md) | 7 | 精算の完了時に作る振替のチェックリスト（schema §5.4） | table |
 | [settlements](settlements.md) | 23 | 精算。1 サイクルにつき 1 件で、ウィザードの途中保存と完了後の履歴を兼ねる（schema §5.1） | table |
+| [settlement_unreflected_costs](settlement_unreflected_costs.md) | 2 | 精算のステップ3 で「写した残高にまだ反映されていない」と選んだ定期支出。項目ごとに 1 行 | table |
 
 ## Relations
 
@@ -38,6 +39,8 @@ erDiagram
 "settlement_cost_lines" }o--|| "settlements" : "FOREIGN KEY (settlement_id) REFERENCES settlements (id) ON UPDATE NO ACTION ON DELETE RESTRICT MATCH NONE"
 "settlement_transfers" }o--|| "settlements" : "FOREIGN KEY (settlement_id) REFERENCES settlements (id) ON UPDATE NO ACTION ON DELETE RESTRICT MATCH NONE"
 "settlements" }o--|| "cycles" : "FOREIGN KEY (cycle_id) REFERENCES cycles (id) ON UPDATE NO ACTION ON DELETE RESTRICT MATCH NONE"
+"settlement_unreflected_costs" |o--|| "recurring_costs" : "FOREIGN KEY (recurring_cost_id) REFERENCES recurring_costs (id) ON UPDATE NO ACTION ON DELETE RESTRICT MATCH NONE"
+"settlement_unreflected_costs" |o--|| "settlements" : "FOREIGN KEY (settlement_id) REFERENCES settlements (id) ON UPDATE NO ACTION ON DELETE RESTRICT MATCH NONE"
 
 "budget_boxes" {
   INTEGER id
@@ -184,6 +187,10 @@ erDiagram
   TEXT started_at
   TEXT completed_at
   INTEGER pay_month
+}
+"settlement_unreflected_costs" {
+  INTEGER settlement_id PK
+  INTEGER recurring_cost_id PK
 }
 ```
 

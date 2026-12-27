@@ -18,6 +18,7 @@ import {
   settlementCostLines,
   settlements,
   settlementTransfers,
+  settlementUnreflectedCosts,
 } from "../../../src/db/schema";
 
 const migrationSql = env.TEST_MIGRATIONS.flatMap((m) => m.queries).join("\n");
@@ -35,6 +36,7 @@ describe("schema.ts と migrations/ の対応", () => {
     settlements,
     settlementCostLines,
     settlementBalances,
+    settlementUnreflectedCosts,
     settlementTransfers,
     pushSubscriptions,
     reflectionDeliveries,

@@ -46,6 +46,7 @@ type MockDraft = {
     readonly stale: boolean;
     readonly cardsChanged: boolean;
     readonly activeCards: readonly { readonly id: number; readonly name: string }[];
+    readonly recentCharges: readonly never[];
   };
   readonly nextVariableBudget: number;
   readonly sweepRule: { readonly kind: "savings_only" };
@@ -141,6 +142,7 @@ const makeDraft = (overrides?: {
     stale: false,
     cardsChanged: false,
     activeCards: [{ id: 7, name: "メインカード" }],
+    recentCharges: [],
   },
   nextVariableBudget: 50_000,
   sweepRule: { kind: "savings_only" },
@@ -158,6 +160,7 @@ const readyPreview = {
   kind: "ready" as const,
   result: {
     netBalance: 160_000,
+    unreflectedCostTotal: 0,
     chargedCostTotal: 70_000,
     previousOutflow: 0,
     expectedNetBalance: 162_000,
@@ -308,6 +311,7 @@ describe("SettlementWizardScreen（画面操作とエラー表示パターンの
             },
             result: {
               netBalance: 160_000,
+              unreflectedCostTotal: 0,
               chargedCostTotal: 70_000,
               previousOutflow: 0,
               expectedNetBalance: 162_000,
@@ -388,6 +392,7 @@ describe("SettlementWizardScreen（画面操作とエラー表示パターンの
       paypay: 0,
       cash: 0,
       cards: [{ cardId: 7, unpaid: 5000 }],
+      unreflectedCostIds: [],
     });
     expect(screen.getByText("+140,000円")).toBeDefined();
     fireEvent.click(screen.getByRole("button", { name: "精算を確定する" }));

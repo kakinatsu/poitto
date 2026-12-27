@@ -78,10 +78,11 @@ export class Balances {
 
 /**
  * 正味残高 ＝ メイン口座 ＋ デビット口座 ＋ Suica ＋ PayPay ＋ 現金 − 全カードの未払い合計
- * （要件 §4 用語・§6）。口座間の移動、カードの引き落とし、カードからのチャージでは変わらない。
+ *             − 引き落とし済みと数えたのに、写した残高にまだ反映されていない額
+ * （要件 §4 用語・§6）。写した残高のほうを、引き落とし後の額にそろえる。口座間の移動、カードの引き落とし、カードからのチャージでは変わらない。
  */
-export const netBalance = (balances: Balances): LinearYen =>
-  Yen.linear([balances.assets], [balances.cardsUnpaid]);
+export const netBalance = (balances: Balances, unreflected: BoundedYen): LinearYen =>
+  Yen.linear([balances.assets], [balances.cardsUnpaid, unreflected]);
 
 /**
  * 残高を写したカードと、今のカードの、ID の組が一致するか。並び順は問わず、同じ ID が 2 回あれば別の組とみなす。

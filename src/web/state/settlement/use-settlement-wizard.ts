@@ -74,9 +74,13 @@ export type Step1State = {
 export const BALANCE_PLACES = ["main", "debit", "suica", "paypay", "cash"] as const;
 export type BalancePlace = (typeof BALANCE_PLACES)[number];
 
+/** 引き落とし日を過ぎたばかりの定期支出と、写した残高に「まだ反映されていない」と選んだか */
+export type RecentChargeState = SettlementDraftResponse["step3"]["recentCharges"][number];
+
 export type Step3State = {
   readonly places: Readonly<Record<BalancePlace, string>>;
   readonly placeErrors: Readonly<Partial<Record<BalancePlace, string>>>;
+  readonly recentCharges: readonly RecentChargeState[];
   readonly cards: readonly Step3CardState[];
 };
 
@@ -143,6 +147,7 @@ const initialStep3State = (
       cash: placeText("cash"),
     },
     placeErrors: {},
+    recentCharges: draft.step3.recentCharges,
     cards: createStep3Cards(draft.step3, breakdowns),
   };
 };
@@ -427,6 +432,19 @@ export const useSettlementWizard = (
     markEdited(3);
   };
 
+  const setChargeUnreflected = (recurringCostId: number, unreflected: boolean) => {
+    if (step3 === null) {
+      return;
+    }
+    setStep3({
+      ...step3,
+      recentCharges: step3.recentCharges.map((charge) =>
+        charge.recurringCostId === recurringCostId ? { ...charge, unreflected } : charge,
+      ),
+    });
+    markEdited(3);
+  };
+
   const setCardAmountText = (cardId: number, field: CardAmountField, text: string) => {
     if (step3 === null) {
       return;
@@ -463,7 +481,17 @@ export const useSettlementWizard = (
       });
       return null;
     }
-    return { main, debit, suica, paypay, cash, cards: [...parsedCards.inputs] };
+    return {
+      main,
+      debit,
+      suica,
+      paypay,
+      cash,
+      cards: [...parsedCards.inputs],
+      unreflectedCostIds: current.recentCharges
+        .filter((charge) => charge.unreflected)
+        .map((charge) => charge.recurringCostId),
+    };
   };
 
   // --- 保存（Step 1〜3 で共通） ---
@@ -795,6 +823,7 @@ export const useSettlementWizard = (
     submitAddAdhoc,
     deleteAdhoc: (key: string) => updateStep2((current) => removeAdhocRow(current, key)),
     setBalanceText,
+    setChargeUnreflected,
     setCardAmountText,
     nextStep,
     goToStep,

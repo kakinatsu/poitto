@@ -39,6 +39,7 @@ const sampleSettlement = (overrides?: Partial<CompletedSettlement>): CompletedSe
   },
   result: {
     netBalance: 118_000,
+    unreflectedCostTotal: 0,
     chargedCostTotal: 70_000,
     previousOutflow: 0,
     expectedNetBalance: 120_000,
@@ -76,6 +77,7 @@ const makeDraftSummaryResponse = (currentStep: number) => ({
     stale: false,
     cardsChanged: false,
     activeCards: [],
+    recentCharges: [],
   },
   nextVariableBudget: 50_000,
   sweepRule: { kind: "savings_only" as const },

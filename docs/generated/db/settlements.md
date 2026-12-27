@@ -49,7 +49,7 @@ CREATE TABLE `settlements` (
 
 | Name | Type | Default | Nullable | Children | Parents | Comment |
 | ---- | ---- | ------- | -------- | -------- | ------- | ------- |
-| id | INTEGER |  | false | [settlement_balances](settlement_balances.md) [settlement_cost_lines](settlement_cost_lines.md) [settlement_transfers](settlement_transfers.md) |  |  |
+| id | INTEGER |  | false | [settlement_balances](settlement_balances.md) [settlement_cost_lines](settlement_cost_lines.md) [settlement_transfers](settlement_transfers.md) [settlement_unreflected_costs](settlement_unreflected_costs.md) |  |  |
 | cycle_id | INTEGER |  | false |  | [cycles](cycles.md) | 締めるサイクル |
 | status | TEXT |  | false |  |  | 状態（draft は途中保存、completed は完了） |
 | current_step | INTEGER |  | false |  |  | 再開するステップ［要件 §5.3］ |
@@ -107,6 +107,7 @@ erDiagram
 "settlement_balances" }o--|| "settlements" : "FOREIGN KEY (settlement_id) REFERENCES settlements (id) ON UPDATE NO ACTION ON DELETE RESTRICT MATCH NONE"
 "settlement_cost_lines" }o--|| "settlements" : "FOREIGN KEY (settlement_id) REFERENCES settlements (id) ON UPDATE NO ACTION ON DELETE RESTRICT MATCH NONE"
 "settlement_transfers" }o--|| "settlements" : "FOREIGN KEY (settlement_id) REFERENCES settlements (id) ON UPDATE NO ACTION ON DELETE RESTRICT MATCH NONE"
+"settlement_unreflected_costs" |o--|| "settlements" : "FOREIGN KEY (settlement_id) REFERENCES settlements (id) ON UPDATE NO ACTION ON DELETE RESTRICT MATCH NONE"
 "settlements" }o--|| "cycles" : "FOREIGN KEY (cycle_id) REFERENCES cycles (id) ON UPDATE NO ACTION ON DELETE RESTRICT MATCH NONE"
 
 "settlements" {
@@ -166,6 +167,10 @@ erDiagram
   INTEGER amount
   TEXT checked_at
   INTEGER sort_order
+}
+"settlement_unreflected_costs" {
+  INTEGER settlement_id PK
+  INTEGER recurring_cost_id PK
 }
 "cycles" {
   INTEGER id
