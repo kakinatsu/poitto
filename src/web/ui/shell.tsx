@@ -12,6 +12,12 @@ import { Button, Note } from "./parts";
 
 export type NavTab = "home" | "records" | "settlements" | "settings";
 
+/**
+ * 広い画面（lg＝1024px 以上）では、バーの背景は画面の幅いっぱいに敷き、中身だけをこの幅の列にそろえる。
+ * lg: の付いたクラスは 1024px 未満では効かないので、スマホの見た目は変わらない
+ */
+const wideColumnClass = "lg:mx-auto lg:w-full lg:max-w-2xl";
+
 type StepInfo = {
   readonly current: number;
   readonly total: number;
@@ -27,7 +33,7 @@ type TopBarProps = {
 
 export const TopBar = ({ title, leading, trailing, step }: TopBarProps) => (
   <header className="sticky top-0 z-10 border-b border-border bg-surface px-4">
-    <div className="flex min-h-12 items-center justify-between gap-2">
+    <div className={`flex min-h-12 items-center justify-between gap-2 ${wideColumnClass}`}>
       <div className="flex min-w-0 flex-1 items-center gap-2">
         {leading === undefined ? null : (
           <button
@@ -51,7 +57,7 @@ export const TopBar = ({ title, leading, trailing, step }: TopBarProps) => (
       </div>
     </div>
     {step === undefined ? null : (
-      <div className="flex gap-1 pb-2">
+      <div className={`flex gap-1 pb-2 ${wideColumnClass}`}>
         {Array.from({ length: step.total }, (_, index) => {
           const stepNumber = index + 1;
           const active = stepNumber <= step.current;
@@ -89,9 +95,10 @@ type BottomNavProps = {
 
 const navButtonClass = (active: boolean): string =>
   active
-    ? "relative flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-control px-1 py-1 font-bold text-primary text-xs"
-    : "relative flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-control px-1 py-1 font-medium text-muted text-xs";
+    ? "relative flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-control px-1 py-1 font-bold text-primary text-xs lg:flex-row lg:justify-start lg:gap-3 lg:bg-primary-soft lg:px-3 lg:text-sm"
+    : "relative flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-control px-1 py-1 font-medium text-muted text-xs lg:flex-row lg:justify-start lg:gap-3 lg:px-3 lg:text-sm";
 
+/** スマホでは下端のバー、広い画面では左端に固定したサイドバーになる。サイドバーの幅の分は AppShell が空ける */
 export const BottomNav = ({
   activeTab,
   onNavigate,
@@ -100,9 +107,9 @@ export const BottomNav = ({
 }: BottomNavProps) => (
   <nav
     aria-label="メインナビゲーション"
-    className="sticky bottom-0 z-10 border-t border-border bg-surface px-2 pt-2.5 pb-safe-2.5"
+    className="sticky bottom-0 z-10 border-t border-border bg-surface px-2 pt-2.5 pb-safe-2.5 lg:fixed lg:inset-y-0 lg:left-0 lg:w-56 lg:border-t-0 lg:border-r lg:px-3 lg:pt-4"
   >
-    <div className="mx-auto grid max-w-md grid-cols-5 items-center gap-2">
+    <div className="mx-auto grid max-w-md grid-cols-5 items-center gap-2 lg:grid-cols-1">
       <button
         type="button"
         aria-current={activeTab === "home" ? "page" : undefined}
@@ -124,7 +131,7 @@ export const BottomNav = ({
       <button
         type="button"
         onClick={onQuickRecord}
-        className="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-pill bg-primary px-1 py-1 font-bold text-on-primary text-xs whitespace-nowrap"
+        className="flex min-h-11 flex-col items-center justify-center gap-0.5 rounded-pill bg-primary px-1 py-1 font-bold text-on-primary text-xs whitespace-nowrap lg:order-first lg:mb-2 lg:flex-row lg:gap-2 lg:text-sm"
       >
         <PlusIcon size="sm" />
         <span>記録</span>
@@ -205,7 +212,7 @@ export const StickyActionBar = ({
 
   return (
     <div className="sticky bottom-0 z-10 border-t border-border bg-surface px-4 pt-3 pb-safe-3">
-      <div className="mx-auto flex max-w-md flex-col gap-2">
+      <div className="mx-auto flex max-w-md flex-col gap-2 lg:max-w-2xl">
         {addAction?.note === undefined ? null : <Note>{addAction.note}</Note>}
         {addAction !== undefined && hasSecondary ? (
           <div className="flex">
@@ -252,9 +259,13 @@ export const AppShell = ({
   settlementNotice = false,
   children,
 }: AppShellProps) => (
-  <div className="mx-auto flex min-h-dvh max-w-md flex-col bg-background">
+  <div className="mx-auto flex min-h-dvh max-w-md flex-col bg-background lg:max-w-none lg:pl-56">
     <TopBar title={title} trailing={topTrailing} />
-    <main className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">{children}</main>
+    <main
+      className={`flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 lg:px-0 ${wideColumnClass}`}
+    >
+      {children}
+    </main>
     <BottomNav
       activeTab={activeTab}
       onNavigate={onNavigate}
@@ -283,14 +294,18 @@ export const FocusShell = ({
   footer,
   children,
 }: FocusShellProps) => (
-  <div className="mx-auto flex min-h-dvh max-w-md flex-col bg-background">
+  <div className="mx-auto flex min-h-dvh max-w-md flex-col bg-background lg:max-w-none">
     <TopBar
       title={title}
       leading={onBack === undefined ? undefined : { label: backLabel, onClick: onBack }}
       trailing={topTrailing}
       step={step}
     />
-    <main className="flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-4">{children}</main>
+    <main
+      className={`flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 lg:px-0 ${wideColumnClass}`}
+    >
+      {children}
+    </main>
     {footer}
   </div>
 );
