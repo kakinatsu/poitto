@@ -67,6 +67,7 @@ export const RecordsScreen = ({ dashboard, onNavigate, onTab, refreshApp }: Prop
             memo: row.memo,
             label: data.categories.find((c) => c.id === row.categoryId)?.name ?? "不明なカテゴリ",
             shortcut: row.source === "shortcut",
+            fromSavings: row.fromSavings,
             onClick: () => setEditing(row),
           }))}
         />

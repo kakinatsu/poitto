@@ -33,6 +33,7 @@ const dashboard = {
   cycleStartedOn: "2026-11-27",
   settlementTargetDate: "2026-12-28",
   boxes: [weekdayBox, periodBox],
+  fromSavingsTotal: 0,
   settlementDue: false,
 };
 

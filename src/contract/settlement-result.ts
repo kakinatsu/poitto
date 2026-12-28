@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { nonNegativeAmount, nonNegativeInputAmount, positiveAmount, signedAmount } from "./amount";
+import {
+  boundedAmount,
+  nonNegativeAmount,
+  nonNegativeInputAmount,
+  positiveAmount,
+  signedAmount,
+} from "./amount";
 import { entityId } from "./id";
 import { name } from "./text";
 
@@ -34,7 +40,7 @@ export const PlannedTransfer = z.discriminatedUnion("kind", [
   z.strictObject({ kind: z.literal("extra_repayment"), label: name, amount: positiveAmount }),
   /** メイン → 貯金 */
   z.strictObject({ kind: z.literal("savings"), amount: positiveAmount }),
-  /** 貯金 → メイン（赤字の補填） */
+  /** 貯金 → メイン（赤字の補填・貯金からの戻し） */
   z.strictObject({ kind: z.literal("savings_withdrawal"), amount: positiveAmount }),
 ]);
 export type PlannedTransfer = z.infer<typeof PlannedTransfer>;
@@ -48,12 +54,16 @@ export const SettlementResultValues = z.strictObject({
   previousOutflow: signedAmount,
   expectedNetBalance: signedAmount,
   unrecordedAmount: signedAmount,
+  /** 当サイクルの、貯金から出す印を付けた支出の合計 */
+  fromSavingsTotal: boundedAmount,
   flowSweep: signedAmount,
   mainRequired: nonNegativeAmount,
   totalSweep: signedAmount,
   debitRefill: signedAmount,
   mainRemaining: signedAmount,
   sweepReduction: signedAmount,
+  /** 貯金口座との差し引き（配分の貯金額 − 貯金から出した額、赤字時は −不足額 − 貯金から出した額） */
+  savingsNet: signedAmount,
   allocation: Allocation,
 });
 export type SettlementResultValues = z.infer<typeof SettlementResultValues>;

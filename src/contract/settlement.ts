@@ -1,5 +1,5 @@
 import { z } from "zod";
-import { boundedAmount, nonNegativeInputAmount, positiveAmount } from "./amount";
+import { boundedAmount, nonNegativeAmount, nonNegativeInputAmount, positiveAmount } from "./amount";
 import { Balances } from "./balances";
 import { instant, plainMonth } from "./calendar";
 import { ConfirmedCostLine } from "./cost-line";
@@ -69,9 +69,10 @@ export type CompletedSettlement = z.infer<typeof CompletedSettlement>;
 export const CompleteSettlementResponse = CompletedSettlement;
 export type CompleteSettlementResponse = z.infer<typeof CompleteSettlementResponse>;
 
-/** GET /api/settlements。新しい順 */
+/** GET /api/settlements。新しい順。fromSavingsTotal は使い始めてから（今のサイクルを含む）の累計 */
 export const ListSettlementsResponse = z.strictObject({
   settlements: z.array(CompletedSettlement),
+  fromSavingsTotal: nonNegativeAmount,
 });
 export type ListSettlementsResponse = z.infer<typeof ListSettlementsResponse>;
 

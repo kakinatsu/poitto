@@ -20,7 +20,7 @@ type TransferLabelMeta = {
   readonly tone: "primary" | "warning" | "success" | "danger";
 };
 
-const transferMeta = (transfer: PlannedTransferItem): TransferLabelMeta => {
+const transferMeta = (transfer: PlannedTransferItem, isDeficit: boolean): TransferLabelMeta => {
   switch (transfer.kind) {
     case "debit_refill":
       return {
@@ -49,8 +49,8 @@ const transferMeta = (transfer: PlannedTransferItem): TransferLabelMeta => {
     case "savings_withdrawal":
       return {
         direction: "貯金口座 → メイン口座",
-        badge: "赤字補填",
-        tone: "danger",
+        badge: isDeficit ? "赤字補填" : "貯金から",
+        tone: isDeficit ? "danger" : "primary",
       };
   }
 };
@@ -58,11 +58,13 @@ const transferMeta = (transfer: PlannedTransferItem): TransferLabelMeta => {
 type PreviewProps = {
   readonly mode: "preview";
   readonly transfers: readonly PlannedTransferItem[];
+  readonly isDeficit: boolean;
 };
 
 type ChecklistProps = {
   readonly mode: "checklist";
   readonly transfers: readonly ChecklistTransferItem[];
+  readonly isDeficit: boolean;
   readonly checkingTransferId: number | null;
   readonly onToggle: (transferId: number, checked: boolean) => void;
 };
@@ -80,7 +82,7 @@ export const SettlementTransferList = (props: PreviewProps | ChecklistProps) => 
     return (
       <ul className="flex flex-col gap-2">
         {props.transfers.map((transfer) => {
-          const meta = transferMeta(transfer);
+          const meta = transferMeta(transfer, props.isDeficit);
           return (
             <li
               key={`${transfer.kind}-${meta.direction}`}
@@ -105,7 +107,7 @@ export const SettlementTransferList = (props: PreviewProps | ChecklistProps) => 
   return (
     <ul className="flex flex-col gap-2">
       {props.transfers.map((transfer) => {
-        const meta = transferMeta(transfer);
+        const meta = transferMeta(transfer, props.isDeficit);
         const checked = transfer.checkedAt !== null;
         const busy = props.checkingTransferId === transfer.id;
         return (

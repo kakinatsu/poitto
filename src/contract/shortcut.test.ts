@@ -28,7 +28,7 @@ describe("ShortcutExpenseRequest（POST /api/shortcut/expenses、要件 §5.2）
   it.each([0, -1, 1.5, "160", 100_000_001])("金額 %j を拒む", (amount) => {
     expect(ShortcutExpenseRequest.safeParse({ amount }).success).toBe(false);
   });
-  it("発生日・paymentKind・pointsUsed は受け付けない（未知のキーとして拒む）", () => {
+  it("発生日・paymentKind・pointsUsed・fromSavings は受け付けない（未知のキーとして拒む）", () => {
     expect(ShortcutExpenseRequest.safeParse({ amount: 1, occurredOn: "2026-12-06" }).success).toBe(
       false,
     );
@@ -36,6 +36,7 @@ describe("ShortcutExpenseRequest（POST /api/shortcut/expenses、要件 §5.2）
       false,
     );
     expect(ShortcutExpenseRequest.safeParse({ amount: 1, pointsUsed: 0 }).success).toBe(false);
+    expect(ShortcutExpenseRequest.safeParse({ amount: 1, fromSavings: true }).success).toBe(false);
   });
   it("カテゴリを ID で指定する要求は拒む", () => {
     expect(ShortcutExpenseRequest.safeParse({ amount: 1, categoryId: 1 }).success).toBe(false);
@@ -61,6 +62,7 @@ describe("ShortcutExpenseResponse", () => {
         pointsUsed: 0,
         categoryId: 2,
         memo: null,
+        fromSavings: false,
         createdAt: "2026-12-10T09:00:00.000Z",
         source: "shortcut",
       },

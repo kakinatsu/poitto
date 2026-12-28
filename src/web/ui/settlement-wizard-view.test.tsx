@@ -15,6 +15,8 @@ const readyPreview: NonNullable<WizardProps["step4"]["previewReady"]> = {
   sweepReduction: 0,
   mainRemaining: 30_000,
   mainRequired: 70_000,
+  fromSavingsTotal: 0,
+  savingsNet: 45_000,
   allocation: { kind: "surplus", extraRepayment: 0, savings: 45_000 },
   transfers: [
     { kind: "debit_refill", amount: 35_000 },
@@ -550,6 +552,8 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
           totalSweep: 45_000,
           nextVariableBudget: 50_000,
           mainRemaining: 30_000,
+          fromSavingsTotal: 0,
+          savingsNet: 45_000,
           allocation: { kind: "surplus", extraRepayment: 0, savings: 45_000 },
           transfers: [
             { id: 101, kind: "debit_refill", amount: 35_000, checkedAt: null },
@@ -568,6 +572,7 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
     expect(screen.getByText("+2,000円")).toBeDefined();
     expect(screen.getByText("50,000円")).toBeDefined();
     expect(screen.getByText("+30,000円")).toBeDefined();
+    expect(screen.queryByText("貯金から出した額")).toBeNull();
     expect(screen.getByText("1 / 2 件完了")).toBeDefined();
     expect(screen.getByText(/銀行アプリと行き来しても消えません/)).toBeDefined();
     expect(screen.getByText(/次回の精算で「前回の外への振替」として使います/)).toBeDefined();
@@ -578,6 +583,84 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
     expect(onOpenUndo).toHaveBeenCalledOnce();
     fireEvent.click(screen.getByRole("button", { name: "精算一覧へ" }));
     expect(props.onInterrupt).toHaveBeenCalledOnce();
+  });
+
+  it("Step 4 と Step 5 で貯金から出した額の内訳と「貯金から」「赤字補填」バッジを出し分ける", () => {
+    const props = baseWizardProps();
+    const { rerender } = render(
+      <SettlementWizardView
+        {...props}
+        activeStep={4}
+        step4={{
+          ...props.step4,
+          previewReady: {
+            ...readyPreview,
+            totalSweep: 60_000,
+            fromSavingsTotal: 100_000,
+            savingsNet: -60_000,
+            allocation: { kind: "surplus", extraRepayment: 20_000, savings: 40_000 },
+            transfers: [{ kind: "savings_withdrawal", amount: 60_000 }],
+          },
+        }}
+      />,
+    );
+
+    expect(screen.getByText("貯金へ回す額").nextElementSibling?.textContent).toBe("40,000円");
+    expect(screen.getByText("貯金から出した額").nextElementSibling?.textContent).toBe("100,000円");
+    expect(screen.getByText("差し引き").nextElementSibling?.textContent).toBe("-60,000円");
+    expect(screen.getByText("貯金から")).toBeDefined();
+    expect(screen.queryByText("赤字補填")).toBeNull();
+
+    // Step 4 赤字と重なる場合（例 4）
+    rerender(
+      <SettlementWizardView
+        {...props}
+        activeStep={4}
+        step4={{
+          ...props.step4,
+          previewReady: {
+            ...readyPreview,
+            totalSweep: -10_000,
+            fromSavingsTotal: 100_000,
+            savingsNet: -110_000,
+            allocation: { kind: "deficit", shortfall: 10_000 },
+            transfers: [{ kind: "savings_withdrawal", amount: 110_000 }],
+          },
+        }}
+      />,
+    );
+
+    expect(screen.getAllByText("赤字補填").length).toBeGreaterThanOrEqual(3);
+    expect(screen.getByText("貯金から出した額").nextElementSibling?.textContent).toBe("100,000円");
+    expect(screen.getByText("差し引き").nextElementSibling?.textContent).toBe("-110,000円");
+    expect(screen.queryByText("貯金から")).toBeNull();
+
+    // Step 5 確定直後（余剰＋貯金から戻す）
+    rerender(
+      <SettlementWizardView
+        {...props}
+        activeStep={5}
+        step5={{
+          unrecordedAmount: 0,
+          totalSweep: 60_000,
+          nextVariableBudget: 50_000,
+          mainRemaining: 145_000,
+          fromSavingsTotal: 100_000,
+          savingsNet: -60_000,
+          allocation: { kind: "surplus", extraRepayment: 20_000, savings: 40_000 },
+          transfers: [{ id: 201, kind: "savings_withdrawal", amount: 60_000, checkedAt: null }],
+          checkingTransferId: null,
+          onToggleTransfer: vi.fn(),
+          onOpenUndo: vi.fn(),
+        }}
+      />,
+    );
+
+    expect(screen.getByText("貯金へ回す額").nextElementSibling?.textContent).toBe("40,000円");
+    expect(screen.getByText("貯金から出した額").nextElementSibling?.textContent).toBe("100,000円");
+    expect(screen.getByText("差し引き").nextElementSibling?.textContent).toBe("-60,000円");
+    expect(screen.getByText("貯金から")).toBeDefined();
+    expect(screen.queryByText("赤字補填")).toBeNull();
   });
 
   it("記録漏れだけの確認ダイアログに、額と原因の候補を出す", () => {

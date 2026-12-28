@@ -22,7 +22,11 @@ export type SettlementDraftSummary = {
 };
 
 export type SettlementsLoadResult =
-  | { readonly kind: "ok"; readonly settlements: readonly CompletedSettlementData[] }
+  | {
+      readonly kind: "ok";
+      readonly settlements: readonly CompletedSettlementData[];
+      readonly fromSavingsTotal: number;
+    }
   | { readonly kind: "not_set_up" }
   | { readonly kind: "unavailable"; readonly message: string };
 
@@ -39,7 +43,11 @@ export const loadSettlements = async (): Promise<SettlementsLoadResult> => {
   if (result.kind !== "ok") {
     return { kind: "unavailable", message: failureMessage(result) ?? "" };
   }
-  return { kind: "ok", settlements: result.value.settlements };
+  return {
+    kind: "ok",
+    settlements: result.value.settlements,
+    fromSavingsTotal: result.value.fromSavingsTotal,
+  };
 };
 
 export const loadSettlementDraftSummary = async (): Promise<DraftLoadResult> => {

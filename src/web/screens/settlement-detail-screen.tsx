@@ -33,6 +33,8 @@ const toDetailData = (settlement: CompletedSettlementData): SettlementDetailView
     totalSweep: settlement.result.totalSweep,
     mainRequired: settlement.result.mainRequired,
     mainRemaining: settlement.result.mainRemaining,
+    fromSavingsTotal: settlement.result.fromSavingsTotal,
+    savingsNet: settlement.result.savingsNet,
     allocation: settlement.result.allocation,
   },
   transfers: settlement.transfers,

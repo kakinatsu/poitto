@@ -513,8 +513,8 @@ describe("精算ユースケース・リポジトリの境界と年払い積立�
     });
     const completed = (await completeSettlement(deps, ack)).unwrap();
     const history = (await listSettlements(deps)).unwrap();
-    expect(history[0]?.input.costLines).toHaveLength(2);
-    expect(history[0]?.input.costLines[0]).toMatchObject({
+    expect(history.settlements[0]?.input.costLines).toHaveLength(2);
+    expect(history.settlements[0]?.input.costLines[0]).toMatchObject({
       source: { id: 1, kind: "annual_reserve", annualAmount: 12_000 },
     });
     const savingsTransfer = completed.transfers.find((t) => t.kind === "savings");
@@ -607,7 +607,7 @@ describe("精算ユースケース・リポジトリの境界と年払い積立�
     deps.clock.set(jst("1900-01-10T09:00"));
     const completedAtMin = (await completeSettlement(deps, ack)).unwrap();
     expect(completedAtMin.payMonth).toBeNull();
-    expect((await listSettlements(deps)).unwrap()[0]?.payMonth).toBeNull();
+    expect((await listSettlements(deps)).unwrap().settlements[0]?.payMonth).toBeNull();
     deps.clock.set(jst(date));
     const settled = (await deps.db.select({ id: settlements.id }).from(settlements))[0];
     if (!settled) throw new Error("完了済み精算がありません");

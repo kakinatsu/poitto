@@ -26,6 +26,7 @@ const dashboard = {
       dailyGuide: 1_000,
     },
   ],
+  fromSavingsTotal: 0,
   settlementDue: false,
 };
 
@@ -39,6 +40,7 @@ const expense = {
   amount: 890,
   pointsUsed: 0,
   memo: "保存済み",
+  fromSavings: false,
   categoryId: 1,
   createdAt: "2026-12-10T09:00:00.000Z",
   source: "shortcut" as const,
@@ -202,6 +204,22 @@ describe("明細と記録の入口", () => {
       expect(await within(screen.getByRole("main")).findByText(shown)).toBeDefined();
     },
   );
+
+  it("貯金から出すスイッチを切り替えて保存すると PATCH に fromSavings を送り、一覧にバッジを出す", async () => {
+    const stored = { ...expense };
+    const mutation = vi.fn(() => Response.json(Object.assign(stored, { fromSavings: true })));
+    setup({ initialExpenses: [stored], mutation });
+    fireEvent.click(await screen.findByRole("button", { name: /旧カテゴリ/ }));
+    expect(screen.queryByText("精算で貯金口座から戻します")).toBeNull();
+    fireEvent.click(screen.getByRole("switch", { name: "貯金から出す" }));
+    expect(screen.getByText("精算で貯金口座から戻します")).toBeDefined();
+    click("保存");
+    expect(await within(screen.getByRole("main")).findByText("貯金から")).toBeDefined();
+    expect(mutation).toHaveBeenCalledWith(
+      expect.stringMatching(/expenses\/30$/),
+      expect.objectContaining({ method: "PATCH", body: '{"fromSavings":true}' }),
+    );
+  });
 
   it("精算の Step 3 済み下書きがあるときだけ編集シートに注意を表示する", async () => {
     setup({

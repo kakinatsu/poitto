@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import type { BudgetBox } from "../../domain/budget/budget-box";
-import { type BoxView, buildDashboard } from "../../domain/budget/dashboard";
+import { type BoxView, buildDashboard, type CycleTotal } from "../../domain/budget/dashboard";
 import { settlementTargetDate } from "../../domain/calendar/payday";
 import { PlainDate } from "../../domain/calendar/plain-date";
 import {
@@ -42,6 +42,7 @@ export type RecordExpenseInput = {
   /** null は今日（JST） */
   readonly occurredOn: PlainDate | null;
   readonly memo: NonEmptyText | null;
+  readonly fromSavings: boolean;
   readonly source: ExpenseSource;
 };
 
@@ -51,10 +52,11 @@ export type RecordedExpenseWithBox = {
   readonly expense: Expense;
   readonly budgetBoxId: BudgetBoxId;
   readonly boxes: readonly BoxView[];
+  readonly fromSavingsTotal: CycleTotal;
   readonly budgetBoxes: readonly BudgetBox[];
 };
 
-/** 支出を 1 件記録し、その枠の残りを添えて返す（POST /api/expenses、要件 §5.2） */
+/** 支出を 1 件記録し、その枠の残りと今月の貯金から出した額を添えて返す（POST /api/expenses、要件 §5.2） */
 export const recordExpense = (
   deps: RecordExpenseDeps,
   input: RecordExpenseInput,
@@ -92,7 +94,7 @@ export const recordExpense = (
     const expense = yield* newExpense(cycle, { ...input, category, occurredOn }, totals);
     const saved = await deps.expenses.insert(expense, now);
     const weekStart = PlainDate.later(PlainDate.weekStart(today), cycleStartedOn);
-    const [budgetBoxes, usage] = await Promise.all([
+    const [budgetBoxes, { usage, fromSavingsTotal }] = await Promise.all([
       deps.budgetBoxes.list(),
       deps.dashboard.loadUsage(cycle.id, today, weekStart),
     ]);
@@ -107,6 +109,7 @@ export const recordExpense = (
       expense: saved,
       budgetBoxId: category.budgetBoxId,
       boxes: view.boxes,
+      fromSavingsTotal,
       budgetBoxes,
     });
   });

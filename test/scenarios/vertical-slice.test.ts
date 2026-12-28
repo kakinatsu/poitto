@@ -94,6 +94,7 @@ describe("初回セットアップから支出の記録まで", () => {
         pointsUsed: 0,
         categoryId: 1,
         memo: "ランチ",
+        fromSavings: false,
         createdAt: "2026-12-10T03:30:00.000Z",
         source: "web",
       },
@@ -108,6 +109,7 @@ describe("初回セットアップから支出の記録まで", () => {
         overflowReceived: 0,
         dailyGuide: 1_111,
       },
+      fromSavingsTotal: 0,
     });
 
     const after = GetDashboardResponse.parse((await call("GET", "/api/dashboard")).body);
@@ -139,6 +141,7 @@ describe("初回セットアップから支出の記録まで", () => {
           dailyGuide: 1_111,
         },
       ],
+      fromSavingsTotal: 0,
       settlementDue: false,
     });
   });
@@ -187,6 +190,71 @@ describe("初回セットアップから支出の記録まで", () => {
       { carriedOver: 1_050, overflowToday: null },
       { cycleRemaining: 21_000, overflowReceived: 0 },
     ]);
+  });
+
+  it("貯金から出す印は枠の集計から除き、編集・削除で枠の残りと合計が追従する（Issue #182 例 1）", async () => {
+    const { call, clock } = await start();
+    clock.set(jst("2027-02-01T08:00")); // 月曜日。精算目安日は 2027-02-22
+    await call("POST", "/api/setup", { ...setUpBody, payday: 19, firstCycleOtherAmount: 21_000 });
+    await call("PUT", "/api/categories", {
+      categories: [category("昼ごはん", null, 1), category("ふるさと納税", null, 2)],
+    });
+    const dashboard = async () =>
+      GetDashboardResponse.parse((await call("GET", "/api/dashboard")).body);
+
+    // 2/1 に印なしで 10,000 円を記録（例 1：印なし）
+    const recorded = RecordExpenseResponse.parse(
+      (await call("POST", "/api/expenses", { amount: 10_000, categoryId: 2 })).body,
+    );
+    expect(recorded.expense.fromSavings).toBe(false);
+    expect(recorded.fromSavingsTotal).toBe(0);
+    expect(await dashboard()).toMatchObject({
+      fromSavingsTotal: 0,
+      boxes: [{ kind: "weekday" }, { weekRemaining: -3_000, cycleRemaining: 11_000 }],
+    });
+    clock.set(jst("2027-02-02T08:00"));
+    expect((await dashboard()).boxes[1]).toMatchObject({ dailyGuide: 550 });
+
+    // 印をオンへ編集（例 1：印あり）
+    const patched = await call("PATCH", `/api/expenses/${recorded.expense.id}`, {
+      fromSavings: true,
+    });
+    expect(patched.status).toBe(200);
+    expect(await dashboard()).toMatchObject({
+      fromSavingsTotal: 10_000,
+      boxes: [
+        { kind: "weekday" },
+        { weekRemaining: 7_000, cycleRemaining: 21_000, dailyGuide: 1_050 },
+      ],
+    });
+
+    // 昼ごはんカテゴリに印ありで大きな支出を記録しても、今日の残り・貯めた分・超過が変わらない
+    const lunchBefore = (await dashboard()).boxes;
+    const lunchSavings = RecordExpenseResponse.parse(
+      (
+        await call("POST", "/api/expenses", {
+          amount: 5_000,
+          categoryId: 1,
+          fromSavings: true,
+        })
+      ).body,
+    );
+    expect(lunchSavings.expense.fromSavings).toBe(true);
+    expect(lunchSavings.fromSavingsTotal).toBe(15_000);
+    const afterLunch = await dashboard();
+    expect(afterLunch.boxes).toEqual(lunchBefore);
+    expect(afterLunch.fromSavingsTotal).toBe(15_000);
+
+    // 印をオフに戻すと枠から引かれ、削除すると合計から消える
+    expect(
+      (await call("PATCH", `/api/expenses/${recorded.expense.id}`, { fromSavings: false })).status,
+    ).toBe(200);
+    expect(await dashboard()).toMatchObject({
+      fromSavingsTotal: 5_000,
+      boxes: [{ kind: "weekday" }, { weekRemaining: -3_000, cycleRemaining: 11_000 }],
+    });
+    expect((await call("DELETE", `/api/expenses/${lunchSavings.expense.id}`)).status).toBe(204);
+    expect((await dashboard()).fromSavingsTotal).toBe(0);
   });
 });
 

@@ -9,6 +9,7 @@ type Row = {
   readonly memo: string | null;
   readonly label: string;
   readonly shortcut: boolean;
+  readonly fromSavings: boolean;
   readonly onClick: () => void;
 };
 
@@ -32,6 +33,7 @@ export const RecordDay = ({
           <span className="flex min-w-0 flex-wrap items-center gap-1.5">
             <span className="min-w-0 break-words font-medium">{row.label}</span>
             {row.shortcut ? <Badge>SC</Badge> : null}
+            {row.fromSavings ? <Badge tone="primary">貯金から</Badge> : null}
           </span>
           {row.memo === null ? null : (
             <span className="break-words text-muted text-xs">{row.memo}</span>

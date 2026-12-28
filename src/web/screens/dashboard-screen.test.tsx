@@ -36,6 +36,7 @@ const dashboard = {
   cycleStartedOn: "2026-11-25",
   settlementTargetDate: "2026-12-25",
   boxes: [lunchBox, periodBox],
+  fromSavingsTotal: 0,
   settlementDue: false,
 };
 
@@ -59,10 +60,12 @@ describe("DashboardScreen（ホームとクイック記録シートの接続）"
               pointsUsed: 0,
               categoryId: 1,
               memo: null,
+              fromSavings: false,
               createdAt: "2026-12-10T09:00:00.000Z",
               source: "web",
             },
             box: { ...periodBox, weekRemaining: 10_800, cycleRemaining: 18_800 },
+            fromSavingsTotal: 0,
           },
           { status: 201 },
         ),
@@ -130,10 +133,12 @@ describe("DashboardScreen（ホームとクイック記録シートの接続）"
               pointsUsed: 200,
               categoryId: 1,
               memo: "電車代",
+              fromSavings: false,
               createdAt: "2026-12-10T09:00:00.000Z",
               source: "web",
             },
             box: { ...periodBox, weekRemaining: 11_150, cycleRemaining: 19_150 },
+            fromSavingsTotal: 0,
           },
           { status: 201 },
         ),
@@ -179,6 +184,62 @@ describe("DashboardScreen（ホームとクイック記録シートの接続）"
         categoryId: 1,
         occurredOn: "2026-12-08",
         memo: "電車代",
+      }),
+    );
+  });
+
+  it("貯金から出すをオンにして記録すると、トーストに「貯金から（今月）」の合計を出す", async () => {
+    const fetchExpense = vi.fn<typeof fetch>(() =>
+      Promise.resolve(
+        Response.json(
+          {
+            expense: {
+              id: 3,
+              occurredOn: dashboard.today,
+              amount: 10_000,
+              pointsUsed: 0,
+              categoryId: 1,
+              memo: null,
+              fromSavings: true,
+              createdAt: "2026-12-10T09:00:00.000Z",
+              source: "web",
+            },
+            box: periodBox,
+            fromSavingsTotal: 10_000,
+          },
+          { status: 201 },
+        ),
+      ),
+    );
+    vi.stubGlobal("fetch", fetchExpense);
+
+    render(
+      <DashboardScreen
+        dashboard={dashboard}
+        categories={[food]}
+        onRecorded={async () => {}}
+        onNavigate={() => {}}
+      />,
+    );
+
+    fireEvent.click(screen.getByRole("button", { name: "記録" }));
+    fireEvent.change(screen.getByRole("textbox", { name: "金額" }), {
+      target: { value: "10000" },
+    });
+    fireEvent.click(screen.getByRole("switch", { name: "貯金から出す" }));
+    expect(screen.getByText("精算で貯金口座から戻します")).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "記録する" }));
+
+    expect((await screen.findByRole("status")).textContent).toBe(
+      "記録 10,000円（食費）\n貯金から（今月） 10,000円",
+    );
+    expect(fetchExpense.mock.calls[0]?.[1]?.body).toBe(
+      JSON.stringify({
+        amount: 10_000,
+        categoryId: 1,
+        occurredOn: dashboard.today,
+        memo: "",
+        fromSavings: true,
       }),
     );
   });

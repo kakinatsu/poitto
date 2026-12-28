@@ -21,6 +21,7 @@ const sampleExpense = {
   pointsUsed: 100,
   categoryId: 2,
   memo: null,
+  fromSavings: false,
   source: "web",
 };
 
@@ -55,7 +56,7 @@ describe("RecordExpenseRequest（POST /api/expenses、要件 §5.2）", () => {
       categoryId: 1,
     });
   });
-  it("発生日・メモ・ポイントを受け付ける。メモは前後の空白を除く", () => {
+  it("発生日・メモ・ポイント・貯金から出す印を受け付ける。メモは前後の空白を除く", () => {
     expect(
       RecordExpenseRequest.parse({
         amount: 500,
@@ -63,6 +64,7 @@ describe("RecordExpenseRequest（POST /api/expenses、要件 §5.2）", () => {
         categoryId: 1,
         occurredOn: "2026-12-06",
         memo: " 昼ごはん ",
+        fromSavings: true,
       }),
     ).toEqual({
       amount: 500,
@@ -70,6 +72,7 @@ describe("RecordExpenseRequest（POST /api/expenses、要件 §5.2）", () => {
       categoryId: 1,
       occurredOn: "2026-12-06",
       memo: "昼ごはん",
+      fromSavings: true,
     });
   });
   it("空のメモは null にそろえる", () => {
@@ -103,6 +106,8 @@ describe("RecordExpenseRequest（POST /api/expenses、要件 §5.2）", () => {
     ["occurredOn", null],
     ["memo", 1],
     ["pointsUsed", null],
+    ["fromSavings", 1],
+    ["fromSavings", null],
   ])("%s が %j なら拒む", (key, value) => {
     expect(RecordExpenseRequest.safeParse({ amount: 1, categoryId: 1, [key]: value }).success).toBe(
       false,
@@ -127,6 +132,7 @@ describe("EditExpenseRequest（PATCH /api/expenses/:id）", () => {
     expect(EditExpenseRequest.parse({ occurredOn: "2026-12-01" })).toEqual({
       occurredOn: "2026-12-01",
     });
+    expect(EditExpenseRequest.parse({ fromSavings: true })).toEqual({ fromSavings: true });
   });
   it("片方だけの 0 は受け付け、1 回の要求で両方 0 にするのは拒む", () => {
     expect(EditExpenseRequest.safeParse({ amount: 0 }).success).toBe(true);
@@ -148,6 +154,7 @@ describe("EditExpenseRequest（PATCH /api/expenses/:id）", () => {
     expect(EditExpenseRequest.safeParse({ categoryId: 0 }).success).toBe(false);
     expect(EditExpenseRequest.safeParse({ paymentKind: "debit" }).success).toBe(false);
     expect(EditExpenseRequest.safeParse({ occurredOn: "1899-12-31" }).success).toBe(false);
+    expect(EditExpenseRequest.safeParse({ fromSavings: "true" }).success).toBe(false);
   });
 });
 
@@ -158,12 +165,33 @@ describe("Expense・ListExpensesResponse・RecordExpenseResponse・ExpenseParams
     expect(ListExpensesResponse.parse({ expenses: [sampleExpense] })).toEqual({
       expenses: [sampleExpense],
     });
-    expect(RecordExpenseResponse.parse({ expense: sampleExpense, box: sampleBox })).toEqual({
+    expect(
+      RecordExpenseResponse.parse({
+        expense: sampleExpense,
+        box: sampleBox,
+        fromSavingsTotal: 10_000,
+      }),
+    ).toEqual({
       expense: sampleExpense,
       box: sampleBox,
+      fromSavingsTotal: 10_000,
     });
     expect(Expense.safeParse(omit(sampleExpense, "pointsUsed")).success).toBe(false);
+    expect(Expense.safeParse(omit(sampleExpense, "fromSavings")).success).toBe(false);
     expect(RecordExpenseResponse.safeParse({ expense: sampleExpense }).success).toBe(false);
+    expect(
+      RecordExpenseResponse.safeParse({
+        expense: sampleExpense,
+        box: sampleBox,
+      }).success,
+    ).toBe(false);
+    expect(
+      RecordExpenseResponse.safeParse({
+        expense: sampleExpense,
+        box: sampleBox,
+        fromSavingsTotal: -1,
+      }).success,
+    ).toBe(false);
   });
   it("パスパラメータは 1 以上の 10 進数文字列", () => {
     expect(ExpenseParams.parse({ id: "12" })).toEqual({ id: 12 });

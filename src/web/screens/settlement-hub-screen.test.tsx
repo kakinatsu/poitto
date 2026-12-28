@@ -39,12 +39,14 @@ const makeSettlement = (id: number, checkedAt: string | null = null) => ({
     previousOutflow: 0,
     expectedNetBalance: 120_000,
     unrecordedAmount: 2000,
+    fromSavingsTotal: 0,
     flowSweep: 50_000,
     mainRequired: 70_000,
     totalSweep: 60_000,
     debitRefill: 32_000,
     mainRemaining: 30_000,
     sweepReduction: 0,
+    savingsNet: 42_000,
     allocation: { kind: "surplus" as const, extraRepayment: 18_000, savings: 42_000 },
   },
   transfers: [
@@ -91,7 +93,9 @@ describe("SettlementHubScreen（精算ハブ＆履歴画面の結合確認）", 
           );
         }
         if (url.endsWith("/api/settlements")) {
-          return Promise.resolve(Response.json({ settlements: [makeSettlement(10, checkedAt)] }));
+          return Promise.resolve(
+            Response.json({ settlements: [makeSettlement(10, checkedAt)], fromSavingsTotal: 0 }),
+          );
         }
         if (url.endsWith("/api/settlements/10/transfers/101") && init?.method === "PATCH") {
           checkedAt = "2026-12-26T01:00:00.000Z";
@@ -172,7 +176,9 @@ describe("SettlementHubScreen（精算ハブ＆履歴画面の結合確認）", 
           return Promise.resolve(Response.json(makeDraft(2)));
         }
         if (url.endsWith("/api/settlements")) {
-          return Promise.resolve(Response.json({ settlements: [makeSettlement(10, null)] }));
+          return Promise.resolve(
+            Response.json({ settlements: [makeSettlement(10, null)], fromSavingsTotal: 0 }),
+          );
         }
         if (url.endsWith("/api/settlements/latest/undo") && init?.method === "POST") {
           return Promise.resolve(

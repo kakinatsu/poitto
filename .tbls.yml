@@ -108,6 +108,7 @@ comments:
       points_used: 使ったポイント［要件 §5.2］
       category_id: カテゴリ［要件 §5.2］
       memo: 用途メモ［要件 §5.2・§5.7］
+      from_savings: 貯金口座が負担する支出か（0／1）。1 なら予算の枠から除き、精算で貯金口座から戻す［要件 §5.2・§6］
       source: 登録経路（web／shortcut）
       client_request_id: ショートカットの二重送信を弾くための ID［仮定 A4］
 

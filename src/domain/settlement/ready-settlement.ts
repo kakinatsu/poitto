@@ -32,8 +32,12 @@ import { needsUnrecordedConfirmation } from "./unrecorded";
 /** 確定の検証に使う、下書きの外の値（domain-design §3.5） */
 export type CompletionContext = {
   readonly cycle: OpenCycle;
-  /** 今のサイクルの支出合計 */
-  readonly current: { readonly cycleId: CycleId; readonly expenseTotal: CycleTotal };
+  /** 今のサイクルの支出合計と、そのうち貯金から出した額 */
+  readonly current: {
+    readonly cycleId: CycleId;
+    readonly expenseTotal: CycleTotal;
+    readonly fromSavingsTotal: CycleTotal;
+  };
   /** 残高を写すべきカード（アーカイブしていないもの） */
   readonly activeCards: readonly CardId[];
   /** 前回の外への振替（schema §5.4）。初回は 0 */
@@ -89,6 +93,7 @@ type ReadyFields = {
   readonly costLines: readonly ConfirmedCostLine[];
   readonly costTotal: BoundedYen;
   readonly expenseTotal: CycleTotal;
+  readonly fromSavingsTotal: CycleTotal;
   readonly openingNetBalance: SignedBoundedYen;
   readonly previousOutflow: SignedBoundedYen;
   readonly balances: Balances;
@@ -117,6 +122,8 @@ export class ReadySettlement {
   readonly costTotal: BoundedYen;
   /** 当サイクルの支出合計 */
   readonly expenseTotal: CycleTotal;
+  /** 当サイクルの、貯金から出す印を付けた支出の合計 */
+  readonly fromSavingsTotal: CycleTotal;
   /** 前回の正味残高 */
   readonly openingNetBalance: SignedBoundedYen;
   readonly previousOutflow: SignedBoundedYen;
@@ -144,6 +151,7 @@ export class ReadySettlement {
     this.costLines = fields.costLines;
     this.costTotal = fields.costTotal;
     this.expenseTotal = fields.expenseTotal;
+    this.fromSavingsTotal = fields.fromSavingsTotal;
     this.openingNetBalance = fields.openingNetBalance;
     this.previousOutflow = fields.previousOutflow;
     this.balances = fields.balances;
@@ -197,6 +205,7 @@ export class ReadySettlement {
         extraIncome: draft.extraIncome,
         ...costs.value,
         expenseTotal: context.current.expenseTotal,
+        fromSavingsTotal: context.current.fromSavingsTotal,
         openingNetBalance: cycle.openingNetBalance,
         previousOutflow: context.previousOutflow,
         balances: balances.value.balances,

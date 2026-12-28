@@ -112,6 +112,8 @@ type Props = {
     readonly totalSweep: number;
     readonly nextVariableBudget: number;
     readonly mainRemaining: number;
+    readonly fromSavingsTotal: number;
+    readonly savingsNet: number;
     readonly allocation: SweepAllocationView;
     readonly transfers: readonly ChecklistTransferItem[];
     readonly checkingTransferId: number | null;

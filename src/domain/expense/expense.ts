@@ -21,6 +21,7 @@ export type Expense = {
   readonly spent: SpentAmount;
   readonly categoryId: CategoryId;
   readonly memo: NonEmptyText | null;
+  readonly fromSavings: boolean;
   readonly source: ExpenseSource;
 };
 
@@ -33,6 +34,7 @@ export type ExpenseEntry = {
   readonly category: Category;
   readonly occurredOn: PlainDate;
   readonly memo: NonEmptyText | null;
+  readonly fromSavings: boolean;
   readonly source: ExpenseSource;
 };
 
@@ -74,6 +76,7 @@ export const newExpense = (
     spent: entry.spent,
     categoryId: entry.category.id,
     memo: entry.memo,
+    fromSavings: entry.fromSavings,
     source: entry.source,
   });
 };

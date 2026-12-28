@@ -31,6 +31,7 @@ export const recordRepository = (db: Database): RecordRepository => ({
           : {}),
         ...(patch.categoryId !== undefined ? { categoryId: patch.categoryId } : {}),
         ...(patch.memo !== undefined ? { memo: patch.memo } : {}),
+        ...(patch.fromSavings !== undefined ? { fromSavings: Number(patch.fromSavings) } : {}),
         updatedAt: writeInstant(now),
       })
       .where(and(eq(expenses.id, id), eq(expenses.cycleId, cycle.id)))

@@ -4,7 +4,11 @@ import { formatSignedYen, formatYen } from "../format/yen";
 import { Badge, Banner } from "./feedback";
 import { Card } from "./parts";
 import type { CostGroupLabelKey } from "./settlement-steps-view";
-import { type SweepAllocationView, sweepTone } from "./settlement-summary-view";
+import {
+  SavingsBreakdownRows,
+  type SweepAllocationView,
+  sweepTone,
+} from "./settlement-summary-view";
 import { type ChecklistTransferItem, SettlementTransferList } from "./settlement-transfer-list";
 import { FocusShell } from "./shell";
 
@@ -57,6 +61,8 @@ export type SettlementDetailViewData = {
     readonly totalSweep: number;
     readonly mainRequired: number;
     readonly mainRemaining: number;
+    readonly fromSavingsTotal: number;
+    readonly savingsNet: number;
     readonly allocation: SweepAllocationView;
   };
   readonly transfers: readonly ChecklistTransferItem[];
@@ -156,9 +162,16 @@ export const SettlementDetailView = (props: Props) => {
         </p>
 
         {settlement.result.allocation.kind === "deficit" ? (
-          <p className="rounded-control bg-danger-soft p-3 text-danger text-xs tabular-nums">
-            {`来月枠は削らず貯金口座から補填しました（補填額 ${formatYen(settlement.result.allocation.shortfall)}）。`}
-          </p>
+          <>
+            <p className="rounded-control bg-danger-soft p-3 text-danger text-xs tabular-nums">
+              {`来月枠は削らず貯金口座から補填しました（補填額 ${formatYen(settlement.result.allocation.shortfall)}）。`}
+            </p>
+            <SavingsBreakdownRows
+              allocation={settlement.result.allocation}
+              fromSavingsTotal={settlement.result.fromSavingsTotal}
+              savingsNet={settlement.result.savingsNet}
+            />
+          </>
         ) : (
           <dl className="flex flex-col gap-1.5 border-t border-border pt-3 text-sm">
             {extraRepayTransfer !== undefined || settlement.result.allocation.extraRepayment > 0 ? (
@@ -173,12 +186,35 @@ export const SettlementDetailView = (props: Props) => {
                 </dd>
               </div>
             ) : null}
-            <div className="flex min-w-0 items-baseline justify-between gap-2">
-              <dt className="text-muted">貯金</dt>
-              <dd className="font-bold text-text tabular-nums">
-                {formatYen(settlement.result.allocation.savings)}
-              </dd>
-            </div>
+            {settlement.result.fromSavingsTotal > 0 ? (
+              <>
+                <div className="flex min-w-0 items-baseline justify-between gap-2">
+                  <dt className="text-muted">貯金へ回す額</dt>
+                  <dd className="shrink-0 font-bold text-text tabular-nums">
+                    {formatYen(settlement.result.allocation.savings)}
+                  </dd>
+                </div>
+                <div className="flex min-w-0 items-baseline justify-between gap-2">
+                  <dt className="text-muted">貯金から出した額</dt>
+                  <dd className="shrink-0 font-bold text-text tabular-nums">
+                    {formatYen(settlement.result.fromSavingsTotal)}
+                  </dd>
+                </div>
+                <div className="flex min-w-0 items-baseline justify-between gap-2">
+                  <dt className="text-muted">差し引き</dt>
+                  <dd className="shrink-0 font-bold text-text tabular-nums">
+                    {formatSignedYen(settlement.result.savingsNet)}
+                  </dd>
+                </div>
+              </>
+            ) : (
+              <div className="flex min-w-0 items-baseline justify-between gap-2">
+                <dt className="text-muted">貯金</dt>
+                <dd className="font-bold text-text tabular-nums">
+                  {formatYen(settlement.result.allocation.savings)}
+                </dd>
+              </div>
+            )}
           </dl>
         )}
       </Card>
@@ -199,6 +235,7 @@ export const SettlementDetailView = (props: Props) => {
         <SettlementTransferList
           mode="checklist"
           transfers={settlement.transfers}
+          isDeficit={settlement.result.allocation.kind === "deficit"}
           checkingTransferId={props.checkingTransferId}
           onToggle={props.onToggleTransfer}
         />

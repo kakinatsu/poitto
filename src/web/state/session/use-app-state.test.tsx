@@ -34,6 +34,7 @@ const makeDashboard = (cycleRemaining: number) => ({
       dailyGuide: 1_000,
     },
   ],
+  fromSavingsTotal: 0,
   settlementDue: false,
 });
 

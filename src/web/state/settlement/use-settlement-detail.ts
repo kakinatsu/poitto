@@ -117,7 +117,7 @@ export const useSettlementDetail = ({ settlementId, onNavigate, onNotSetUp }: Pa
       (current) =>
         current !== undefined && current.kind === "ok"
           ? {
-              kind: "ok",
+              ...current,
               settlements: replaceTransferInList(current.settlements, settlementId, result.value),
             }
           : current,

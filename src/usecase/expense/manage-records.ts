@@ -17,6 +17,7 @@ export type ExpensePatch = {
   readonly pointsUsed?: BoundedYen;
   readonly categoryId?: CategoryId;
   readonly memo?: NonEmptyText | null;
+  readonly fromSavings?: boolean;
 };
 
 const missing = (resource: "expense") => ({ type: "RecordNotFound", resource }) as const;
@@ -58,6 +59,7 @@ export const editExpense = (deps: RecordDeps, id: Expense["id"], patch: ExpenseP
         ...(patch.occurredOn !== undefined ? { occurredOn: date } : {}),
         ...(patch.categoryId !== undefined ? { categoryId: patch.categoryId } : {}),
         ...(patch.memo !== undefined ? { memo: patch.memo } : {}),
+        ...(patch.fromSavings !== undefined ? { fromSavings: patch.fromSavings } : {}),
         spent,
       },
       now,

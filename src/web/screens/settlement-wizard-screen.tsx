@@ -107,6 +107,8 @@ export const SettlementWizardScreen = ({ onAppStateChanged, onNavigate }: Props)
                 sweepReduction: preview.result.sweepReduction,
                 mainRemaining: preview.result.mainRemaining,
                 mainRequired: preview.result.mainRequired,
+                fromSavingsTotal: preview.result.fromSavingsTotal,
+                savingsNet: preview.result.savingsNet,
                 allocation: preview.result.allocation,
                 transfers: preview.result.transfers,
               }
@@ -122,6 +124,8 @@ export const SettlementWizardScreen = ({ onAppStateChanged, onNavigate }: Props)
               totalSweep: completed.result.totalSweep,
               nextVariableBudget: completed.input.nextVariableBudget,
               mainRemaining: completed.result.mainRemaining,
+              fromSavingsTotal: completed.result.fromSavingsTotal,
+              savingsNet: completed.result.savingsNet,
               allocation: completed.result.allocation,
               transfers: completed.transfers,
               checkingTransferId: wizard.checkingTransferId,

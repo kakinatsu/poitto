@@ -76,6 +76,7 @@ export const SettlementHubScreen = ({
           settlementDue={settlementDue}
           settlementNotice={settlementDue || hub.state.hasUncheckedLatestTransfer}
           draftStep={hub.state.draftStep}
+          fromSavingsTotal={hub.state.fromSavingsTotal}
           latest={latest}
           history={history}
           checkingTransferId={hub.checkingTransferId}

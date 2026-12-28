@@ -25,6 +25,7 @@ export type SettlementHubState =
       readonly kind: "ready";
       readonly draftStep: number | null;
       readonly settlements: readonly CompletedSettlementData[];
+      readonly fromSavingsTotal: number;
       readonly latest: CompletedSettlementData | null;
       readonly hasUncheckedLatestTransfer: boolean;
     };
@@ -56,6 +57,7 @@ const deriveHubState = (
     kind: "ready",
     draftStep: draftResult.draft?.currentStep ?? null,
     settlements: settlementsResult.settlements,
+    fromSavingsTotal: settlementsResult.fromSavingsTotal,
     latest,
     hasUncheckedLatestTransfer:
       latest?.transfers.some((transfer) => transfer.checkedAt === null) ?? false,
@@ -147,7 +149,7 @@ export const useSettlementHub = ({ onAppStateChanged, onNavigate, onNotSetUp }: 
       (current) =>
         current !== undefined && current.kind === "ok"
           ? {
-              kind: "ok",
+              ...current,
               settlements: replaceTransferInList(current.settlements, settlementId, result.value),
             }
           : current,
@@ -194,7 +196,7 @@ export const useSettlementHub = ({ onAppStateChanged, onNavigate, onNotSetUp }: 
     await mutateSettlements(
       (current) =>
         current !== undefined && current.kind === "ok"
-          ? { kind: "ok", settlements: current.settlements.slice(1) }
+          ? { ...current, settlements: current.settlements.slice(1) }
           : current,
       { revalidate: false },
     );

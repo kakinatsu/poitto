@@ -15,12 +15,14 @@ const row = (
   amount: number,
   points = 0,
   memo: string | null = null,
+  fromSavings = false,
 ): StatementRow => ({
   id: Id.of<"Expense">(id).unwrap(),
   date: day,
   category: NonEmptyText.of(category).unwrap(),
   memo: memo === null ? null : NonEmptyText.of(memo).unwrap(),
   spent: spentAmount(Yen.bounded(amount).unwrap(), Yen.bounded(points).unwrap()).unwrap(),
+  fromSavings,
 });
 
 describe("renderStatement（明細の出力。要件 §5.7、domain-design §4.5）", () => {
@@ -45,6 +47,41 @@ describe("renderStatement（明細の出力。要件 §5.7、domain-design §4.5
 - 記録漏れ：2,000円`);
   });
 
+  it("貯金から出す印を付けた明細は「貯金から」を添え、カテゴリ別合計・総合計から除いて別見出しに出す", () => {
+    const rows = [
+      row(1, date(2026, 12, 10), "食費", 12_000),
+      row(2, date(2026, 12, 11), "特別費", 10_000, 0, "ふるさと納税", true),
+      row(3, date(2026, 12, 12), "外食", 3_000, 500, "旅行", true),
+      row(4, date(2026, 12, 12), "外食", 0, 500, "全額ポイント", true),
+    ];
+    expect(renderStatement(rows, Yen.of(2_000).unwrap())).toBe(`## 支出明細
+- 2026-12-10 | 食費 |  | 12,000円
+- 2026-12-11 | 特別費 | ふるさと納税 | 10,000円（貯金から）
+- 2026-12-12 | 外食 | 旅行 | 3,000円（元 3,500円、ポイント 500、貯金から）
+- 2026-12-12 | 外食 | 全額ポイント | 0円（元 500円、ポイント 500、貯金から）
+
+## カテゴリ別合計
+- 食費：12,000円
+
+総合計：12,000円
+
+## 調整分
+- 記録漏れ：2,000円
+
+## 貯金から出した額
+- 合計：13,000円`);
+  });
+
+  it("印を付けた支出の合計が 0 円（全額ポイント払いのみ）なら、貯金から出した額の見出しを出さない", () => {
+    const output = renderStatement([row(1, date(2026, 12, 10), "食費", 0, 500, null, true)], null);
+    expect(output).toBe(`## 支出明細
+- 2026-12-10 | 食費 |  | 0円（元 500円、ポイント 500、貯金から）
+
+## カテゴリ別合計
+
+総合計：0円`);
+  });
+
   it("精算していないサイクルと、記録漏れ 0 円では調整分を出さない。マイナスはそのまま出す", () => {
     const empty = "## 支出明細\n\n## カテゴリ別合計\n\n総合計：0円";
     expect(renderStatement([], null)).toBe(empty);
@@ -67,12 +104,22 @@ describe("renderStatement（明細の出力。要件 §5.7、domain-design §4.5
       fc.constantFrom("食費", "外食", "日用品"),
       fc.nat(100_000),
       fc.nat(1_000),
+      fc.boolean(),
     )
     .filter(([, , , amount, points]) => amount + points > 0)
-    .map(([id, d, c, amount, points]) =>
-      row(id, PlainDate.addDays(date(2026, 12, 1), d).unwrap(), c, amount, points),
+    .map(([id, d, c, amount, points, fromSavings]) =>
+      row(
+        id,
+        PlainDate.addDays(date(2026, 12, 1), d).unwrap(),
+        c,
+        amount,
+        points,
+        null,
+        fromSavings,
+      ),
     );
   const totalLine = (s: string) => s.split("\n").find((line) => line.startsWith("総合計"));
+  const fromSavingsLine = (s: string) => s.split("\n").find((line) => line.startsWith("- 合計："));
   const categoryLines = (s: string) => {
     const lines = s.split("\n");
     const from = lines.indexOf("## カテゴリ別合計") + 1;
@@ -80,7 +127,7 @@ describe("renderStatement（明細の出力。要件 §5.7、domain-design §4.5
   };
   const number = (line: string) => Number(line.replaceAll(/[^0-9-]/gu, ""));
 
-  it("カテゴリ別の合計の和が、調整分を含まない総合計と一致する", () => {
+  it("カテゴリ別の合計の和が総合計と一致し、総合計 ＋ 調整分 ＝ 変動費の実績合計になる", () => {
     fc.assert(
       fc.property(
         fc.array(arbRow, { maxLength: 10 }),
@@ -91,8 +138,19 @@ describe("renderStatement（明細の出力。要件 §5.7、domain-design §4.5
             (t, line) => t + number(line.split("：")[1] ?? ""),
             0,
           );
-          expect(number(totalLine(s) ?? "")).toBe(sum);
-          expect(sum).toBe(rows.reduce((t, r) => t + r.spent.amount, 0));
+          const grandTotal = number(totalLine(s) ?? "");
+          const expenseTotal = rows.reduce((t, r) => t + r.spent.amount, 0);
+          const fromSavingsTotal = rows
+            .filter((r) => r.fromSavings)
+            .reduce((t, r) => t + r.spent.amount, 0);
+          const variableActualTotal = expenseTotal - fromSavingsTotal + adj;
+          expect(grandTotal).toBe(sum);
+          expect(grandTotal + adj).toBe(variableActualTotal);
+          if (fromSavingsTotal > 0) {
+            expect(number(fromSavingsLine(s)?.split("：")[1] ?? "")).toBe(fromSavingsTotal);
+          } else {
+            expect(fromSavingsLine(s)).toBeUndefined();
+          }
         },
       ),
     );

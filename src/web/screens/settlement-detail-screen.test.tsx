@@ -51,12 +51,14 @@ const makeDetailSettlement = (checkedAt: string | null = null) => ({
     previousOutflow: 0,
     expectedNetBalance: 120_000,
     unrecordedAmount: 2000,
+    fromSavingsTotal: 0,
     flowSweep: 50_000,
     mainRequired: 70_000,
     totalSweep: 58_500,
     debitRefill: 32_000,
     mainRemaining: 30_000,
     sweepReduction: 0,
+    savingsNet: 58_500,
     allocation: { kind: "surplus" as const, extraRepayment: 0, savings: 58_500 },
   },
   transfers: [{ id: 701, kind: "debit_refill" as const, amount: 32_000, checkedAt }],
@@ -72,7 +74,12 @@ describe("SettlementDetailScreen（精算詳細画面の結合確認）", () => 
       vi.fn<typeof fetch>((input, init) => {
         const url = requestUrl(input);
         if (url.endsWith("/api/settlements")) {
-          return Promise.resolve(Response.json({ settlements: [makeDetailSettlement(checkedAt)] }));
+          return Promise.resolve(
+            Response.json({
+              settlements: [makeDetailSettlement(checkedAt)],
+              fromSavingsTotal: 0,
+            }),
+          );
         }
         if (url.endsWith("/api/settlements/7/transfers/701") && init?.method === "PATCH") {
           checkedAt = "2026-12-26T00:00:00.000Z";
@@ -119,7 +126,9 @@ describe("SettlementDetailScreen（精算詳細画面の結合確認）", () => 
     vi.stubGlobal(
       "fetch",
       vi.fn<typeof fetch>(() =>
-        Promise.resolve(Response.json({ settlements: [makeDetailSettlement()] })),
+        Promise.resolve(
+          Response.json({ settlements: [makeDetailSettlement()], fromSavingsTotal: 0 }),
+        ),
       ),
     );
 
@@ -154,7 +163,9 @@ describe("SettlementDetailScreen（精算詳細画面の結合確認）", () => 
           );
         }
         if (url.endsWith("/api/settlements")) {
-          return Promise.resolve(Response.json({ settlements: [makeDetailSettlement()] }));
+          return Promise.resolve(
+            Response.json({ settlements: [makeDetailSettlement()], fromSavingsTotal: 0 }),
+          );
         }
         if (url.includes("/transfers/") && init?.method === "PATCH") {
           return patchError === "not_found"

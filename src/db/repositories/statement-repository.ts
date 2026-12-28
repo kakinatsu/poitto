@@ -4,6 +4,7 @@ import type { StatementData, StatementRepository } from "../../usecase/ports";
 import type { Database } from "../client";
 import {
   readDate,
+  readFlag,
   readId,
   readInputAmount,
   readOptionalText,
@@ -25,6 +26,7 @@ export const statementRepository = (db: Database): StatementRepository => ({
           memo: expenses.memo,
           amount: expenses.amount,
           pointsUsed: expenses.pointsUsed,
+          fromSavings: expenses.fromSavings,
         })
         .from(expenses)
         .innerJoin(categories, eq(categories.id, expenses.categoryId))
@@ -52,6 +54,7 @@ export const statementRepository = (db: Database): StatementRepository => ({
           ),
           "expenses.spent",
         ),
+        fromSavings: readFlag(row.fromSavings, "expenses.from_savings"),
       })),
       adjustment:
         typeof rawAdjustment === "number"

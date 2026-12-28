@@ -87,3 +87,41 @@ it("認証済み GET で選択サイクルの明細と精算調整を取得す�
     body: { markdown: `${markdown}\n\n## 調整分\n- 記録漏れ：-20円` },
   });
 });
+
+it("貯金から出した支出は明細に添え、カテゴリ別・総合計から除き別見出しで出す", async () => {
+  const key = await createKey("k2");
+  const { app } = buildApp(key);
+  const call = caller(app, await accessToken(key));
+  await call("POST", "/api/setup", {
+    payday: 25,
+    defaultSalary: 50_000,
+    lunchDailyAmount: 0,
+    otherCycleAmount: 20_000,
+    firstCycleOtherAmount: 20_000,
+    balances: { main: 0, debit: 20_000, suica: 0, paypay: 0, cash: 0, cards: [] },
+  });
+  await call("PUT", "/api/categories", {
+    categories: [{ id: null, name: "食費", budgetBoxId: 2, archived: false }],
+  });
+  await call("POST", "/api/expenses", { categoryId: 1, amount: 300, memo: "朝" });
+  await call("POST", "/api/expenses", {
+    categoryId: 1,
+    amount: 2_000,
+    pointsUsed: 500,
+    memo: "旅行土産",
+    fromSavings: true,
+  });
+  const res = await call("GET", "/api/statement?cycleId=1");
+  expect(res.status).toBe(200);
+  expect(StatementResponse.parse(res.body).markdown).toBe(`## 支出明細
+- 2026-12-10 | 食費 | 朝 | 300円
+- 2026-12-10 | 食費 | 旅行土産 | 2,000円（元 2,500円、ポイント 500、貯金から）
+
+## カテゴリ別合計
+- 食費：300円
+
+総合計：300円
+
+## 貯金から出した額
+- 合計：2,000円`);
+});

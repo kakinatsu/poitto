@@ -34,6 +34,7 @@ type Props = {
   readonly cycleStartedOn: string;
   readonly settlementTargetDate: string;
   readonly boxes: readonly DashboardBoxView[];
+  readonly fromSavingsTotal: number;
   readonly settlementDue: boolean;
   readonly onNavigateTab: (tab: NavTab) => void;
   readonly onOpenQuickRecord: () => void;
@@ -167,6 +168,12 @@ export const DashboardView = (props: Props) => {
         ) : null}
 
         {props.boxes.map((box) => renderBoxCard(box, weekdayBoxNames(props.boxes)))}
+
+        {props.fromSavingsTotal > 0 ? (
+          <Card variant="subtle">
+            {renderAmountRow("貯金から出した額（今月）", props.fromSavingsTotal)}
+          </Card>
+        ) : null}
 
         <p className="text-muted text-sm tabular-nums">{`精算目安：${shortTarget}`}</p>
       </AppShell>

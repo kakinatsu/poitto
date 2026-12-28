@@ -1,8 +1,9 @@
-import { eq, sql } from "drizzle-orm";
+import { and, eq, sql } from "drizzle-orm";
 import type { BoxUsage } from "../../domain/budget/dashboard";
 import type { BudgetBoxId } from "../../domain/ids";
 import type { DashboardRepository } from "../../usecase/ports";
 import type { Database } from "../client";
+import { onlyRow } from "../client";
 import { readBounded, readDate, readId, writeDate } from "../column-codec";
 import { categories, expenses } from "../schema";
 
@@ -10,6 +11,7 @@ export const dashboardRepository = (db: Database): DashboardRepository => ({
   async loadUsage(cycleId, today, weekStart) {
     const todayIso = writeDate(today);
     const weekStartIso = writeDate(weekStart);
+    const regularInCycle = and(eq(expenses.cycleId, cycleId), eq(expenses.fromSavings, 0));
     const totalsQuery = db
       .select({
         budgetBoxId: categories.budgetBoxId,
@@ -19,7 +21,7 @@ export const dashboardRepository = (db: Database): DashboardRepository => ({
       })
       .from(expenses)
       .innerJoin(categories, eq(categories.id, expenses.categoryId))
-      .where(eq(expenses.cycleId, cycleId))
+      .where(regularInCycle)
       .groupBy(categories.budgetBoxId);
     const byDateQuery = db
       .select({
@@ -29,10 +31,18 @@ export const dashboardRepository = (db: Database): DashboardRepository => ({
       })
       .from(expenses)
       .innerJoin(categories, eq(categories.id, expenses.categoryId))
-      .where(eq(expenses.cycleId, cycleId))
+      .where(regularInCycle)
       .groupBy(categories.budgetBoxId, expenses.occurredOn);
-    // 2 つの集計の間に支出が増えて食い違わないよう、同じバッチで読む
-    const [rows, dateRows] = await db.batch([totalsQuery, byDateQuery]);
+    const fromSavingsQuery = db
+      .select({ total: sql<number>`coalesce(sum(${expenses.amount}), 0)` })
+      .from(expenses)
+      .where(and(eq(expenses.cycleId, cycleId), eq(expenses.fromSavings, 1)));
+    // 3 つの集計の間に支出が増えて食い違わないよう、同じバッチで読む
+    const [rows, dateRows, fromSavingsRows] = await db.batch([
+      totalsQuery,
+      byDateQuery,
+      fromSavingsQuery,
+    ]);
     const usage = new Map<BudgetBoxId, BoxUsage>();
     for (const row of rows) {
       usage.set(readId<"BudgetBox">(row.budgetBoxId, "categories.budget_box_id"), {
@@ -49,6 +59,10 @@ export const dashboardRepository = (db: Database): DashboardRepository => ({
         ),
       });
     }
-    return usage;
+    const fromSavingsTotal = readBounded(
+      onlyRow(fromSavingsRows, "fromSavingsTotal").total,
+      "expenses.amount",
+    );
+    return { usage, fromSavingsTotal };
   },
 });

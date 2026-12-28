@@ -21,7 +21,8 @@ describe("buildTransfers（要件 §5.3-5）", () => {
       buildTransfers(
         {
           debitRefill: y(0),
-          allocation: { kind: "surplus", extraRepayment: nn(0), savings: nn(100) },
+          extraRepayment: nn(0),
+          savingsNet: y(100),
         },
         savingsOnly,
       ),
@@ -33,7 +34,8 @@ describe("buildTransfers（要件 §5.3-5）", () => {
       buildTransfers(
         {
           debitRefill: y(1),
-          allocation: { kind: "surplus", extraRepayment: nn(0), savings: nn(0) },
+          extraRepayment: nn(0),
+          savingsNet: y(0),
         },
         ratio30,
       ),
@@ -42,7 +44,8 @@ describe("buildTransfers（要件 §5.3-5）", () => {
       buildTransfers(
         {
           debitRefill: y(-1),
-          allocation: { kind: "surplus", extraRepayment: nn(5), savings: nn(0) },
+          extraRepayment: nn(5),
+          savingsNet: y(0),
         },
         fixed(5),
       ),
@@ -57,11 +60,38 @@ describe("buildTransfers（要件 §5.3-5）", () => {
       buildTransfers(
         {
           debitRefill: y(0),
-          allocation: { kind: "surplus", extraRepayment: nn(5), savings: nn(1) },
+          extraRepayment: nn(5),
+          savingsNet: y(1),
         },
         savingsOnly,
       ),
     ).toEqual([{ kind: "savings", amount: 1 }]);
+  });
+
+  it("貯金口座との差し引きが負なら貯金口座からの振替になり、0 なら省く", () => {
+    expect(
+      buildTransfers(
+        {
+          debitRefill: y(0),
+          extraRepayment: nn(20_000),
+          savingsNet: y(-60_000),
+        },
+        fixed(20_000),
+      ),
+    ).toEqual([
+      { kind: "extra_repayment", label: "借り入れ", amount: 20_000 },
+      { kind: "savings_withdrawal", amount: 60_000 },
+    ]);
+    expect(
+      buildTransfers(
+        {
+          debitRefill: y(0),
+          extraRepayment: nn(20_000),
+          savingsNet: y(0),
+        },
+        fixed(20_000),
+      ),
+    ).toEqual([{ kind: "extra_repayment", label: "借り入れ", amount: 20_000 }]);
   });
 
   it("どんな額とルールでも、0 円の振替は無い。赤字なら補填があり、追加返済・貯金は無い", () => {
@@ -74,10 +104,18 @@ describe("buildTransfers（要件 §5.3-5）", () => {
       fc.property(
         fc.integer({ min: -100_000_000, max: 100_000_000 }),
         fc.integer({ min: -1_000_000_000, max: 1_000_000_000 }),
+        fc.integer({ min: 0, max: 1_000_000_000 }),
         arbRule,
-        (refill, total, rule) => {
+        (refill, total, fromSavings, rule) => {
+          const allocation = allocate(y(total), rule);
+          const extraRepayment =
+            allocation.kind === "surplus" ? allocation.extraRepayment : Yen.zero;
+          const savingsNet =
+            allocation.kind === "surplus"
+              ? Yen.subNonNegative(allocation.savings, nn(fromSavings))
+              : y(total - fromSavings);
           const transfers = buildTransfers(
-            { debitRefill: y(refill), allocation: allocate(y(total), rule) },
+            { debitRefill: y(refill), extraRepayment, savingsNet },
             rule,
           );
           for (const t of transfers) {
@@ -88,7 +126,14 @@ describe("buildTransfers（要件 §5.3-5）", () => {
             expect(kinds).toContain("savings_withdrawal");
             expect(kinds).not.toContain("savings");
             expect(kinds).not.toContain("extra_repayment");
+          } else if (savingsNet > 0) {
+            expect(kinds).toContain("savings");
+            expect(kinds).not.toContain("savings_withdrawal");
+          } else if (savingsNet < 0) {
+            expect(kinds).toContain("savings_withdrawal");
+            expect(kinds).not.toContain("savings");
           } else {
+            expect(kinds).not.toContain("savings");
             expect(kinds).not.toContain("savings_withdrawal");
           }
         },

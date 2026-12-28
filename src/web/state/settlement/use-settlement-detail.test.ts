@@ -44,12 +44,14 @@ const sampleSettlement = (id: number): CompletedSettlement => ({
     previousOutflow: 0,
     expectedNetBalance: 120_000,
     unrecordedAmount: 2000,
+    fromSavingsTotal: 0,
     flowSweep: 50_000,
     mainRequired: 70_000,
     totalSweep: 60_000,
     debitRefill: 32_000,
     mainRemaining: 30_000,
     sweepReduction: 0,
+    savingsNet: 42_000,
     allocation: { kind: "surplus", extraRepayment: 18_000, savings: 42_000 },
   },
   transfers: [{ id: 101, kind: "debit_refill", amount: 32_000, checkedAt: null }],
@@ -62,7 +64,10 @@ describe("useSettlementDetail（精算詳細と振替チェックの状態管理
       const url = requestUrl(input);
       if (url.endsWith("/api/settlements")) {
         return Promise.resolve(
-          Response.json({ settlements: [sampleSettlement(12), sampleSettlement(11)] }),
+          Response.json({
+            settlements: [sampleSettlement(12), sampleSettlement(11)],
+            fromSavingsTotal: 0,
+          }),
         );
       }
       if (url.endsWith("/api/settlements/12/transfers/101") && init?.method === "PATCH") {
@@ -130,7 +135,9 @@ describe("useSettlementDetail（精算詳細と振替チェックの状態管理
       vi.fn<typeof fetch>((input, init) => {
         const url = requestUrl(input);
         if (url.endsWith("/api/settlements")) {
-          return Promise.resolve(Response.json({ settlements: [sampleSettlement(1)] }));
+          return Promise.resolve(
+            Response.json({ settlements: [sampleSettlement(1)], fromSavingsTotal: 0 }),
+          );
         }
         if (url.includes("/transfers/") && init?.method === "PATCH") {
           switch (patchMode) {

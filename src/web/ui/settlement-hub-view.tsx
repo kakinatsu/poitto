@@ -1,6 +1,6 @@
 // 精算ハブ＆履歴一覧画面（/settlements、要件 §5.3-6・§5.6、ui-design §6.7）
 import { formatSettlementTitle, formatShortDate } from "../format/date";
-import { formatSignedYen } from "../format/yen";
+import { formatSignedYen, formatYen } from "../format/yen";
 import { ConfirmDialog } from "./dialog";
 import { Badge, Banner, EmptyState } from "./feedback";
 import { ChevronRightIcon } from "./icons";
@@ -25,6 +25,7 @@ type Props = {
   readonly settlementDue: boolean;
   readonly settlementNotice: boolean;
   readonly draftStep: number | null;
+  readonly fromSavingsTotal: number;
   readonly latest: SettlementHubHistoryItem | null;
   readonly history: readonly SettlementHubHistoryItem[];
   readonly checkingTransferId: number | null;
@@ -140,6 +141,17 @@ export const SettlementHubView = (props: Props) => {
           </button>
         </Card>
 
+        {props.fromSavingsTotal > 0 ? (
+          <Card variant="subtle">
+            <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">
+              <span className="text-muted text-xs">貯金から出した額（累計）</span>
+              <span className="shrink-0 font-bold text-sm text-text tabular-nums wrap-anywhere">
+                {formatYen(props.fromSavingsTotal)}
+              </span>
+            </div>
+          </Card>
+        ) : null}
+
         {/* 2. 最新の振替チェックリストカード（直近完了済み精算がある場合） */}
         {latest === null ? null : (
           <Card>
@@ -179,6 +191,7 @@ export const SettlementHubView = (props: Props) => {
             <SettlementTransferList
               mode="checklist"
               transfers={latest.transfers}
+              isDeficit={latest.allocationKind === "deficit"}
               checkingTransferId={props.checkingTransferId}
               onToggle={(transferId, checked) =>
                 props.onToggleLatestTransfer(latest.id, transferId, checked)

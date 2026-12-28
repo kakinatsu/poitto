@@ -86,6 +86,7 @@ erDiagram
   TEXT client_request_id
   TEXT created_at
   TEXT updated_at
+  INTEGER from_savings
 }
 "reflection_deliveries" {
   INTEGER cycle_id PK

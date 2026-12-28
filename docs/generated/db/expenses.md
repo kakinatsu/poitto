@@ -19,7 +19,7 @@ CREATE TABLE `expenses` (
 	`source` text NOT NULL,
 	`client_request_id` text,
 	`created_at` text NOT NULL,
-	`updated_at` text NOT NULL,
+	`updated_at` text NOT NULL, `from_savings` integer DEFAULT 0 NOT NULL CONSTRAINT "expenses_from_savings_check" CHECK("from_savings" IN (0,1)),
 	FOREIGN KEY (`cycle_id`) REFERENCES `cycles`(`id`) ON UPDATE no action ON DELETE restrict,
 	FOREIGN KEY (`category_id`) REFERENCES `categories`(`id`) ON UPDATE no action ON DELETE restrict,
 	CONSTRAINT "expenses_amount_check" CHECK(typeof("expenses"."amount") = 'integer' AND "expenses"."amount" BETWEEN 0 AND 100000000),
@@ -46,6 +46,7 @@ CREATE TABLE `expenses` (
 | client_request_id | TEXT |  | true |  |  | ショートカットの二重送信を弾くための ID［仮定 A4］ |
 | created_at | TEXT |  | false |  |  |  |
 | updated_at | TEXT |  | false |  |  |  |
+| from_savings | INTEGER | 0 | false |  |  | 貯金口座が負担する支出か（0／1）。1 なら予算の枠から除き、精算で貯金口座から戻す［要件 §5.2・§6］ |
 
 ## Constraints
 
@@ -54,6 +55,7 @@ CREATE TABLE `expenses` (
 | id | PRIMARY KEY | PRIMARY KEY (id) |
 | - (Foreign key ID: 0) | FOREIGN KEY | FOREIGN KEY (category_id) REFERENCES categories (id) ON UPDATE NO ACTION ON DELETE RESTRICT MATCH NONE |
 | - (Foreign key ID: 1) | FOREIGN KEY | FOREIGN KEY (cycle_id) REFERENCES cycles (id) ON UPDATE NO ACTION ON DELETE RESTRICT MATCH NONE |
+| - | CHECK | CHECK("from_savings" IN (0,1)) |
 | - | CHECK | CHECK(typeof("expenses"."amount") = 'integer' AND "expenses"."amount" BETWEEN 0 AND 100000000) |
 | - | CHECK | CHECK(typeof("expenses"."points_used") = 'integer' AND "expenses"."points_used" BETWEEN 0 AND 100000000) |
 | - | CHECK | CHECK("expenses"."amount" + "expenses"."points_used" >= 1) |
@@ -99,6 +101,7 @@ erDiagram
   TEXT client_request_id
   TEXT created_at
   TEXT updated_at
+  INTEGER from_savings
 }
 "cycles" {
   INTEGER id

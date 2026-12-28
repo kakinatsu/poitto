@@ -64,6 +64,7 @@ export const recordRoutes = (deps: RecordDeps) =>
           ...(body.categoryId === undefined
             ? {}
             : { categoryId: toId<"Category">(body.categoryId) }),
+          ...(body.fromSavings === undefined ? {} : { fromSavings: body.fromSavings }),
         });
         return r.isOk() ? c.json(expenseResponse(r.value)) : fail(c, toFailure(r.error));
       },

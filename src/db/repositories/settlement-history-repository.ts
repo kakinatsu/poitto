@@ -1,10 +1,10 @@
 import { and, asc, desc, eq, sql } from "drizzle-orm";
 import { Month, PlainMonth } from "../../domain/calendar/month";
-import { Yen } from "../../domain/money/yen";
+import { type BoundedYen, Yen } from "../../domain/money/yen";
 import type { ConfirmedCostLine } from "../../domain/recurring-cost/cost-line";
 import { restoreDerivedTotals } from "../../domain/settlement/compute-settlement";
 import type {
-  CompletedSettlementRecord,
+  CompletedSettlementList,
   SavedTransfer,
   SettlementRepository,
 } from "../../usecase/ports";
@@ -23,6 +23,7 @@ import {
 } from "../column-codec";
 import {
   cycles,
+  expenses,
   settlementBalances,
   settlementCostLines,
   settlements,
@@ -33,8 +34,8 @@ import { readBalances, readCostLine, readTransfer } from "../settlement-draft-ro
 export const settlementHistoryRepository = (
   db: Database,
 ): Pick<SettlementRepository, "listCompleted" | "setTransferCheck"> => ({
-  async listCompleted(): Promise<readonly CompletedSettlementRecord[]> {
-    const [rows, lineRows, balanceRows, transferRows] = await db.batch([
+  async listCompleted(): Promise<CompletedSettlementList> {
+    const [rows, lineRows, balanceRows, transferRows, fromSavingsRows] = await db.batch([
       db
         .select({
           settlement: settlements,
@@ -62,6 +63,14 @@ export const settlementHistoryRepository = (
         .innerJoin(settlements, eq(settlements.id, settlementTransfers.settlementId))
         .where(eq(settlements.status, "completed"))
         .orderBy(asc(settlementTransfers.sortOrder), asc(settlementTransfers.id)),
+      db
+        .select({
+          cycleId: expenses.cycleId,
+          total: sql<number>`coalesce(sum(${expenses.amount}), 0)`,
+        })
+        .from(expenses)
+        .where(eq(expenses.fromSavings, 1))
+        .groupBy(expenses.cycleId),
     ]);
 
     const linesBySettlement = new Map<number, ConfirmedCostLine[]>();
@@ -89,7 +98,16 @@ export const settlementHistoryRepository = (
       transfersBySettlement.set(row.settlementId, list);
     }
 
-    return rows.map(({ settlement: row, startedAt }) => {
+    const fromSavingsByCycle = new Map<number, BoundedYen>();
+    for (const row of fromSavingsRows) {
+      fromSavingsByCycle.set(row.cycleId, readBounded(row.total, "expenses.amount"));
+    }
+    const totalFromSavings = valid(
+      Yen.sum([...fromSavingsByCycle.values()]).andThen((sum) => Yen.nonNegative(sum)),
+      "expenses.from_savings_total",
+    );
+
+    const completed = rows.map(({ settlement: row, startedAt }) => {
       const id = readId<"Settlement">(row.id, "settlements.id");
       const balances = readBalances(balancesBySettlement.get(row.id) ?? []);
       const flowSweep = readYen(
@@ -108,10 +126,7 @@ export const settlementHistoryRepository = (
         nonNull(row.netBalance, "settlements.net_balance"),
         "settlements.net_balance",
       );
-      const { unreflectedCostTotal, mainRemaining, sweepReduction } = valid(
-        restoreDerivedTotals({ balances, netBalance, flowSweep, debitRefill, totalSweep }),
-        "settlements.derived_totals",
-      );
+      const fromSavingsTotal = fromSavingsByCycle.get(row.cycleId) ?? Yen.zero;
       const extraRepayment = valid(
         Yen.nonNegative(nonNull(row.extraRepayment, "settlements.extra_repayment")),
         "settlements.extra_repayment",
@@ -127,6 +142,18 @@ export const settlementHistoryRepository = (
               kind: "deficit",
               shortfall: readPositiveAmount(-totalSweep, "settlements.total_sweep"),
             } as const);
+      const { unreflectedCostTotal, mainRemaining, sweepReduction, savingsNet } = valid(
+        restoreDerivedTotals({
+          balances,
+          netBalance,
+          flowSweep,
+          debitRefill,
+          totalSweep,
+          fromSavingsTotal,
+          allocation,
+        }),
+        "settlements.derived_totals",
+      );
       return {
         id,
         cycleId: readId<"Cycle">(row.cycleId, "settlements.cycle_id"),
@@ -175,6 +202,7 @@ export const settlementHistoryRepository = (
             nonNull(row.unrecordedAmount, "settlements.unrecorded_amount"),
             "settlements.unrecorded_amount",
           ),
+          fromSavingsTotal,
           flowSweep,
           mainRequired: readYen(
             nonNull(row.mainRequired, "settlements.main_required"),
@@ -184,11 +212,17 @@ export const settlementHistoryRepository = (
           debitRefill,
           mainRemaining,
           sweepReduction,
+          savingsNet,
           allocation,
         },
         transfers: transfersBySettlement.get(row.id) ?? [],
       };
     });
+
+    return {
+      settlements: completed,
+      fromSavingsTotal: totalFromSavings,
+    };
   },
   async setTransferCheck(id, transferId, checkedAt) {
     const completed = db

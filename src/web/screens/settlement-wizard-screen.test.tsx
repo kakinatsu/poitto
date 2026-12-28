@@ -59,12 +59,14 @@ type MockDraft = {
           readonly previousOutflow: number;
           readonly expectedNetBalance: number;
           readonly unrecordedAmount: number;
+          readonly fromSavingsTotal: number;
           readonly flowSweep: number;
           readonly mainRequired: number;
           readonly totalSweep: number;
           readonly debitRefill: number;
           readonly mainRemaining: number;
           readonly sweepReduction: number;
+          readonly savingsNet: number;
           readonly allocation: {
             readonly kind: "surplus";
             readonly extraRepayment: number;
@@ -165,12 +167,14 @@ const readyPreview = {
     previousOutflow: 0,
     expectedNetBalance: 162_000,
     unrecordedAmount: 2000,
+    fromSavingsTotal: 0,
     flowSweep: 130_000,
     mainRequired: 70_000,
     totalSweep: 140_000,
     debitRefill: 32_000,
     mainRemaining: 30_000,
     sweepReduction: 0,
+    savingsNet: 140_000,
     allocation: { kind: "surplus" as const, extraRepayment: 0, savings: 140_000 },
     transfers: [
       { kind: "debit_refill" as const, amount: 32_000 },
@@ -316,12 +320,14 @@ describe("SettlementWizardScreen（画面操作とエラー表示パターンの
               previousOutflow: 0,
               expectedNetBalance: 162_000,
               unrecordedAmount: 2000,
+              fromSavingsTotal: 0,
               flowSweep: 130_000,
               mainRequired: 70_000,
               totalSweep: 140_000,
               debitRefill: 32_000,
               mainRemaining: 30_000,
               sweepReduction: 0,
+              savingsNet: 140_000,
               allocation: { kind: "surplus", extraRepayment: 0, savings: 140_000 },
             },
             transfers: [

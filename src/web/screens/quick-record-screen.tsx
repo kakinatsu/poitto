@@ -35,6 +35,7 @@ export const QuickRecordScreen = ({
           today={dashboard.today}
           cycleStartedOn={dashboard.cycleStartedOn}
           memo={form.memo}
+          fromSavings={form.fromSavings}
           amountError={form.amountError}
           pointsError={form.pointsError}
           occurredOnError={form.occurredOnError}
@@ -46,6 +47,7 @@ export const QuickRecordScreen = ({
           onCategory={form.selectCategory}
           onOccurredOn={form.setOccurredOn}
           onMemo={form.setMemo}
+          onFromSavings={form.setFromSavings}
           onOpenCategorySetup={() => {
             onClose();
             onNavigate("/settings/categories");

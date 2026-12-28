@@ -753,6 +753,9 @@
                             }
                           ]
                         },
+                        "fromSavings": {
+                          "type": "boolean"
+                        },
                         "source": {
                           "type": "string",
                           "enum": [
@@ -769,6 +772,7 @@
                         "pointsUsed",
                         "categoryId",
                         "memo",
+                        "fromSavings",
                         "source"
                       ],
                       "additionalProperties": false
@@ -840,6 +844,9 @@
                             }
                           ]
                         },
+                        "fromSavings": {
+                          "type": "boolean"
+                        },
                         "source": {
                           "type": "string",
                           "enum": [
@@ -856,6 +863,7 @@
                         "pointsUsed",
                         "categoryId",
                         "memo",
+                        "fromSavings",
                         "source"
                       ],
                       "additionalProperties": false
@@ -2271,6 +2279,9 @@
                             }
                           ]
                         },
+                        "fromSavings": {
+                          "type": "boolean"
+                        },
                         "source": {
                           "type": "string",
                           "enum": [
@@ -2287,6 +2298,7 @@
                         "pointsUsed",
                         "categoryId",
                         "memo",
+                        "fromSavings",
                         "source"
                       ],
                       "additionalProperties": false
@@ -2470,11 +2482,17 @@
                           "additionalProperties": false
                         }
                       ]
+                    },
+                    "fromSavingsTotal": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000000000000
                     }
                   },
                   "required": [
                     "expense",
-                    "box"
+                    "box",
+                    "fromSavingsTotal"
                   ],
                   "additionalProperties": false
                 }
@@ -2525,6 +2543,9 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "fromSavings": {
+                    "type": "boolean"
                   }
                 },
                 "required": [
@@ -2591,6 +2612,9 @@
                               }
                             ]
                           },
+                          "fromSavings": {
+                            "type": "boolean"
+                          },
                           "source": {
                             "type": "string",
                             "enum": [
@@ -2607,6 +2631,7 @@
                           "pointsUsed",
                           "categoryId",
                           "memo",
+                          "fromSavings",
                           "source"
                         ],
                         "additionalProperties": false
@@ -2706,6 +2731,9 @@
                         }
                       ]
                     },
+                    "fromSavings": {
+                      "type": "boolean"
+                    },
                     "source": {
                       "type": "string",
                       "enum": [
@@ -2722,6 +2750,7 @@
                     "pointsUsed",
                     "categoryId",
                     "memo",
+                    "fromSavings",
                     "source"
                   ],
                   "additionalProperties": false
@@ -2783,6 +2812,9 @@
                         "type": "null"
                       }
                     ]
+                  },
+                  "fromSavings": {
+                    "type": "boolean"
                   }
                 },
                 "additionalProperties": false
@@ -3007,6 +3039,11 @@
                         ]
                       }
                     },
+                    "fromSavingsTotal": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 1000000000000
+                    },
                     "settlementDue": {
                       "type": "boolean"
                     }
@@ -3017,6 +3054,7 @@
                     "cycleStartedOn",
                     "settlementTargetDate",
                     "boxes",
+                    "fromSavingsTotal",
                     "settlementDue"
                   ],
                   "additionalProperties": false
@@ -4538,6 +4576,11 @@
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
                         },
+                        "fromSavingsTotal": {
+                          "type": "integer",
+                          "minimum": 0,
+                          "maximum": 1000000000000
+                        },
                         "flowSweep": {
                           "type": "integer",
                           "minimum": -9007199254740991,
@@ -4564,6 +4607,11 @@
                           "maximum": 9007199254740991
                         },
                         "sweepReduction": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "savingsNet": {
                           "type": "integer",
                           "minimum": -9007199254740991,
                           "maximum": 9007199254740991
@@ -4624,12 +4672,14 @@
                         "previousOutflow",
                         "expectedNetBalance",
                         "unrecordedAmount",
+                        "fromSavingsTotal",
                         "flowSweep",
                         "mainRequired",
                         "totalSweep",
                         "debitRefill",
                         "mainRemaining",
                         "sweepReduction",
+                        "savingsNet",
                         "allocation"
                       ],
                       "additionalProperties": false
@@ -5462,6 +5512,11 @@
                                   "minimum": -9007199254740991,
                                   "maximum": 9007199254740991
                                 },
+                                "fromSavingsTotal": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 1000000000000
+                                },
                                 "flowSweep": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
@@ -5488,6 +5543,11 @@
                                   "maximum": 9007199254740991
                                 },
                                 "sweepReduction": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "savingsNet": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
                                   "maximum": 9007199254740991
@@ -5656,12 +5716,14 @@
                                 "previousOutflow",
                                 "expectedNetBalance",
                                 "unrecordedAmount",
+                                "fromSavingsTotal",
                                 "flowSweep",
                                 "mainRequired",
                                 "totalSweep",
                                 "debitRefill",
                                 "mainRemaining",
                                 "sweepReduction",
+                                "savingsNet",
                                 "allocation",
                                 "transfers"
                               ],
@@ -6520,6 +6582,11 @@
                                   "minimum": -9007199254740991,
                                   "maximum": 9007199254740991
                                 },
+                                "fromSavingsTotal": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 1000000000000
+                                },
                                 "flowSweep": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
@@ -6546,6 +6613,11 @@
                                   "maximum": 9007199254740991
                                 },
                                 "sweepReduction": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "savingsNet": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
                                   "maximum": 9007199254740991
@@ -6714,12 +6786,14 @@
                                 "previousOutflow",
                                 "expectedNetBalance",
                                 "unrecordedAmount",
+                                "fromSavingsTotal",
                                 "flowSweep",
                                 "mainRequired",
                                 "totalSweep",
                                 "debitRefill",
                                 "mainRemaining",
                                 "sweepReduction",
+                                "savingsNet",
                                 "allocation",
                                 "transfers"
                               ],
@@ -7565,6 +7639,11 @@
                                   "minimum": -9007199254740991,
                                   "maximum": 9007199254740991
                                 },
+                                "fromSavingsTotal": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 1000000000000
+                                },
                                 "flowSweep": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
@@ -7591,6 +7670,11 @@
                                   "maximum": 9007199254740991
                                 },
                                 "sweepReduction": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "savingsNet": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
                                   "maximum": 9007199254740991
@@ -7759,12 +7843,14 @@
                                 "previousOutflow",
                                 "expectedNetBalance",
                                 "unrecordedAmount",
+                                "fromSavingsTotal",
                                 "flowSweep",
                                 "mainRequired",
                                 "totalSweep",
                                 "debitRefill",
                                 "mainRemaining",
                                 "sweepReduction",
+                                "savingsNet",
                                 "allocation",
                                 "transfers"
                               ],
@@ -8623,6 +8709,11 @@
                                   "minimum": -9007199254740991,
                                   "maximum": 9007199254740991
                                 },
+                                "fromSavingsTotal": {
+                                  "type": "integer",
+                                  "minimum": 0,
+                                  "maximum": 1000000000000
+                                },
                                 "flowSweep": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
@@ -8649,6 +8740,11 @@
                                   "maximum": 9007199254740991
                                 },
                                 "sweepReduction": {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                "savingsNet": {
                                   "type": "integer",
                                   "minimum": -9007199254740991,
                                   "maximum": 9007199254740991
@@ -8817,12 +8913,14 @@
                                 "previousOutflow",
                                 "expectedNetBalance",
                                 "unrecordedAmount",
+                                "fromSavingsTotal",
                                 "flowSweep",
                                 "mainRequired",
                                 "totalSweep",
                                 "debitRefill",
                                 "mainRemaining",
                                 "sweepReduction",
+                                "savingsNet",
                                 "allocation",
                                 "transfers"
                               ],
@@ -9623,6 +9721,11 @@
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
                               },
+                              "fromSavingsTotal": {
+                                "type": "integer",
+                                "minimum": 0,
+                                "maximum": 1000000000000
+                              },
                               "flowSweep": {
                                 "type": "integer",
                                 "minimum": -9007199254740991,
@@ -9649,6 +9752,11 @@
                                 "maximum": 9007199254740991
                               },
                               "sweepReduction": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "savingsNet": {
                                 "type": "integer",
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
@@ -9709,12 +9817,14 @@
                               "previousOutflow",
                               "expectedNetBalance",
                               "unrecordedAmount",
+                              "fromSavingsTotal",
                               "flowSweep",
                               "mainRequired",
                               "totalSweep",
                               "debitRefill",
                               "mainRemaining",
                               "sweepReduction",
+                              "savingsNet",
                               "allocation"
                             ],
                             "additionalProperties": false
@@ -9935,10 +10045,16 @@
                         ],
                         "additionalProperties": false
                       }
+                    },
+                    "fromSavingsTotal": {
+                      "type": "integer",
+                      "minimum": 0,
+                      "maximum": 9007199254740991
                     }
                   },
                   "required": [
-                    "settlements"
+                    "settlements",
+                    "fromSavingsTotal"
                   ],
                   "additionalProperties": false
                 }

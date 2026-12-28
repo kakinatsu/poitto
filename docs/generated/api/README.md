@@ -81,6 +81,7 @@ no additional properties
   - **`amount` (required)**: `integer`, minimum: `0`, maximum: `100000000`
   - **`categoryId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
   - **`createdAt` (required)**: `string`, format: `date-time`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$`
+  - **`fromSavings` (required)**: `boolean`
   - **`id` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
   - **`memo` (required)**: `null`
   - **`occurredOn` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
@@ -99,6 +100,7 @@ no additional properties
   - **`amount` (required)**: `integer`, minimum: `0`, maximum: `100000000`
   - **`categoryId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
   - **`createdAt` (required)**: `string`, format: `date-time`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$`
+  - **`fromSavings` (required)**: `boolean`
   - **`id` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
   - **`memo` (required)**: `null`
   - **`occurredOn` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
@@ -772,6 +774,7 @@ no additional properties
   - **`amount` (required)**: `integer`, minimum: `0`, maximum: `100000000`
   - **`categoryId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
   - **`createdAt` (required)**: `string`, format: `date-time`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$`
+  - **`fromSavings` (required)**: `boolean`
   - **`id` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
   - **`memo` (required)**: `null`
   - **`occurredOn` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
@@ -812,6 +815,7 @@ no additional properties
 
 - **`amount` (required)**: `integer`, minimum: `0`, maximum: `100000000`
 - **`categoryId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+- **`fromSavings`**: `boolean`
 - **`memo`**: `string | null`, maxLength: `200`
 - **`occurredOn`**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
 - **`pointsUsed`**: `integer`, minimum: `0`, maximum: `100000000`
@@ -859,11 +863,13 @@ no additional properties
   - **`amount` (required)**: `integer`, minimum: `0`, maximum: `100000000`
   - **`categoryId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
   - **`createdAt` (required)**: `string`, format: `date-time`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$`
+  - **`fromSavings` (required)**: `boolean`
   - **`id` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
   - **`memo` (required)**: `null`
   - **`occurredOn` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
   - **`pointsUsed` (required)**: `integer`, minimum: `0`, maximum: `100000000`
   - **`source` (required)**: `string`, possible values: `"web", "shortcut"`
+- **`fromSavingsTotal` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
 
 ##### 500 想定外の失敗（type は InternalError）
 
@@ -933,6 +939,7 @@ no additional properties
 
 - **`amount`**: `integer`, minimum: `0`, maximum: `100000000`
 - **`categoryId`**: `integer`, minimum: `1`, maximum: `9007199254740991`
+- **`fromSavings`**: `boolean`
 - **`memo`**: `string | null`, maxLength: `200`
 - **`occurredOn`**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
 - **`pointsUsed`**: `integer`, minimum: `0`, maximum: `100000000`
@@ -948,6 +955,7 @@ no additional properties
 - **`amount` (required)**: `integer`, minimum: `0`, maximum: `100000000`
 - **`categoryId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
 - **`createdAt` (required)**: `string`, format: `date-time`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$`
+- **`fromSavings` (required)**: `boolean`
 - **`id` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
 - **`memo` (required)**: `null`
 - **`occurredOn` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
@@ -1021,6 +1029,7 @@ no additional properties
     - **`weekRemaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
 - **`cycleId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
 - **`cycleStartedOn` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
+- **`fromSavingsTotal` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
 - **`settlementDue` (required)**: `boolean`
 - **`settlementTargetDate` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
 - **`today` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
@@ -1482,10 +1491,12 @@ no additional properties
   - **`debitRefill` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
   - **`expectedNetBalance` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
   - **`flowSweep` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+  - **`fromSavingsTotal` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
   - **`mainRemaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
   - **`mainRequired` (required)**: `integer`, minimum: `0`, maximum: `9007199254740991`
   - **`netBalance` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
   - **`previousOutflow` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+  - **`savingsNet` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
   - **`sweepReduction` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
   - **`totalSweep` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
   - **`unrecordedAmount` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
@@ -1593,10 +1604,12 @@ no additional properties
       - **`debitRefill` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`expectedNetBalance` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`flowSweep` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+      - **`fromSavingsTotal` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
       - **`mainRemaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`mainRequired` (required)**: `integer`, minimum: `0`, maximum: `9007199254740991`
       - **`netBalance` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`previousOutflow` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+      - **`savingsNet` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`sweepReduction` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`totalSweep` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`transfers` (required)**: `array`
@@ -1828,10 +1841,12 @@ no additional properties
       - **`debitRefill` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`expectedNetBalance` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`flowSweep` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+      - **`fromSavingsTotal` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
       - **`mainRemaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`mainRequired` (required)**: `integer`, minimum: `0`, maximum: `9007199254740991`
       - **`netBalance` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`previousOutflow` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+      - **`savingsNet` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`sweepReduction` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`totalSweep` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`transfers` (required)**: `array`
@@ -2069,10 +2084,12 @@ no additional properties
       - **`debitRefill` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`expectedNetBalance` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`flowSweep` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+      - **`fromSavingsTotal` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
       - **`mainRemaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`mainRequired` (required)**: `integer`, minimum: `0`, maximum: `9007199254740991`
       - **`netBalance` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`previousOutflow` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+      - **`savingsNet` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`sweepReduction` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`totalSweep` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`transfers` (required)**: `array`
@@ -2360,10 +2377,12 @@ no additional properties
       - **`debitRefill` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`expectedNetBalance` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`flowSweep` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+      - **`fromSavingsTotal` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
       - **`mainRemaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`mainRequired` (required)**: `integer`, minimum: `0`, maximum: `9007199254740991`
       - **`netBalance` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`previousOutflow` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+      - **`savingsNet` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`sweepReduction` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`totalSweep` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
       - **`transfers` (required)**: `array`
@@ -2563,6 +2582,7 @@ no additional properties
 
 no additional properties
 
+- **`fromSavingsTotal` (required)**: `integer`, minimum: `0`, maximum: `9007199254740991`
 - **`settlements` (required)**: `array`
 
   **Items:**
@@ -2626,10 +2646,12 @@ no additional properties
     - **`debitRefill` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
     - **`expectedNetBalance` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
     - **`flowSweep` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+    - **`fromSavingsTotal` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
     - **`mainRemaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
     - **`mainRequired` (required)**: `integer`, minimum: `0`, maximum: `9007199254740991`
     - **`netBalance` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
     - **`previousOutflow` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+    - **`savingsNet` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
     - **`sweepReduction` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
     - **`totalSweep` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
     - **`unrecordedAmount` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`

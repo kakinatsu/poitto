@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import type { UiErrorAction } from "../state/error-message";
 import { type RecordRow, useRecordEditor } from "../state/records";
 import type { ActiveCategory, DashboardData } from "../state/session/use-app-state";
-import { ChipGroup } from "../ui/controls";
+import { ChipGroup, SwitchRow } from "../ui/controls";
 import { ConfirmDialog } from "../ui/dialog";
 import { Banner } from "../ui/feedback";
 import { DateField, YenField } from "../ui/fields";
@@ -123,6 +123,13 @@ export const RecordEditorScreen = ({
         onChange={form.setMemo}
         maxLength={200}
         disabled={form.busy}
+      />
+      <SwitchRow
+        label="貯金から出す"
+        {...(form.fromSavings ? { description: "精算で貯金口座から戻します" } : {})}
+        checked={form.fromSavings}
+        disabled={form.busy}
+        onChange={form.setFromSavings}
       />
       {form.failure?.pattern === "inline" ? failure : null}
       <Button

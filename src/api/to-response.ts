@@ -131,6 +131,7 @@ export const expenseResponse = (e: Expense): ExpenseResponse => ({
   pointsUsed: e.spent.pointsUsed,
   categoryId: e.categoryId,
   memo: e.memo,
+  fromSavings: e.fromSavings,
   source: e.source,
 });
 
@@ -190,6 +191,7 @@ export const dashboardResponse = (d: Dashboard): GetDashboardResponse => {
     cycleStartedOn: date(d.cycleStartedOn),
     settlementTargetDate: date(d.settlementTargetDate),
     boxes: d.view.boxes.map((box) => dashboardBoxResponse(box, nameOf)),
+    fromSavingsTotal: d.fromSavingsTotal,
     settlementDue: d.view.settlementDue,
   };
 };
@@ -204,6 +206,7 @@ export const recordedExpenseResponse = (
   return {
     expense: expenseResponse(recorded.expense),
     box: dashboardBoxResponse(box, boxNames(recorded.budgetBoxes)),
+    fromSavingsTotal: recorded.fromSavingsTotal,
   };
 };
 

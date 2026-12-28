@@ -19,6 +19,7 @@ describe("RecordDay（ui-design §6.4 明細行の表示部品）", () => {
             memo: "コーヒー豆",
             label: "食費",
             shortcut: false,
+            fromSavings: false,
             onClick: onFirst,
           },
           {
@@ -28,6 +29,7 @@ describe("RecordDay（ui-design §6.4 明細行の表示部品）", () => {
             memo: null,
             label: "日用品",
             shortcut: true,
+            fromSavings: false,
             onClick: onSecond,
           },
           {
@@ -37,6 +39,7 @@ describe("RecordDay（ui-design §6.4 明細行の表示部品）", () => {
             memo: "あ".repeat(200),
             label: "い".repeat(50),
             shortcut: false,
+            fromSavings: true,
             onClick: vi.fn(),
           },
         ]}
@@ -51,6 +54,7 @@ describe("RecordDay（ui-design §6.4 明細行の表示部品）", () => {
     expect(screen.getByText("0円")).toBeDefined();
     expect(screen.getByText("ポイント 1,200")).toBeDefined();
     expect(screen.getByText("SC")).toBeDefined();
+    expect(screen.getAllByText("貯金から")).toHaveLength(1);
 
     expect(screen.getByText("100,000,000円")).toBeDefined();
     expect(screen.getByText("い".repeat(50))).toBeDefined();

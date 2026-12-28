@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import type { BudgetBox } from "../../domain/budget/budget-box";
-import { buildDashboard, type DashboardView } from "../../domain/budget/dashboard";
+import { buildDashboard, type CycleTotal, type DashboardView } from "../../domain/budget/dashboard";
 import { settlementTargetDate } from "../../domain/calendar/payday";
 import { PlainDate } from "../../domain/calendar/plain-date";
 import type { CycleId } from "../../domain/ids";
@@ -21,6 +21,7 @@ export type Dashboard = {
   readonly cycleStartedOn: PlainDate;
   readonly settlementTargetDate: PlainDate;
   readonly view: DashboardView;
+  readonly fromSavingsTotal: CycleTotal;
   readonly budgetBoxes: readonly BudgetBox[];
 };
 
@@ -44,7 +45,7 @@ export const getDashboard = (
       return Result.err({ type: "CalendarOutOfRange" } satisfies CalendarOutOfRange);
     }
     const weekStart = PlainDate.later(PlainDate.weekStart(today), cycleStartedOn);
-    const [budgetBoxes, usage] = await Promise.all([
+    const [budgetBoxes, { usage, fromSavingsTotal }] = await Promise.all([
       deps.budgetBoxes.list(),
       deps.dashboard.loadUsage(cycle.id, today, weekStart),
     ]);
@@ -61,6 +62,7 @@ export const getDashboard = (
       cycleStartedOn,
       settlementTargetDate: target.value,
       view,
+      fromSavingsTotal,
       budgetBoxes,
     });
   });

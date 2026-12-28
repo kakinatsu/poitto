@@ -12,33 +12,43 @@ export type StatementRow = {
   readonly category: NonEmptyText;
   readonly memo: NonEmptyText | null;
   readonly spent: SpentAmount;
+  readonly fromSavings: boolean;
 };
 
-/** 金額は支出額。ポイントを使った明細は、元の金額と使ったポイントを併記する（要件 §5.7） */
-const amountText = ({ amount, pointsUsed }: SpentAmount): string =>
-  pointsUsed === 0
-    ? `${digits(amount)}円`
-    : `${digits(amount)}円（元 ${digits(amount + pointsUsed)}円、ポイント ${digits(pointsUsed)}）`;
+/** 金額は支出額。ポイントや「貯金から」の印があれば併記する（要件 §5.7） */
+const amountText = ({ amount, pointsUsed }: SpentAmount, fromSavings: boolean): string => {
+  const notes = [
+    ...(pointsUsed === 0
+      ? []
+      : [`元 ${digits(amount + pointsUsed)}円`, `ポイント ${digits(pointsUsed)}`]),
+    ...(fromSavings ? ["貯金から"] : []),
+  ];
+  return notes.length === 0 ? `${digits(amount)}円` : `${digits(amount)}円（${notes.join("、")}）`;
+};
 
 const rowText = (row: StatementRow): string =>
-  `- ${PlainDate.toIsoString(row.date)} | ${literal(row.category)} | ${literal(row.memo ?? "")} | ${amountText(row.spent)}`;
+  `- ${PlainDate.toIsoString(row.date)} | ${literal(row.category)} | ${literal(row.memo ?? "")} | ${amountText(row.spent, row.fromSavings)}`;
 
 /**
  * 1 サイクル分の支出と、精算の調整分から、Markdown の明細を作る（要件 §5.7、domain-design §4.5）。
- * 1. 支出明細：発生日の昇順、同じ日は登録 ID の昇順
- * 2. カテゴリ別合計：支出明細に初めて出てきた順
- * 3. 総合計：支出額の合計。ポイントも調整分も含めない
+ * 1. 支出明細：発生日の昇順、同じ日は登録 ID の昇順。貯金から出す印があれば「貯金から」を添える
+ * 2. カテゴリ別合計：印のない支出だけ、支出明細に初めて出てきた順
+ * 3. 総合計：印のない支出の支出額の合計。ポイントも調整分も含めない
  * 4. 調整分：精算が完了したサイクル（adjustment が null でない）で、記録漏れが 0 円でないときだけ
+ * 5. 貯金から出した額：印を付けた支出の支出額の合計が 1 円以上あるときだけ
  * 総合計に調整分を足すと、精算履歴の変動費の実績合計と一致する。
  * 合計は表示のための数で、ほかの計算には使わない。
  */
 export const renderStatement = (rows: readonly StatementRow[], adjustment: Yen | null): string => {
   const sorted = rows.toSorted((a, b) => a.date - b.date || a.id - b.id);
+  const regular = sorted.filter((row) => !row.fromSavings);
+  const fromSavingsRows = sorted.filter((row) => row.fromSavings);
   const totals = new Map<NonEmptyText, number>();
-  for (const row of sorted) {
+  for (const row of regular) {
     totals.set(row.category, (totals.get(row.category) ?? 0) + row.spent.amount);
   }
-  const total = sorted.reduce((sum, row) => sum + row.spent.amount, 0);
+  const total = regular.reduce((sum, row) => sum + row.spent.amount, 0);
+  const fromSavingsTotal = fromSavingsRows.reduce((sum, row) => sum + row.spent.amount, 0);
   return [
     "## 支出明細",
     ...sorted.map(rowText),
@@ -50,5 +60,8 @@ export const renderStatement = (rows: readonly StatementRow[], adjustment: Yen |
     ...(adjustment === null || adjustment === 0
       ? []
       : ["", "## 調整分", `- 記録漏れ：${digits(adjustment)}円`]),
+    ...(fromSavingsTotal === 0
+      ? []
+      : ["", "## 貯金から出した額", `- 合計：${digits(fromSavingsTotal)}円`]),
   ].join("\n");
 };
