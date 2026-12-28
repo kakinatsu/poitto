@@ -7,8 +7,9 @@
 改訂：2026-12-10（PR #60 のマイグレーション 0004 に合わせて、`settlement_transfers` と精算完了時の照合トリガーを反映）
 改訂：2026-12-11（マイグレーション 0005 の `push_subscriptions` に合わせて、再登録と無効な購読の削除の扱いを反映）
 改訂：2026-12-11（マイグレーション 0006 の `cycles.reflection_started`・`reflection_deliveries` と、振り返り通知の配信記録を反映）
+改訂：2026-12-28（マイグレーション 0002 の `settlement_unreflected_costs` と、ステップ 3・直近精算取り消しでの扱いを反映）
 
-本ドキュメントは、Cloudflare D1（SQLite）上のテーブル定義と、それぞれが要件のどこに対応するかを定める。業務要件と計算式の正本は [要件定義書](requirements.md)、技術構成と型規約の正本は [アーキテクチャ・開発ガイドライン](architecture.md) であり、ここでは転記せず節番号で参照する。前提とする要件は、2026-12-13 時点の要件定義書である。
+本ドキュメントは、Cloudflare D1（SQLite）上のテーブル定義と、それぞれが要件のどこに対応するかを定める。業務要件と計算式の正本は [要件定義書](requirements.md)、技術構成と型規約の正本は [アーキテクチャ・開発ガイドライン](architecture.md) であり、ここでは転記せず節番号で参照する。前提とする要件は、2026-12-28 時点の要件定義書である。
 
 ## 0. この草案の読み方
 
@@ -71,20 +72,22 @@ erDiagram
   categories |o--o| settings : "ショートカットの既定"
   settlements ||--o{ settlement_cost_lines : "定期支出・臨時"
   settlements ||--o{ settlement_balances : "写した残高"
+  settlements ||--o{ settlement_unreflected_costs : "未反映の定期支出"
   settlements ||--o{ settlement_transfers : "振替"
   recurring_costs |o--o{ settlement_cost_lines : "写し元"
+  recurring_costs ||--o{ settlement_unreflected_costs : "対象"
   cards |o--o{ settlement_balances : "写し元"
   cycles ||--o{ reflection_deliveries : "振り返りの配信先"
   push_subscriptions ||--o{ reflection_deliveries : "配信先"
 ```
 
-テーブルは役割で 4 群（計 14 テーブル）に分かれる。
+テーブルは役割で 4 群（計 15 テーブル）に分かれる。
 
 | 群 | テーブル | 役割 |
 | :--- | :--- | :--- |
 | マスタ | `settings` / `budget_boxes` / `categories` / `recurring_costs` / `cards` | 予算マスタ（要件 §5.4）。現在の設定 |
 | 日次の記録 | `cycles` / `cycle_budget_boxes` / `expenses` | ダッシュボード（要件 §5.1）と記録（要件 §5.2） |
-| 精算と履歴 | `settlements` / `settlement_cost_lines` / `settlement_balances` / `settlement_transfers` | 精算ウィザード（要件 §5.3）・履歴（要件 §5.6） |
+| 精算と履歴 | `settlements` / `settlement_cost_lines` / `settlement_balances` / `settlement_unreflected_costs` / `settlement_transfers` | 精算ウィザード（要件 §5.3）・履歴（要件 §5.6） |
 | 通知 | `push_subscriptions` / `reflection_deliveries` | Web Push の購読情報と、振り返り通知の配信記録（要件 §5.8、architecture §4.1） |
 
 次のものは DB に持たない。
@@ -382,9 +385,22 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 
 - 表全体の `CHECK` で、`place = 'card'` なら `card_id` と空文字でない `name` が非 NULL、それ以外ならどちらも NULL であることを強制する。
 - 部分ユニークインデックスで、`card` 以外の場所は 1 精算あたり 1 行、`card` はカードごとに 1 行に制限する。
-- ステップ3 を保存すると、その精算の行をすべて置き換え、同じバッチで `settlements.balances_change_count` にサイクルの `expense_change_count` を写す。ステップ3 では、5 つの場所と、アーカイブしていないすべてのカードの行がそろっていることを求める。
-- 正味残高は、`card` 以外の行の合計から `card` の行の合計を引いて求める［要件 §6］。
+- ステップ3 を保存すると、その精算の行をすべて置き換え、同じバッチで `settlement_unreflected_costs`（本書 §5.3.1）の置き換えと、`settlements.balances_change_count` への `cycles.expense_change_count` の記録を行う。ステップ3 では、5 つの場所と、アーカイブしていないすべてのカードの行がそろっていることを求める。
+- 正味残高は、`card` 以外の行の合計から、`card` の行の合計と、まだ反映されていない定期支出の合計（本書 §5.3.1）を引いて求める［要件 §6］。
 - 初回セットアップで写した残高は行として残さず、正味残高だけを初回サイクルの `opening_net_balance` に入れる（本書 §4.1）。
+
+#### 5.3.1 `settlement_unreflected_costs`（精算で選んだ未反映の定期支出）
+
+ステップ3 で「写した残高にまだ反映されていない」と選んだ定期支出を、1 項目 1 行で持つ［要件 §5.3-3］。複数の項目を選べるため、`settlements` に列を足さず独立した表に分ける。
+
+| 列 | 型 | 制約 | 意味・根拠 |
+| :--- | :--- | :--- | :--- |
+| `settlement_id` | INTEGER | PK（`recurring_cost_id` との複合）, FK → `settlements.id`（`ON DELETE RESTRICT`） | 対象の精算 |
+| `recurring_cost_id` | INTEGER | PK（`settlement_id` との複合）, FK → `recurring_costs.id`（`ON DELETE RESTRICT`） | 未反映と選んだ定期支出 |
+
+- `recurring_cost_id` にインデックス `settlement_unreflected_costs_recurring_cost` を張る（`settlement_id` は複合主キーの先頭列のため主キーのインデックスを使う）。
+- ステップ3 を保存すると、`settlement_balances` と同じバッチで、その精算の行をすべて置き換える。
+- 確定済みの精算では、未反映の合計を `settlements` の列として持たない。履歴の表示では、写した残高と保存した `net_balance` の差から求め直す［domain-design §3.5］。
 
 ### 5.4 `settlement_transfers`（振替チェックリスト）
 
@@ -409,11 +425,11 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 
 要件は、直近の確定済み精算を 1 回だけ取り消せると定めている。条件は、次のサイクルに支出が 1 件もないことである［要件 §5.3-5］。DB では、次の操作を 1 つのバッチ（トランザクション）で、子の行から順に行う。
 
-1. 次のサイクル（空の今のサイクル）に下書きの精算があれば、その `settlement_cost_lines`・`settlement_balances`、精算の順に削除する。
+1. 次のサイクル（空の今のサイクル）に下書きの精算があれば、その `settlement_cost_lines`・`settlement_balances`・`settlement_unreflected_costs`、精算の順に削除する。
 2. 次のサイクルの `cycle_budget_boxes` を削除し、次のサイクルを削除する。
 3. 直近のサイクルの `closed_at` を NULL に戻す。
 4. 直近の精算の `settlement_transfers` の行を削除する。チェック状態も消える［決定 Q4］。
-5. 直近の精算の `status` を `draft` に戻し、`next_variable_budget`・計算結果の 11 列・`completed_at` を NULL に戻す。入力列（給料・`balances_change_count` など）と `settlement_cost_lines`・`settlement_balances` は残す。
+5. 直近の精算の `status` を `draft` に戻し、`next_variable_budget`・計算結果の 11 列・`completed_at` を NULL に戻す。入力列（給料・`balances_change_count` など）と `settlement_cost_lines`・`settlement_balances`・`settlement_unreflected_costs` は残す。
 
 `next_variable_budget` も NULL に戻すのは、再確定のときに最新のマスタから取り直すためである。たとえば予算の枠の直し忘れに気づいて取り消し、マスタを直してから再確定する場合に、古い枠が残らない。写した残高は残すが、再確定の時点で本書 §5.1 の照合をもう一度通す。
 

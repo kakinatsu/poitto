@@ -13,6 +13,7 @@
 改訂：2026-12-13（正味残高で精算し、予算を枠で分ける要件に合わせて、型・計算関数・API を改めた）
 改訂：2026-12-18（精算の下書きの `preview` に、今日が引き落とし日に当たる定期支出の一覧を加えた）
 改訂：2026-12-23（ダッシュボードの平日型の貯めた分・超過と、期間型の 1日の目安に合わせて型・性質・API 応答を更新）
+改訂：2026-12-28（精算で「まだ引かれていない定期支出」を選べるようにした変更に合わせて、計算関数・型・API を更新）
 
 本書は、[コード構成・コーディング規約](coding-guide.md) の層ごとに、型・計算関数・ユースケース・API の形を決める。業務要件と計算式の正本は [要件定義書](requirements.md)、テーブル定義の正本は [DBスキーマ](schema.md) である。計算式は転記せず、節番号で参照する。
 
@@ -244,7 +245,7 @@ function renewalReminders(costs: readonly RecurringCost[], payMonth: PlainMonth)
 
 #### 引き落としの判定
 
-精算の計算は、行の引き落とし日から、次の 3 つの額を求める［要件 §6］。どれも、行に写した値（`RecurringCostRef`）だけを使い、今のマスタは見ない。
+精算の計算は、行の引き落とし日から、次の 4 つの額と「まだ反映されていないかを選ばせる一覧」を求める［要件 §5.3-3・§6］。どれも、行に写した値（`RecurringCostRef`）だけを使い、今のマスタは見ない。
 
 ```ts
 // 要件 §6：期間中に引き落とされた定期支出
@@ -253,6 +254,33 @@ function renewalReminders(costs: readonly RecurringCost[], payMonth: PlainMonth)
 // - annual_reserve：期間中に更新月の引き落とし日が来た回数 × 年額
 // - adhoc：行の金額（期間中に支払い済みとみなす）
 function chargedCostTotal(lines: readonly ConfirmedCostLine[], period: DateRange): Result<BoundedYen, { readonly type: "AboveTotalLimit" }>;
+
+// 引き落とし日を過ぎたばかりで、写した残高にまだ反映されていないことがある定期支出
+type RecentCharge = {
+  readonly recurringCostId: RecurringCostId;
+  readonly name: NonEmptyText;
+  readonly chargedOn: PlainDate;         // 期間中で最後の引き落とし日
+  readonly amount: BoundedYen | null;    // 1 回の引き落としの額。毎月変動の金額が未確定なら null
+  readonly unreflected: boolean;         // 利用者が「まだ反映されていない」と選んだか
+};
+
+// 要件 §5.3-3：写した残高に反映されているかを選ばせる定期支出の一覧
+// 期間中に引き落とし日が来た定期支出のうち、最後の引き落とし日が today の 7 日前以降（today - chargedOn <= 7）のもの。
+// すでに unreflected に含まれる項目は 7 日を過ぎても外さない。0 円の行と adhoc は除く
+function recentCharges(
+  lines: readonly CostLine[],
+  period: DateRange,
+  today: PlainDate,
+  unreflected: readonly RecurringCostId[],
+): readonly RecentCharge[];
+
+// 要件 §6：引き落とし済みと数えたのに、写した残高にはまだ反映されていない額
+// unreflected に含まれ、期間中に引き落とし日が来ている定期支出の最後の 1 回分（年払いは年額）を足す。adhoc は含めない
+function unreflectedCostTotal(
+  lines: readonly ConfirmedCostLine[],
+  period: DateRange,
+  unreflected: readonly RecurringCostId[],
+): Result<BoundedYen, { readonly type: "AboveTotalLimit" }>;
 
 // 要件 §6：まだ引き落とされていない今月の定期支出
 // 引き落とし日が「今回の精算日の翌日〜次の給料日の前日」に来る行の金額の合計。annual_reserve と adhoc は含めない
@@ -269,10 +297,11 @@ type DateRange = { readonly from: PlainDate; readonly to: PlainDate };
 type ReserveHistory = ReadonlyMap<RecurringCostId, readonly { readonly settledOn: PlainDate; readonly amount: NonNegativeYen }[]>;
 ```
 
-- 月の引き落とし日は、`chargeDateIn(月, chargeDay)` で求める。その月にない日は月末日とする［要件 §4 用語］。
-- 期間が 1 か月を超えれば、同じ項目の引き落とし日が 2 回以上来る。そのときは回数分を数える［要件 §6］。
-- 3 つの額は、どれも合計の上限（1兆円）を超えたら `AboveTotalLimit` を返す。精算の期間の長さ・積立の履歴の件数・行の数は型で抑えられず、引き落としの回数を掛けた合計は 1兆円を超えうるからである［要件 §6 合計の上限］。
-- 3 つの額は、確定時の検証（§3.5）で求める。どれかが上限を超えたら、`CostTotalOutOfRange` で拒む。`computeSettlement` は求めた額を受け取るだけなので、失敗しないままである（§1.2）。
+- 月の引き落とし日は、`dayIn(月, chargeDay)` で求める。その月にない日は月末日とする［要件 §4 用語］。
+- 期間が 1 か月を超えれば、同じ項目の引き落とし日が 2 回以上来る。`chargedCostTotal` は回数分を数えるが、`unreflectedCostTotal` が未反映とみなすのは最後の 1 回分だけである［要件 §6］。
+- `recentCharges` の 7 日という範囲は、年末年始などの休みで引き落としが後ろへずれる日数（6 日ほど）と、銀行アプリの反映の遅れを見込んで定めている。すでにオンにした項目を 7 日経過後も出し続けるのは、下書きを何日か置いても、写した残高が選んだときのままだからである。
+- 4 つの額は、どれも合計の上限（1兆円）を超えたら `AboveTotalLimit` を返す。精算の期間の長さ・積立の履歴の件数・行の数は型で抑えられず、合計は 1兆円を超えうるからである［要件 §6 合計の上限］。
+- 4 つの額は、確定時の検証（§3.5）で求める。どれかが上限を超えたら、`CostTotalOutOfRange` で拒む。`computeSettlement` は求めた額を受け取るだけなので、失敗しないままである（§1.2）。
 
 ### 3.4 配分ルール
 
@@ -309,8 +338,12 @@ type SettlementDraft = {
   readonly balances: BalancesEntry | null;          // ステップ 3
 };
 
-// ステップ 3 で写した残高と、その時点の支出の変更回数［schema §4.4・§5.3］
-type BalancesEntry = { readonly balances: Balances; readonly atChangeCount: number };
+// ステップ 3 で写した残高、その時点の支出の変更回数、および未反映と選んだ定期支出［schema §4.4・§5.3・§5.3.1］
+type BalancesEntry = {
+  readonly balances: Balances;
+  readonly atChangeCount: number;
+  readonly unreflectedCosts: readonly RecurringCostId[];
+};
 
 type Balances = {
   readonly main: BoundedYen;
@@ -322,7 +355,7 @@ type Balances = {
 };
 ```
 
-- `BalancesEntry` は、残高と変更回数の組で 1 つの型にする。schema §5.1 の `balances_change_count` と `settlement_balances` の行が、そろって有るか無いかのどちらかになることを、型で表すためである。
+- `BalancesEntry` は、残高・変更回数・未反映の選択の組で 1 つの型にする。schema §5.1・§5.3・§5.3.1 の `balances_change_count`・`settlement_balances`・`settlement_unreflected_costs` が、ステップ 3 の保存でそろって扱われることを型で表すためである。
 - ステップ 4（見込みの確認）とステップ 5（確定）には、保存する入力がない。
 
 #### 検証
@@ -360,7 +393,7 @@ type CompletionError =
   | { readonly type: "CycleMismatch" }                                    // 下書き・合計が cycle のものでない。これだけを返す
   | { readonly type: "SalaryMissing" }
   | { readonly type: "CostLineUnconfirmed"; readonly name: NonEmptyText }
-  | { readonly type: "CostTotalOutOfRange" }                              // 確定した行の合計、または期間中・未引き落とし・年払いの積立残高の額（§3.3）が合計の上限（1兆円）を超える
+  | { readonly type: "CostTotalOutOfRange" }                              // 確定した行の合計、または期間中・未反映・未引き落とし・年払いの積立残高の額（§3.3）が合計の上限（1兆円）を超える
   | { readonly type: "VariableBudgetOutOfRange" }                         // 次のサイクルの枠の合計が合計の上限（1兆円）を超える（§3.1）
   | { readonly type: "BalancesMissing" }
   | { readonly type: "BalancesStale" }                                    // 支出の変更回数が一致しない［schema §4.4］
@@ -383,16 +416,18 @@ class ReadySettlement {
   readonly salary: BoundedYen;
   readonly extraIncome: BoundedYen;
   readonly costLines: readonly ConfirmedCostLine[];
-  readonly costTotal: BoundedYen;               // 確定した行の合計
-  readonly expenseTotal: CycleTotal;            // 当サイクルの支出合計
-  readonly openingNetBalance: SignedBoundedYen; // 前回の正味残高
+  readonly costTotal: BoundedYen;                    // 確定した行の合計
+  readonly expenseTotal: CycleTotal;                 // 当サイクルの支出合計
+  readonly openingNetBalance: SignedBoundedYen;      // 前回の正味残高
   readonly previousOutflow: SignedBoundedYen;
   readonly balances: Balances;
-  readonly currentVariableBudget: BoundedYen;   // 当サイクルの枠の合計
-  readonly nextVariableBudget: BoundedYen;      // 次のサイクルの枠の合計
-  readonly charged: DateRange;                  // 前回の精算日の翌日〜今日
-  readonly pending: DateRange;                  // 今日の翌日〜次の給料日の前日
-  readonly reserveHistory: ReserveHistory;
+  readonly unreflectedCosts: readonly RecurringCostId[]; // 未反映と選んだ定期支出
+  readonly currentVariableBudget: BoundedYen;        // 当サイクルの枠の合計
+  readonly nextVariableBudget: BoundedYen;           // 次のサイクルの枠の合計
+  readonly chargedCostTotal: BoundedYen;             // 前回の精算日の翌日〜今日に引き落とされた定期支出
+  readonly pendingCostTotal: BoundedYen;             // 今日の翌日〜次の給料日の前日に引き落とされる定期支出
+  readonly annualReserveBalance: BoundedYen;         // 年払いの積立残高
+  readonly unreflectedCostTotal: BoundedYen;         // 引き落とし済みと数えたうち、写した残高にまだ反映されていない額
   readonly settledOn: PlainDate;
   readonly rule: SweepRule;
   readonly #validated = true;   // 後述。構造が同じオブジェクトを代入できなくする
@@ -405,7 +440,8 @@ class ReadySettlement {
 function computeSettlement(input: ReadySettlement): SettlementResult;   // 要件 §6 月次精算。失敗しない（§1.2）
 
 type SettlementResult = {
-  readonly netBalance: Yen;               // 正味残高
+  readonly netBalance: Yen;               // 正味残高（写した残高から未反映の定期支出を引いた額）
+  readonly unreflectedCostTotal: Yen;     // 引き落とし済みと数えたうち、写した残高にまだ反映されていない額
   readonly chargedCostTotal: Yen;         // 期間中に引き落とされた定期支出
   readonly previousOutflow: Yen;          // 前回の外への振替
   readonly expectedNetBalance: Yen;       // 見込みの正味残高
@@ -419,12 +455,24 @@ type SettlementResult = {
   readonly allocation: Allocation;
   readonly transfers: readonly Transfer[];
 };
+
+// 完了した精算の保存列から、DB に保存しない 3 つの表示項目を求め直す
+function restoreDerivedTotals(saved: {
+  readonly balances: Balances;
+  readonly netBalance: Yen;
+  readonly flowSweep: Yen;
+  readonly debitRefill: Yen;
+  readonly totalSweep: Yen;
+}): Result<
+  { readonly unreflectedCostTotal: Yen; readonly mainRemaining: Yen; readonly sweepReduction: Yen },
+  YenError
+>;
 ```
 
 `computeSettlement` の各値は、要件 §6 の式をそのまま書く。次の 2 点だけ補足する。
 
 - `totalSweep = min(flowSweep, balances.main − debitRefill − mainRequired)` である。`sweepReduction` は `flowSweep − totalSweep` で、0 より大きいとき、画面は「メイン口座に必要な額を確保するために減らした額」として表示する［要件 §5.3-4］。画面で引き算をしないよう、結果に入れる。
-- `mainRemaining` と `sweepReduction` は保存しない。完了した精算では、保存した列（写したメイン口座残高・`flow_sweep`・`debit_refill`・`total_sweep`）から求め直す。
+- `unreflectedCostTotal`・`mainRemaining`・`sweepReduction` の 3 つは DB に列として保存しない。完了した精算では、保存した列（写した残高・`net_balance`・`flow_sweep`・`debit_refill`・`total_sweep`）から `restoreDerivedTotals` で求め直す。`unreflectedCostTotal` は正味残高の式を解いた `netBalance(saved.balances, 0) − saved.netBalance` で求め、未反映のなかった精算では 0 円になる。
 
 `ReadySettlement` は、検証を通らない入力で `computeSettlement` を呼ぶ経路を、型の上で無くすための型である。そのために、次の 2 つを両方行う。
 
@@ -500,7 +548,7 @@ type UndoError =
 - `ReadySettlement` を作れるのは `validateForCompletion` だけで、それは開いたサイクル（`OpenCycle`）を受け取る。完了した精算のサイクルは閉じている。
 - 配分ルール（`SweepRule`）は、schema §5.1 に保存していない。完了後にマスタの配分ルールを変えると、当時のルールは DB から分からない。当時の配分の結果は `extra_repayment`・`savings` の列と振替の行に残っているので、履歴の表示には足りる。
 
-そこで、`ReadySettlement` は「完了するときの計算の入力」専用とし、完了後は保存した列だけから作れる `CompletedInput` に置き換える。`result` の各値も、schema §5.1 の計算結果の 11 列と §5.4 の振替の行から作る。`mainRemaining` と `sweepReduction` は、上のとおり求め直す。`allocation` は、`total_sweep` が 0 以上なら `surplus`（`extra_repayment`・`savings` の列）、負なら `deficit`（`shortfall` は `total_sweep` の符号を反転した値）とする。
+そこで、`ReadySettlement` は「完了するときの計算の入力」専用とし、完了後は保存した列だけから作れる `CompletedInput` に置き換える。`result` の各値も、schema §5.1 の計算結果の 11 列と §5.4 の振替の行から作る。`unreflectedCostTotal`・`mainRemaining`・`sweepReduction` は、`restoreDerivedTotals` で求め直す。`allocation` は、`total_sweep` が 0 以上なら `surplus`（`extra_repayment`・`savings` の列）、負なら `deficit`（`shortfall` は `total_sweep` の符号を反転した値）とする。
 
 ### 3.6 ダッシュボード
 
@@ -602,9 +650,10 @@ function weekAllowance(remainingAtWeekStart: Yen, weekStart: PlainDate, target: 
 
 | 関数 | 要件 | 性質 |
 | :--- | :--- | :--- |
-| `netBalance(balances: Balances): Yen` | 要件 §4 用語・§6 | 2 つの場所の間で同じ額を動かしても（例：メイン −x、デビット +x）、結果が変わらない。カードの未払いを x 増やし、メインを x 増やしても（カードからの借り入れにあたる）、変わらない |
+| `netBalance(balances: Balances, unreflected: BoundedYen): LinearYen` | 要件 §4 用語・§6 | 2 つの場所の間で同じ額を動かしても（例：メイン −x、デビット +x）、結果が変わらない。カードの未払いを x 増やし、メインを x 増やしても（カードからの借り入れにあたる）、変わらない。未反映の額を x 増やすと、結果は x 減る |
 | `previousOutflow(transfers): Yen` | 要件 §6 | 未チェックの行と `debit_refill`・`debit_return` の行を足しても、結果が変わらない |
-| `computeSettlement(input): SettlementResult` | 要件 §6 月次精算・例1〜例4 | 例1〜例4 と一致する。`unrecordedAmount = expectedNetBalance − netBalance`。`totalSweep ≦ flowSweep` かつ `totalSweep ≦ main − debitRefill − mainRequired` で、どちらかが等号。お金を使って支出を 1 件記録し、正味残高もその分だけ減らすと、`unrecordedAmount` は変わらない。正味残高が同じなら、支出を記録してもしなくても `totalSweep` は変わらず、差は `unrecordedAmount` に移る（記録したかどうかで、振り替える額が変わらない）。入力がすべて合計の上限ちょうどでも正しい値を返す |
+| `computeSettlement(input): SettlementResult` | 要件 §6 月次精算・例1〜例5 | 例1〜例5 と一致する。`unrecordedAmount = expectedNetBalance − netBalance`。`totalSweep ≦ flowSweep` かつ `totalSweep ≦ main − debitRefill − mainRequired` で、どちらかが等号。お金を使って支出を 1 件記録し、正味残高もその分だけ減らすと、`unrecordedAmount` は変わらない。正味残高が同じなら、支出を記録してもしなくても `totalSweep` は変わらず、差は `unrecordedAmount` に移る（記録したかどうかで、振り替える額が変わらない）。入力がすべて合計の上限ちょうどでも正しい値を返す |
+| `restoreDerivedTotals(saved)` | 要件 §6 | `computeSettlement` の結果から保存列だけを取り出して渡すと、元の `unreflectedCostTotal`・`mainRemaining`・`sweepReduction` と一致する |
 | `needsUnrecordedConfirmation(amount: Yen): boolean` | 要件 §5.3-4 | `amount < 0` または `amount ≧ 5,000` のときだけ `true` |
 | `allocate(total: Yen, rule: SweepRule): Allocation` | 要件 §6 総スイープ額の配分・端数処理 | `surplus` なら `extraRepayment + savings = total`、`0 ≦ extraRepayment ≦ total`。`deficit` なら `shortfall = −total` |
 | `buildTransfers(result, rule): readonly Transfer[]` | 要件 §5.3-4 | 0 円の振替が無い。赤字なら `savings_withdrawal` があり、`savings` と `extra_repayment` が無い |
@@ -619,6 +668,8 @@ function weekAllowance(remainingAtWeekStart: Yen, weekStart: PlainDate, target: 
 | `initialCostLine(cost): CostLine`・`initialCostLines(costs)` | 要件 §5.3-2、schema §5.2 | `variable` だけが `unconfirmed` になる |
 | `refreshCostLines(lines, costs)` | 要件 §5.3 | `edited` な行・`adhoc` は変化しない。同じマスタで再度適用しても結果が変わらない（冪等性） |
 | `chargedCostTotal(lines, period)` | 要件 §6 | 期間を 2 つに分けて求めた和と一致する（`adhoc` は片方にだけ入れる）。`annual_reserve` の月割り積立額は結果に影響しない |
+| `recentCharges(lines, period, today, unreflected)` | 要件 §5.3-3 | 0 円の行と `adhoc` は含めない。最後の引き落とし日が 7 日前以降の項目と、`unreflected` に含まれる項目だけを返す |
+| `unreflectedCostTotal(lines, period, unreflected)` | 要件 §6 | `unreflected` が空なら 0 円。期間中に 2 回以上引き落とされても最後の 1 回分だけを足し、期間中に引き落とし日が来ていない行は足さない |
 | `pendingCostTotal(lines, pending)` | 要件 §6 | `annual_reserve` と `adhoc` の行を足しても、結果が変わらない |
 | `annualReserveBalance(lines, history, settledOn)` | 要件 §6 | 更新月の引き落とし日の直後の精算では、その精算の月割り積立額だけになる |
 | `lowVariableWarnings(...)` | 要件 §5.3-2 | 前回実績が無ければ空。`amount × 2 < previous` または `amount = 0` のときだけ警告がある |
@@ -692,7 +743,7 @@ interface SettlementRepository {
 
 テーブル単位で切ると、「精算を閉じ、振替を書き、次のサイクルを作る」という一連の書き込みを、ユースケースが複数回の呼び出しで組み立てることになる。途中で失敗すると、半端な状態が DB に残る。操作の単位で切れば、`db` が 1 回の D1 バッチ（トランザクション）にまとめられる［schema §5.5］。
 
-下書き操作も同様に、操作の単位で分けている。`startDraft` は下書き行と初期の定期支出行（`settlement_cost_lines`）を 1 回の D1 バッチで作成し、並行リクエストが先に作成済みで `UNIQUE` 制約に当たった場合は既存の下書きを上書きせず戻る。`saveDraft` はステップごとの判別共用体 `DraftStepWrite` を受け取り、対象ステップの列（ステップ 2 では行一式）だけを更新する。あわせてステップ 3 の残高は、保存時の `cycles.expense_change_count` と組で記録する。対象の下書きが無いときは何も書かずに `false` を返す（詳細は §7.3）。
+下書き操作も同様に、操作の単位で分けている。`startDraft` は下書き行と初期の定期支出行（`settlement_cost_lines`）を 1 回の D1 バッチで作成し、並行リクエストが先に作成済みで `UNIQUE` 制約に当たった場合は既存の下書きを上書きせず戻る。`saveDraft` はステップごとの判別共用体 `DraftStepWrite` を受け取り、対象ステップの列（ステップ 2 では行一式）だけを更新する。あわせてステップ 3 の残高と未反映の選択は、保存時の `cycles.expense_change_count` と組で記録する。対象の下書きが無いときは何も書かずに `false` を返す（詳細は §7.3）。
 
 `complete` と `undo` が `Result` を返すのは、事前検証からバッチ実行までの間にショートカット経由の支出が割り込む可能性があるためである。この場合はバッチ内のトリガーまたは外部キー制約で失敗し、バッチ全体がロールバックされる［schema §4.5・§5.5］。`db` 層はその失敗を `CompleteConflict`・`UndoConflict` として返す。
 
@@ -760,13 +811,13 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 - **ショートカット（`POST /api/shortcut/expenses`）**：必須は `amount` のみ。発生日（`occurredOn`）のキーは受け付けない（常に登録日［要件 §5.2］）。iOS ショートカットは変数が空でもキーを空文字で送る場合があるため、`category`・`memo`・`clientRequestId` の 3 項目は前後の空白を除いて空になる文字列を「省略（`null`）」として扱う（`category: ""` は既定カテゴリ、`memo`・`clientRequestId` の空文字は `null`）。契約は未知のキーを拒む（`z.strictObject`）ので、`paymentKind` や `pointsUsed` を送ると **400**（`InvalidRequest`）になる。応答は `{ expense, categoryName, duplicated }` で、新規登録は `201`（`duplicated: false`）、同じ `clientRequestId` の再送は `200`（`duplicated: true`）を返す。
   - **同一 `clientRequestId` の再送と並行送信**：初回セットアップの確認後（未完了は `409 NotSetUp`）、同じ `clientRequestId` の支出がすでにあれば、現在のカテゴリ状態や合計上限を再検証しない。サイクルをまたいでいても、最初に記録した支出とそのカテゴリの現在の名前を `200`（`duplicated: true`）で返す。並行して同じ ID が届いた場合も、検証失敗時の再確認と DB の `UNIQUE` 制約（競合時は挿入せず既存行を読み直す）により、支出と支出の変更回数を二重に増やさず同じ応答を返す。
   - **認証の分岐と検証**：Worker は `POST /api/shortcut/expenses` のメソッドとパスが完全一致する場合だけ、`Authorization: Bearer <TOKEN>`（RFC 6750 の `b64token` 形式）を Worker Secret `SHORTCUT_TOKEN` と照合する。同じパスの GET を含め、他の API リクエストには Access の JWT を求める。比較時は双方を SHA-256 で固定長のダイジェストに変換し、`crypto.subtle.timingSafeEqual` で定時間比較する。`SHORTCUT_TOKEN` が未設定・空文字・空白のみの場合は `401 Unauthorized` を返す。
-- **精算の下書きと `preview`（`GET`・`POST /api/settlement/draft`、`PUT /api/settlement/draft/steps/:step`、`POST /api/settlements/latest/undo`）**：下書きの応答（`SettlementDraftResponse`）にステップ 4 の見込み表示用の `preview`（`{ kind: "ready", result, needsUnrecordedConfirmation, chargesToday }` または `{ kind: "not_ready", errors }`）を持たせる。`preview` の計算では確認ダイアログ（低い変動費・同一給料期間・記録漏れ）は同意済みとみなす。実際の同意は確定（`POST /api/settlement/draft/complete`）の要求 `{ acknowledged: { lowVariable, samePayPeriod, unrecorded } }` で改めて求める。`POST /api/settlement/draft` と `POST /api/settlements/latest/undo` の要求本文は空のオブジェクト `{}` とする。下書きの作成・再開、マスタ変更の反映、再開位置、およびステップ保存の整合性保護は、**§7.3** にまとめる。
+- **精算の下書きと `preview`（`GET`・`POST /api/settlement/draft`、`PUT /api/settlement/draft/steps/:step`、`POST /api/settlements/latest/undo`）**：下書きの応答（`SettlementDraftResponse`）にステップ 4 の見込み表示用の `preview`（`{ kind: "ready", result, needsUnrecordedConfirmation, chargesToday }` または `{ kind: "not_ready", errors }`）を持たせる。`result`（完了済み精算の応答も同じ形）には `unreflectedCostTotal` を含める。`preview` の計算では確認ダイアログ（低い変動費・同一給料期間・記録漏れ）は同意済みとみなす。実際の同意は確定（`POST /api/settlement/draft/complete`）の要求 `{ acknowledged: { lowVariable, samePayPeriod, unrecorded } }` で改めて求める。`POST /api/settlement/draft` と `POST /api/settlements/latest/undo` の要求本文は空のオブジェクト `{}` とする。下書きの作成・再開、マスタ変更の反映、再開位置、およびステップ保存の整合性保護は、**§7.3** にまとめる。
 - **精算ステップ 1〜3 の入力（`PUT /api/settlement/draft/steps/:step`）**：パスパラメータ `:step` は入力のある `"1"`〜`"3"` のみ受け付ける。
   - ステップ 1：全項目（`salary`・`extraIncome`・`extraIncomeMemo`）を送る。
   - ステップ 2：行の並びを配列でまるごと送り（配列の順が並び順、上限 **200 件**。使用中の定期支出をすべて含める。同じ定期支出 ID は重複させない）、行の種類（`kind`: `recurring_cost`・`adhoc`）で判別する。定期支出の行（`recurring_cost`）の `amount` は、`{ entry: "master" }`（マスタの額に従う。`edited = false` となり、下書き再開時にマスタの変更で更新される。`variable` はマスタに額がないため未確定のまま）か、`{ entry: "manual", value }`（手で入れた額で確定。`edited = true` となり、下書き再開時にマスタが変わっても保つ）で送る。マスタの既定額と同じ額を手で入力した場合も「マスタに従う」と区別できる［schema §5.2 の `edited`］。`adhoc` は `name`・`amount` を必須とする。
-  - ステップ 3：`main`・`debit`・`suica`・`paypay`・`cash`（どれも 0〜1億円）と、`cards`（`{ cardId, unpaid }` の配列。`unpaid` は 0〜1億円）を送る。カードの組は、アーカイブしていないカードの組と一致させる（§7.3.4）。
+  - ステップ 3：`main`・`debit`・`suica`・`paypay`・`cash`（どれも 0〜1億円）、`cards`（`{ cardId, unpaid }` の配列。`unpaid` は 0〜1億円）、および `unreflectedCostIds`（必須。まだ残高に反映されていない定期支出 ID の配列。重複不可、上限 **200 件**）を送る。カードの組はアーカイブしていないカードの組と一致させ、`unreflectedCostIds` は下書きの定期支出の行にある ID だけを受け付ける（§7.3.4）。
 - **暦日とパス ID の範囲**：暦日（`YYYY-MM-DD`）は `PlainDate` と同じ `1900-01-01`〜`9999-12-31` の実在する日付のみを受け付け、`api` で `PlainDate` に変換する際に失敗しないようにする。パスの ID（`:id`・`:transferId`）は先頭が `0` でない 10 進数字のみを受け付けて 1 以上の安全な整数に変換する（`"01"`・`"1e3"`・空白つき等を拒む）。
-- **文字数・件数の上限と文字列の扱い**：文字列は前後の空白を除いた（`trim`）うえで長さを数え（UTF-16 単位）、メモ・`clientRequestId` などの任意項目は空文字を `null` にそろえる。名前（予算の枠の名前・カテゴリ名・定期支出名・カード名・返済先名）は最大 **50 文字**、メモ・`clientRequestId` は最大 **200 文字**とする。Web Push 購読の `endpoint` は `https` のみで最大 **2,048 文字**、`keys.p256dh`・`keys.auth`（base64url）は最大 **200 文字**とする。配列の件数は、カテゴリ更新・定期支出更新・カード更新が **100 件**（カードは使用中 10 件まで）、精算ステップ 2 の行が **200 件**、ステップ 3 とセットアップのカードが **10 件**を上限とする（家計の実運用で届かない値とし、巨大な入力だけを入口で拒む）。
+- **文字数・件数の上限と文字列の扱い**：文字列は前後の空白を除いた（`trim`）うえで長さを数え（UTF-16 単位）、メモ・`clientRequestId` などの任意項目は空文字を `null` にそろえる。名前（予算の枠の名前・カテゴリ名・定期支出名・カード名・返済先名）は最大 **50 文字**、メモ・`clientRequestId` は最大 **200 文字**とする。Web Push 購読の `endpoint` は `https` のみで最大 **2,048 文字**、`keys.p256dh`・`keys.auth`（base64url）は最大 **200 文字**とする。配列の件数は、カテゴリ更新・定期支出更新・カード更新が **100 件**（カードは使用中 10 件まで）、精算ステップ 2 の行とステップ 3 の `unreflectedCostIds` が **200 件**、ステップ 3 とセットアップのカードが **10 件**を上限とする（家計の実運用で届かない値とし、巨大な入力だけを入口で拒む）。
 - **明細の出力（`GET /api/statement`）**：クエリ `cycleId` でサイクルを 1 つ指定し、`200` で `{ markdown: string }` を返す。`markdown` はそのままコピーできる明細の本文である（§4.5）。`cycleId` はパスの ID と同じく、先頭が `0` でない 10 進数字だけを受け付ける。ほかのクエリを付けると `400`（`InvalidRequest`）で拒む。動作と失敗は **§7.6** にまとめる。
 - **未対応の契約**：明細の出力で任意の期間を指定する形は、期間をまたぐ調整分の扱いが未決のため、まだ契約にない。
 
@@ -833,14 +884,14 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 - **ステップ 3 の応答**：`step3` には、写した残高（未入力なら `null`）と、次の 2 つの印を入れる。
   - `stale`：写したあとに支出が追加・修正・削除された（`BalancesStale`）
   - `cardsChanged`：写したあとにカードが追加・アーカイブされ、写すべきカードの組が変わった（`BalancesCardsChanged`）
-  - あわせて、今写すべきカードの一覧（アーカイブしていないカードの ID と名前）を返す。
+  - あわせて、今写すべきカードの一覧（`activeCards`：アーカイブしていないカードの ID と名前）と、引き落とし日を過ぎたばかりの定期支出の一覧（`recentCharges`：`{ recurringCostId, name, chargedOn, amount, unreflected }[]`。`amount` の `null` は毎月変動の金額が未確定。算出条件は §3.3）を返す。
 - **ステップ 4 の `preview`**：`ReadySettlement.validateForCompletion` に、確定する時点と同じ値（予算の枠のマスタから作った次のサイクルの枠と、`settings.sweepRule`）を渡して計算する。確認ダイアログ 3 点（低い変動費・同一給料期間・記録漏れ）は同意済みとみなす。`ready` のときは、記録漏れの確認が要るか（`needsUnrecordedConfirmation`）も返す。画面は、これで確定前に確認ダイアログを出す。
 - **今日が引き落とし日に当たる定期支出（`preview.chargesToday`）**：`ready` のときは、`{ recurringCostId, name }[]` も返す。精算の計算は、今日が引き落とし日の項目を引き落とし済みとして扱う［要件 §6］。画面は、この一覧で、その引き落としが銀行アプリの残高に反映済みかを確定の前に確かめさせる［ui-design §6.6］。
-  - 対象は、`preview` の計算に使うのと同じ下書きの行（マスタの最新値で作り直した後の行）である。
+  - 対象は、`preview` の計算に使うのと同じ下書きの行（マスタの最新値で作り直した後の行）である。ただし、ステップ 3 で「まだ反映されていない」と選ばれた行（`unreflected`）はすでに確認済みのため除く［要件 §5.3-2］。
   - 引き落とし日は `dayIn(今日の月, 引き落とし日)` で今日の日付にする（その月にない日は月末日）。
   - 年払い積立は、今月が更新月のときだけ対象にする。毎月の項目（毎月定額・毎月変動・不定期）は、確定済みで今回の金額が 1 円以上の行だけを対象にする。0 円の行は引き落としがないためである。臨時固定費は引き落とし日を持たないので対象外である。
   - 今日が計算の期間（前回の精算日の翌日〜今日。初回はセットアップの日の翌日から）に入らないとき、つまり前回の精算日やセットアップの日が今日のときは、空の配列を返す。今日の引き落としは今回の計算に入らないためである。
-  - 例：前回の精算日が 11/25 で、今日が 12/11 とする。引き落とし日 11 日の毎月定額（今回 5,000円）と、引き落とし日 11 日・更新月 12 月の年払い積立は返す。引き落とし日 11 日でも、更新月 1 月の年払い積立と、今回 0 円の不定期は返さない。
+  - 例：前回の精算日が 11/25 で、今日が 12/11 とする。引き落とし日 11 日の毎月定額（今回 5,000円）と、引き落とし日 11 日・更新月 12 月の年払い積立は返す。引き落とし日 11 日でも、更新月 1 月の年払い積立、今回 0 円の不定期、およびステップ 3 で未反映と選んだ項目は返さない。
   - 例：引き落とし日 31 日の毎月定額は、11 月なら 11/30 に返し、12/1 には返さない。
   - この確認の同意は、確定の要求（`acknowledged`）に含めず、サーバーでは検証しない。
 
@@ -876,7 +927,7 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 | :--- | :--- | :--- |
 | ステップ 1 | `salary`・`extraIncome`・`extraIncomeMemo` を保存する。 | 形・範囲の不備は **400**（`InvalidRequest`） |
 | ステップ 2 | 送信した行配列の順で `settlement_cost_lines` を 1 バッチで置き換える（`json_each` により 200 行を 1 クエリで挿入し D1 のバインド変数上限に収める）。同じ `recurringCostId` の重複・使用中の定期支出の送り忘れは保存せず拒む。確定済み行の合計が 1兆円を超える場合も拒む。 | 上限 200 件超過や形不備・定期支出 ID 重複・使用中項目の不足（`path: ["lines"]`）は **400**（`InvalidRequest`）／不明な定期支出 ID は **404**（`NotFound`、`recurring_cost`）／合計の上限超過は **422**（`AboveTotalLimit`、`step2`） |
-| ステップ 3 | 5 つの場所の残高とカードごとの未払いで `settlement_balances` の行を 1 バッチで置き換え、同じバッチで保存時点の `cycles.expense_change_count` を `balances_change_count` に写す［schema §5.3］。送ったカードの組が、アーカイブしていないカードの組と一致しなければ保存しない。保存後に支出が追加・修正・削除されると DB トリガーで変更回数が進み、以後の読み取りでは `step3.stale = true`（`preview` に `BalancesStale`）になる。 | 形・範囲の不備・同じカードの重複は **400**（`InvalidRequest`）／カードの組の食い違いは **409**（`CardSetChanged`） |
+| ステップ 3 | 5 つの場所の残高とカードごとの未払いで `settlement_balances` を、未反映と選んだ定期支出 ID で `settlement_unreflected_costs` を 1 バッチで置き換え、同じバッチで保存時点の `cycles.expense_change_count` を `balances_change_count` に写す［schema §5.3・§5.3.1］。送ったカードの組がアーカイブしていないカードの組と一致しない場合や、`unreflectedCostIds` に再反映後の下書きの定期支出の行にない ID が含まれる場合は保存しない。保存後に支出が追加・修正・削除されると DB トリガーで変更回数が進み、以後の読み取りでは `step3.stale = true`（`preview` に `BalancesStale`）になる。 | 形・範囲の不備・同じカードの重複・`unreflectedCostIds` の重複や上限 200 件超過は **400**（`InvalidRequest`）／下書きの定期支出の行にない ID は **404**（`NotFound`、`recurring_cost`）／カードの組の食い違いは **409**（`CardSetChanged`） |
 
 - **どこまで防げて、何は防げないか**：
   - **防げること**：ステップ 3 で残高を写したあとに、別経路（ショートカット等）から支出が入ったまま古い残高で確定する事故。変更回数の照合で、陳腐化として検知する。カードの追加・アーカイブで、写すべきカードが変わった場合も検知する。
@@ -925,14 +976,14 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 
 **割り込みの検知**：手順 1 で読んだ内容が、書き込みの時点でも変わっていないことを、バッチの中で確かめる。食い違えばバッチ全体が取り消され、何も書かれない。別のリクエストが下書きや設定を編集したのに、古い計算結果で上書きしてしまう事故を防ぐためである。照合するのは次の 2 種類である。
 
-- **バッチの条件で照合するもの**：下書きがまだ `draft` で、サイクルが開いていること。下書きの明細行・ステップ 1・3 の入力が、読んだときと同じであること。マスタの版（`settings.recurring_cost_revision`・`budget_box_revision`・`card_revision`）と、計算に使う設定（給料日・精算目安日までの日数・配分ルール）が、読んだときと同じであること。前回の精算の振替のチェック状態が、読んだときと同じであること。
+- **バッチの条件で照合するもの**：下書きがまだ `draft` で、サイクルが開いていること。下書きの明細行・ステップ 1・3 の入力（写した残高と未反映の選択 `settlement_unreflected_costs`）が、読んだときと同じであること。マスタの版（`settings.recurring_cost_revision`・`budget_box_revision`・`card_revision`）と、計算に使う設定（給料日・精算目安日までの日数・配分ルール）が、読んだときと同じであること。前回の精算の振替のチェック状態が、読んだときと同じであること。
 - **DB トリガーで照合するもの**：支出の変更回数が、ステップ 3 で残高を写したときと同じであること［schema §4.5］。ショートカットから支出が割り込んだ場合が、これに当たる。
 
 #### 7.5.2 直近の取り消し（`POST /api/settlements/latest/undo`）
 
 要求本文は空のオブジェクト `{}` である。取り消せるのは、完了した精算のうち最も新しいもの 1 件だけで、次のサイクルに支出がないときに限る［要件 §5.3-5］。
 
-取り消しは、schema §5.5 の手順を 1 回の D1 バッチで行う。精算は下書きに戻り、再開位置（`current_step`）は 4（見込みの確認）になる。給料・写した残高などの入力と、精算の明細行は残す。振替の行とそのチェック状態は消える。
+取り消しは、schema §5.5 の手順を 1 回の D1 バッチで行う。精算は下書きに戻り、再開位置（`current_step`）は 4（見込みの確認）になる。給料・写した残高・未反映の選択などの入力と、精算の明細行は残す。振替の行とそのチェック状態は消える。
 
 成功すると **200** で、下書きに戻った精算を、下書きの取得（`GET /api/settlement/draft`）と同じ形（`SettlementDraftResponse`）で返す。
 
@@ -1039,9 +1090,9 @@ Worker の Cron（`scheduled`）が 1 日に 1 回 `sendReminders` を呼ぶ。�
 
 | 失敗（`ApiError`） | 状態コード | 起きる場面（主な原因） | 画面の扱い |
 | :--- | :---: | :--- | :--- |
-| `InvalidRequest`（`issues` 付き） | 400 | 入力の形や項目の範囲が契約に合わない（Zod 検証失敗、JSON として読めない本文、1 項目だけで決まる金額上限［1億円］や文字数・件数の上限超過、支出額とポイントがどちらも 0、マスタ更新での既存 ID の重複、予算の枠の追加・送り忘れ、使用中のカードが 10 件超、精算ステップ 2 での定期支出 ID の重複・使用中項目の不足、ステップ 3 でのカードの重複） | 入力欄にエラーを出す |
+| `InvalidRequest`（`issues` 付き） | 400 | 入力の形や項目の範囲が契約に合わない（Zod 検証失敗、JSON として読めない本文、1 項目だけで決まる金額上限［1億円］や文字数・件数の上限超過、支出額とポイントがどちらも 0、マスタ更新での既存 ID の重複、予算の枠の追加・送り忘れ、使用中のカードが 10 件超、精算ステップ 2 での定期支出 ID の重複・使用中項目の不足、ステップ 3 でのカードや `unreflectedCostIds` の重複・件数超過） | 入力欄にエラーを出す |
 | `Unauthorized` | 401 | Access の JWT、またはショートカットのトークンが無い・誤り | 再読み込み・再認証を促す |
-| `NotFound`（`resource` 付き） | 404 | 対象が存在しない（`expense`・`budget_box`・`category`・`recurring_cost`・`card`・`settlement_draft`・`settlement`・`transfer`・`push_subscription`・`cycle`。支出の修正・削除で閉じたサイクルの ID を指定した場合、明細の出力で存在しないサイクルを指定した場合、ショートカットで存在しないカテゴリ名を指定した場合の `CategoryNotFound`、定期支出・カードのマスタの不明な ID、カテゴリ更新で存在しない予算の枠、設定の既定カテゴリに存在しない ID、精算下書き未作成時の取得・更新・確定、ステップ 2 での不明・未手入力アーカイブ済み定期支出 ID を指定した場合を含む） | 対象が見つからない旨を示し、最新の一覧を読み直す |
+| `NotFound`（`resource` 付き） | 404 | 対象が存在しない（`expense`・`budget_box`・`category`・`recurring_cost`・`card`・`settlement_draft`・`settlement`・`transfer`・`push_subscription`・`cycle`。支出の修正・削除で閉じたサイクルの ID を指定した場合、明細の出力で存在しないサイクルを指定した場合、ショートカットで存在しないカテゴリ名を指定した場合の `CategoryNotFound`、定期支出・カードのマスタの不明な ID、カテゴリ更新で存在しない予算の枠、設定の既定カテゴリに存在しない ID、精算下書き未作成時の取得・更新・確定、ステップ 2 での不明・未手入力アーカイブ済み定期支出 ID、ステップ 3 の `unreflectedCostIds` に下書きの定期支出の行にない ID を指定した場合を含む） | 対象が見つからない旨を示し、最新の一覧を読み直す |
 | `OccurredOnOutOfRange`（`earliest`・`latest` 付き） | 422 | 発生日が現サイクルの開始日〜当日の外 | 指定可能な日付範囲を表示する |
 | `NotSetUp` | 409 | 初回セットアップが未完了 | 初回セットアップ画面へ遷移させる |
 | `AlreadySetUp` | 409 | 初回セットアップがすでに完了している | 通常画面へ戻す（再読み込み） |

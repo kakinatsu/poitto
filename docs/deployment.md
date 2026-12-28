@@ -7,6 +7,7 @@
 改訂：2026-12-11（検査の中身に画面のビルドを追加（§1））
 改訂：2026-12-11（精算リマインダーの Cron と VAPID 鍵の登録手順を追加（§1・手順 7・§6））
 改訂：2026-12-13（本番 D1 を空にして初回導入からやり直す手順を追加（§4.5・§6））
+改訂：2026-12-28（§4.5 の表一覧と `DROP TABLE` を、現在のマイグレーションに合わせて更新）
 
 本書は、main ブランチへのマージで Cloudflare Workers と D1 に自動デプロイするしくみについて、次の 3 点を定める。
 
@@ -311,8 +312,8 @@ D1 のデータベース自体は作り直さない。アプリの表と、適�
 
 | 消えるもの | 残るもの |
 | :--- | :--- |
-| 初回セットアップで入れた設定、カテゴリ、定期支出 | Worker の Secrets（`ACCESS_TEAM_DOMAIN`・`ACCESS_AUD`・`SHORTCUT_TOKEN`・VAPID の鍵） |
-| サイクル、支出、途中補充、精算とその振替 | GitHub の Environment Secrets と、リポジトリ変数 `DEPLOY_ENABLED` |
+| 初回セットアップで入れた設定、予算の枠、カテゴリ、定期支出、カード | Worker の Secrets（`ACCESS_TEAM_DOMAIN`・`ACCESS_AUD`・`SHORTCUT_TOKEN`・VAPID の鍵） |
+| サイクル、支出、精算とその振替 | GitHub の Environment Secrets と、リポジトリ変数 `DEPLOY_ENABLED` |
 | 通知の購読と、振り返り通知の配信記録 | カスタムドメイン、Cloudflare Access の設定、Cron |
 
 消したあとは、次の 3 つに気をつける。
@@ -340,25 +341,29 @@ SQL は、Cloudflare ダッシュボードの「Storage & Databases → D1」で
    ORDER BY name;
    ```
 
-   結果が次の 12 個と一致することを確かめる。`_cf_` で始まる表は D1 が内部で使うもので、消せないので除いている。
+   結果が次の 16 個と一致することを確かめる。`_cf_` で始まる表は D1 が内部で使うもので、消せないので除いている。
 
-   `categories`、`cycles`、`d1_migrations`、`debit_top_ups`、`expenses`、`push_subscriptions`、`recurring_costs`、`reflection_deliveries`、`settings`、`settlement_cost_lines`、`settlement_transfers`、`settlements`
+   `budget_boxes`、`cards`、`categories`、`cycle_budget_boxes`、`cycles`、`d1_migrations`、`expenses`、`push_subscriptions`、`recurring_costs`、`reflection_deliveries`、`settings`、`settlement_balances`、`settlement_cost_lines`、`settlement_transfers`、`settlement_unreflected_costs`、`settlements`
 
-   この 12 個にない表が出たら、ここで止める。手順 3 の SQL が今のマイグレーションに追いついていないので、先に本節を直す。
+   この 16 個にない表が出たら、ここで止める。手順 3 の SQL が今のマイグレーションに追いついていないので、先に本節を直す。
 3. **表を消す。** 次の SQL を、まとめて貼り付けて実行する。
 
    ```sql
    DROP TABLE IF EXISTS reflection_deliveries;
    DROP TABLE IF EXISTS settlement_transfers;
+   DROP TABLE IF EXISTS settlement_unreflected_costs;
+   DROP TABLE IF EXISTS settlement_balances;
    DROP TABLE IF EXISTS settlement_cost_lines;
    DROP TABLE IF EXISTS settlements;
    DROP TABLE IF EXISTS expenses;
-   DROP TABLE IF EXISTS debit_top_ups;
+   DROP TABLE IF EXISTS cycle_budget_boxes;
    DROP TABLE IF EXISTS settings;
    DROP TABLE IF EXISTS push_subscriptions;
    DROP TABLE IF EXISTS recurring_costs;
+   DROP TABLE IF EXISTS cards;
    DROP TABLE IF EXISTS cycles;
    DROP TABLE IF EXISTS categories;
+   DROP TABLE IF EXISTS budget_boxes;
    DROP TABLE IF EXISTS d1_migrations;
    ```
 
