@@ -181,27 +181,31 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
     expect(screen.getByText("確定後の見込みは Step 4 で表示されます。")).toBeDefined();
   });
 
-  it("Step 3 は振替の前に写す案内を常に出し、stale・cardsChanged の警告と、カードごとの欄を出す", () => {
+  it("Step 3 は最上部 1 行警告・条件別の警告位置・カードごとの欄（再開時の折りたたみ含む）を扱う", () => {
     const props = baseWizardProps();
     const { rerender } = render(<SettlementWizardView {...props} activeStep={3} />);
 
     expect(screen.getByRole("heading", { name: "残高を写す" })).toBeDefined();
-    expect(screen.getByText("振替をする前に写してください")).toBeDefined();
-    expect(screen.queryByText(/今の残高を写し直してください/)).toBeNull();
-    expect(screen.queryByText(/カードの欄を確かめてください/)).toBeNull();
+    expect(screen.getByText("振替をする前に写す（後だと記録漏れに見えます）")).toBeDefined();
+    expect(screen.queryByText(/今の残高とカードの未払いを確かめ直してください/)).toBeNull();
+    expect(screen.queryByText(/カードが変更されました/)).toBeNull();
+    expect(screen.queryByText(/カードが追加・アーカイブされました/)).toBeNull();
     for (const label of ["メイン口座", "デビット口座", "Suica", "PayPay", "現金"]) {
       expect(screen.getByLabelText(label)).toBeDefined();
     }
-    // カードごとに 2 つの欄を出し、足し算はさせない
+    // 新規のカードは 2 つの欄を展開して出し、再開時の文言は出さない
     const mainCard = within(screen.getByRole("group", { name: "メインカード" }));
-    const savedCard = within(screen.getByRole("group", { name: "カ".repeat(50) }));
-    expect(screen.getByText(/足し算はアプリがします/)).toBeDefined();
-    expect(mainCard.queryByText(/前に写した合計/)).toBeNull();
+    expect(mainCard.queryByText(/この下書きで写した合計/)).toBeNull();
     expect(mainCard.getByLabelText("次回請求額").getAttribute("placeholder")).toBe("0");
-    // 前に写した合計しか分からないカードは、合計を文で見せ、欄には「0」を見せない
-    expect(savedCard.getByText(/前に写した合計は 12,000円 です/)).toBeDefined();
-    expect(savedCard.getByLabelText("次回請求額").getAttribute("placeholder")).toBeNull();
-    expect(savedCard.getByRole("alert").textContent).toBe("未確定の欄のエラー");
+    expect(mainCard.getByLabelText("未確定の利用額").getAttribute("placeholder")).toBe("0");
+    // エラーがある再開カードは最初から展開されてエラーが見える
+    const savedErrorCard = within(screen.getByRole("group", { name: "カ".repeat(50) }));
+    expect(
+      savedErrorCard.getByText(/この下書きで写した合計 12,000円・直すときは 2 欄とも入力/),
+    ).toBeDefined();
+    expect(savedErrorCard.getByLabelText("次回請求額").getAttribute("placeholder")).toBeNull();
+    expect(savedErrorCard.getByRole("alert").textContent).toBe("未確定の欄のエラー");
+    expect(savedErrorCard.queryByRole("button", { name: "やめる" })).toBeNull();
     // 計算結果はこのステップでは出さない
     expect(screen.queryByText(/＝ 記録漏れ/)).toBeNull();
 
@@ -212,6 +216,8 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
     fireEvent.change(mainCard.getByLabelText("未確定の利用額"), { target: { value: "15000" } });
     expect(props.step3.onCardChange).toHaveBeenCalledWith(7, "pending", "15000");
 
+    // stale 時は「今の残高」内に残高・カードの確認警告が出る（カード 0 枚時はカード欄に stale 警告は出さない）。
+    // cardsChanged は最上部と「カードの未払い」内の両方に出る
     rerender(
       <SettlementWizardView
         {...props}
@@ -225,13 +231,179 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
         }}
       />,
     );
-    expect(screen.getByText(/今の残高を写し直してください/)).toBeDefined();
-    expect(screen.getByText(/カードの欄を確かめてください/)).toBeDefined();
+    const balancesSection = screen.getByRole("heading", { name: "今の残高" }).closest("section");
+    const cardsSection = screen.getByRole("heading", { name: "カードの未払い" }).closest("section");
+    expect(balancesSection).not.toBeNull();
+    expect(cardsSection).not.toBeNull();
+    if (balancesSection !== null) {
+      expect(
+        within(balancesSection).getByText(/今の残高とカードの未払いを確かめ直してください/),
+      ).toBeDefined();
+    }
+    expect(
+      screen.getByText("カードが変更されました。下の「カードの未払い」を確かめてください。"),
+    ).toBeDefined();
+    if (cardsSection !== null) {
+      expect(within(cardsSection).queryByText(/カードの未払いも確かめ直してください/)).toBeNull();
+      expect(
+        within(cardsSection).getByText(
+          "カードが追加・アーカイブされました。下の欄を確かめてください。",
+        ),
+      ).toBeDefined();
+    }
     expect(screen.getByText("使っているカードはありません。")).toBeDefined();
     expect(screen.getByText(/例：120,000/)).toBeDefined();
   });
 
-  it("Step 3 で、引き落とし日を過ぎたばかりの定期支出を、日付と額を付けて選ばせる。無ければ欄を出さない", () => {
+  it("Step 3 の下書き再開カードは 1 行に折りたたみ、「入れ直す」⇔「やめる」で開閉できる", () => {
+    const baseProps = baseWizardProps();
+    render(
+      <SettlementWizardView
+        {...baseProps}
+        activeStep={3}
+        step3={{
+          ...baseProps.step3,
+          cards: [
+            {
+              cardId: 9,
+              name: "楽天カード",
+              savedTotal: 50_500,
+              billedText: "",
+              pendingText: "",
+              billedError: null,
+              pendingError: null,
+            },
+          ],
+        }}
+      />,
+    );
+
+    const card = within(screen.getByRole("group", { name: "楽天カード" }));
+    expect(card.getByText("この下書きで写した合計 50,500円（変更なければそのまま）")).toBeDefined();
+    expect(card.queryByLabelText("次回請求額")).toBeNull();
+
+    fireEvent.click(card.getByRole("button", { name: "入れ直す" }));
+    expect(card.getByLabelText("次回請求額").getAttribute("placeholder")).toBeNull();
+    expect(card.getByLabelText("未確定の利用額")).toBeDefined();
+    expect(
+      card.getByText("この下書きで写した合計 50,500円・直すときは 2 欄とも入力（なければ 0）"),
+    ).toBeDefined();
+
+    fireEvent.click(card.getByRole("button", { name: "やめる" }));
+    expect(card.queryByLabelText("次回請求額")).toBeNull();
+    expect(card.getByText("この下書きで写した合計 50,500円（変更なければそのまま）")).toBeDefined();
+  });
+
+  it("Step 3 の stale 時は、savedTotal があるカードも最初から展開して「やめる」を出さず、両欄で確かめ直しを案内する", () => {
+    const baseProps = baseWizardProps();
+    render(
+      <SettlementWizardView
+        {...baseProps}
+        activeStep={3}
+        step3={{
+          ...baseProps.step3,
+          stale: true,
+          cards: [
+            {
+              cardId: 9,
+              name: "楽天カード",
+              savedTotal: 50_500,
+              billedText: "",
+              pendingText: "",
+              billedError: null,
+              pendingError: null,
+            },
+          ],
+        }}
+      />,
+    );
+
+    const balancesSection = screen.getByRole("heading", { name: "今の残高" }).closest("section");
+    const cardsSection = screen.getByRole("heading", { name: "カードの未払い" }).closest("section");
+    expect(balancesSection).not.toBeNull();
+    expect(cardsSection).not.toBeNull();
+    if (balancesSection !== null) {
+      expect(
+        within(balancesSection).getByText(
+          "残高を写したあとに支出が変更されました。今の残高とカードの未払いを確かめ直してください。",
+        ),
+      ).toBeDefined();
+    }
+    if (cardsSection !== null) {
+      expect(
+        within(cardsSection).getByText(
+          "残高を写したあとに支出が変更されました。カードの未払いも確かめ直してください。",
+        ),
+      ).toBeDefined();
+    }
+
+    const card = within(screen.getByRole("group", { name: "楽天カード" }));
+    expect(card.getByLabelText("次回請求額").getAttribute("placeholder")).toBeNull();
+    expect(card.getByLabelText("未確定の利用額")).toBeDefined();
+    expect(card.queryByRole("button", { name: "入れ直す" })).toBeNull();
+    expect(card.queryByRole("button", { name: "やめる" })).toBeNull();
+    expect(
+      card.getByText("この下書きで写した合計 50,500円・直すときは 2 欄とも入力（なければ 0）"),
+    ).toBeDefined();
+  });
+
+  it("Step 3 で各欄の「？」ボタンから該当欄だけのシートを開き、Escape と閉じるボタンで閉じられる", () => {
+    const baseProps = baseWizardProps();
+    render(
+      <SettlementWizardView
+        {...baseProps}
+        activeStep={3}
+        step3={{
+          ...baseProps.step3,
+          recentCharges: [
+            {
+              recurringCostId: 1,
+              name: "奨学金",
+              chargedOn: "2026-12-27",
+              amount: 10_000,
+              unreflected: true,
+            },
+          ],
+        }}
+      />,
+    );
+
+    // 今の残高
+    fireEvent.click(screen.getByRole("button", { name: "今の残高の写し方を見る" }));
+    const balDialog = screen.getByRole("dialog", { name: "今の残高の写し方" });
+    expect(balDialog.getAttribute("aria-modal")).toBe("true");
+    expect(within(balDialog).getByText("少し前の残高をそのまま写して構いません。")).toBeDefined();
+    expect(within(balDialog).queryByText(/次回請求額/)).toBeNull();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // まだ引かれていない定期支出（カード払い注意は画面上に出すためシートに含めない）
+    fireEvent.click(screen.getByRole("button", { name: "まだ引かれていない定期支出の説明を見る" }));
+    const chargeDialog = screen.getByRole("dialog", { name: "まだ引かれていない定期支出" });
+    expect(within(chargeDialog).getByText(/引き算しなくて大丈夫/)).toBeDefined();
+    expect(within(chargeDialog).queryByText(/カード払い/)).toBeNull();
+    const closeButtons = within(chargeDialog).getAllByRole("button", { name: "閉じる" });
+    const headerClose = closeButtons[0];
+    expect(headerClose).toBeDefined();
+    if (headerClose !== undefined) fireEvent.click(headerClose);
+    expect(screen.queryByRole("dialog")).toBeNull();
+
+    // カードの未払い
+    fireEvent.click(screen.getByRole("button", { name: "カードの未払いの写し方を見る" }));
+    const cardDialog = screen.getByRole("dialog", { name: "カードの未払いの写し方" });
+    expect(
+      within(cardDialog).getByText("写した残高から、まだ引かれていない額を入れます。"),
+    ).toBeDefined();
+    expect(within(cardDialog).getByText(/2 欄の足し算はアプリがします/)).toBeDefined();
+    expect(within(cardDialog).getByText(/翌月分に変わっていたら/)).toBeDefined();
+    expect(
+      within(cardDialog).getByText(/例：今月分 30,000円（未引落）＋ 翌月分 20,000円/),
+    ).toBeDefined();
+    fireEvent.keyDown(document, { key: "Escape" });
+    expect(screen.queryByRole("dialog")).toBeNull();
+  });
+
+  it("Step 3 で、引き落とし日を過ぎたばかりの定期支出を、曜日付き日付・カード払い 1 行注意・金額付きで選ばせる。無ければ欄を出さない", () => {
     const onChange = vi.fn();
     const baseProps = baseWizardProps();
     const step3 = { ...baseProps.step3, onChargeUnreflectedChange: onChange };
@@ -264,8 +436,9 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
         }}
       />,
     );
-    expect(screen.getByText("引き落とし日 12月27日(日)・10,000円")).toBeTruthy();
-    expect(screen.getByText("引き落とし日 12月28日(月)・金額は未確定")).toBeTruthy();
+    expect(screen.getByText("カード払いは、カードアプリに未反映ならオンにします。")).toBeDefined();
+    expect(screen.getByText("12月27日(日) 引き落とし・10,000円")).toBeTruthy();
+    expect(screen.getByText("12月28日(月) 引き落とし・金額は未確定")).toBeTruthy();
     expect(screen.getByRole("switch", { name: "奨学金" }).getAttribute("aria-checked")).toBe(
       "true",
     );
@@ -281,20 +454,21 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
     expect(
       screen.getByText("見込み +120,000円 − 写した正味残高 +118,000円 ＝ 記録漏れ +2,000円"),
     ).toBeDefined();
-    expect(screen.getByText("記録しなかった支出として、今月の変動費に入れます。")).toBeDefined();
+    expect(screen.getByText("今月の変動費に入れます。")).toBeDefined();
     expect(screen.queryByText(/記録の重複・返金/)).toBeNull();
     expect(screen.getByText("+45,000円")).toBeDefined();
     expect(screen.queryByText(/減らしました/)).toBeNull();
     expect(screen.queryByText(/まだ引かれていない定期支出/)).toBeNull();
     expect(screen.getByText("+30,000円")).toBeDefined();
     expect(screen.getByText("70,000円")).toBeDefined();
+    expect(screen.getByText("うち未払いなどに充てる額")).toBeDefined();
     expect(screen.getByText("メイン口座 → デビット口座")).toBeDefined();
 
     fireEvent.click(screen.getByRole("button", { name: "精算を確定する" }));
     expect(props.onNext).toHaveBeenCalledOnce();
   });
 
-  it("Step 4 で、マイナスの記録漏れ・減らした額・赤字補填を描画する", () => {
+  it("Step 4 で、マイナスの記録漏れ・正味残高から引いた額・減らした額・赤字補填を描画する", () => {
     const props = baseWizardProps();
     render(
       <SettlementWizardView
@@ -320,11 +494,16 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
 
     expect(screen.getByText(/＝ 記録漏れ -3,000円/)).toBeDefined();
     expect(
+      screen.getByText("正味残高から引いた、まだ引かれていない定期支出：10,000円"),
+    ).toBeDefined();
+    expect(
       screen.getByText("記録の重複・返金・臨時収入の入れ忘れなどの可能性があります。"),
     ).toBeDefined();
     expect(screen.getByText("赤字補填")).toBeDefined();
     expect(screen.getByText(/来月枠は削らず貯金口座から補填します/)).toBeDefined();
-    expect(screen.getByText(/12,000円 減らしました/)).toBeDefined();
+    expect(
+      screen.getByText(/カード未払い・未反映の定期支出を残すため、12,000円 減らしました/),
+    ).toBeDefined();
     expect(screen.getByText("-1,000円")).toBeDefined();
     expect(screen.getByText("振替が必要な項目はありません（すべて 0 円です）。")).toBeDefined();
   });
@@ -420,7 +599,7 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
     for (const cause of [
       "支出の記録のし忘れ",
       "臨時収入の入れ忘れ",
-      "土日などでずれた引き落とし（「残高を写す」で「まだ」にできます）",
+      "土日などでずれた引き落とし（「残高を写す」で「まだ引かれていない」をオンにできます）",
       "カード明細の反映遅れ",
     ]) {
       expect(within(dialog).getByText(`原因の候補：${cause}`)).toBeDefined();
@@ -468,7 +647,11 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
       />,
     );
     const dialog = screen.getByRole("dialog", { name: "今日は定期支出の引き落とし日です" });
-    expect(within(dialog).getByText(/写した残高に反映されているか確かめてください/)).toBeDefined();
+    expect(
+      within(dialog).getByText(
+        /「戻って直す」で閉じ、Step 3「残高を写す」に戻って「まだ引かれていない」をオンにしてください/,
+      ),
+    ).toBeDefined();
     expect(within(dialog).getByText("今日が引き落とし日：年払いクラウド")).toBeDefined();
     expect(within(dialog).getByText("今日が引き落とし日：車検")).toBeDefined();
 
@@ -486,7 +669,11 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
     );
     const both = screen.getByRole("dialog", { name: "確定の前に確かめてください" });
     expect(within(both).getByText("記録漏れ：+8,000円")).toBeDefined();
-    expect(within(both).getByText(/写した残高に反映されているか確かめてください/)).toBeDefined();
+    expect(
+      within(both).getByText(
+        /「戻って直す」で閉じ、Step 3「残高を写す」に戻って「まだ引かれていない」をオンにしてください/,
+      ),
+    ).toBeDefined();
     expect(within(both).getByText("今日が引き落とし日：年払いクラウド")).toBeDefined();
   });
 
