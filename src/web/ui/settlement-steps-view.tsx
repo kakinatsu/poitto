@@ -1,6 +1,6 @@
 // 月次精算ウィザード Step 1〜3 の表示部品（要件 §5.3・§5.9、ui-design §6.6）
 import { type ReactNode, useId, useState } from "react";
-import { formatShortDate } from "../format/date";
+import { formatDate } from "../format/date";
 import { formatYen, parseYen } from "../format/yen";
 import { AccordionSection, SwitchRow } from "./controls";
 import { BottomSheet } from "./dialog";
@@ -659,18 +659,18 @@ const InlineYenRow = ({
   const errorId = useId();
   return (
     <div className="flex min-w-0 flex-col gap-1 py-1.5 first:pt-0 last:pb-0">
-      <div className="flex min-h-11 min-w-0 items-center justify-between gap-2">
+      <div className="flex min-h-11 min-w-0 items-center justify-between gap-1.5">
         <span
           className={
             labelWidth === "place"
               ? "w-24 shrink-0 break-words font-medium text-sm text-text"
-              : "w-28 shrink-0 break-words font-medium text-muted text-xs"
+              : "w-26 shrink-0 break-words font-medium text-muted text-xs"
           }
         >
           {prefix === undefined ? null : <span aria-hidden="true">{prefix}</span>}
           <label htmlFor={inputId}>{label}</label>
         </span>
-        <div className="flex min-w-0 flex-1 items-center gap-1.5">
+        <div className="flex min-w-0 flex-1 items-center gap-1">
           <input
             id={inputId}
             type="text"
@@ -681,7 +681,7 @@ const InlineYenRow = ({
             aria-invalid={error !== null}
             aria-describedby={error !== null ? errorId : undefined}
             onChange={(event) => onChange(event.target.value)}
-            className={`min-h-11 w-full min-w-0 rounded-control border bg-surface px-2.5 py-2 text-right font-semibold text-base text-text tabular-nums disabled:bg-surface-subtle disabled:opacity-50 ${
+            className={`min-h-11 w-full min-w-0 rounded-control border bg-surface px-2 py-2 text-right font-semibold text-base text-text tabular-nums disabled:bg-surface-subtle disabled:opacity-50 ${
               error !== null ? "border-danger" : "border-border-strong"
             }`}
           />
@@ -698,7 +698,7 @@ const InlineYenRow = ({
 };
 
 const CompactCard = ({ children }: { readonly children: ReactNode }) => (
-  <section className="flex min-w-0 flex-col gap-2.5 rounded-card border border-border bg-surface px-3.5 py-3">
+  <section className="flex min-w-0 flex-col gap-2.5 rounded-card border border-border bg-surface px-3 py-3">
     {children}
   </section>
 );
@@ -729,7 +729,7 @@ const RecentChargesCard = (
           <li key={charge.recurringCostId}>
             <SwitchRow
               label={charge.name}
-              description={`${formatShortDate(charge.chargedOn)} 引き落とし・${charge.amount === null ? "金額は未確定" : formatYen(charge.amount)}`}
+              description={`${formatDate(charge.chargedOn)} 引き落とし・${charge.amount === null ? "金額は未確定" : formatYen(charge.amount)}`}
               checked={charge.unreflected}
               disabled={props.busy}
               onChange={(checked) =>
@@ -744,6 +744,7 @@ const RecentChargesCard = (
 
 const Step3CardItem = ({
   card,
+  stale,
   busy,
   expanded,
   onExpand,
@@ -751,6 +752,7 @@ const Step3CardItem = ({
   onCardChange,
 }: {
   readonly card: Step3CardView;
+  readonly stale: boolean;
   readonly busy: boolean;
   readonly expanded: boolean;
   readonly onExpand: () => void;
@@ -762,10 +764,10 @@ const Step3CardItem = ({
     card.pendingText !== "" ||
     card.billedError !== null ||
     card.pendingError !== null;
-  const isEditing = card.savedTotal === null || expanded || hasInputOrError;
+  const isEditing = card.savedTotal === null || stale || expanded || hasInputOrError;
 
   return (
-    <li className="min-w-0 rounded-control border border-border bg-surface-subtle px-3 py-2.5">
+    <li className="min-w-0 rounded-control border border-border bg-surface-subtle px-2.5 py-2.5">
       <fieldset className="flex min-w-0 flex-col gap-1.5">
         <legend className="sr-only">{card.name}</legend>
         {!isEditing && card.savedTotal !== null ? (
@@ -773,7 +775,7 @@ const Step3CardItem = ({
             <div className="flex min-w-0 flex-1 flex-col gap-0.5">
               <span className="break-words font-bold text-sm text-text">{card.name}</span>
               <span className="break-words text-muted text-xs tabular-nums">
-                {`前回 ${formatYen(card.savedTotal)}（変更なければそのまま）`}
+                {`この下書きで写した合計 ${formatYen(card.savedTotal)}（変更なければそのまま）`}
               </span>
             </div>
             <button
@@ -789,7 +791,7 @@ const Step3CardItem = ({
           <>
             <div className="flex min-w-0 items-center justify-between gap-2">
               <span className="min-w-0 break-words font-bold text-sm text-text">{card.name}</span>
-              {card.savedTotal !== null && !hasInputOrError ? (
+              {card.savedTotal !== null && !stale && !hasInputOrError ? (
                 <button
                   type="button"
                   disabled={busy}
@@ -802,7 +804,7 @@ const Step3CardItem = ({
             </div>
             {card.savedTotal === null ? null : (
               <p className="break-words text-muted text-xs tabular-nums">
-                {`前回 ${formatYen(card.savedTotal)}・直すときは 2 欄とも入力（なければ 0）`}
+                {`この下書きで写した合計 ${formatYen(card.savedTotal)}・直すときは 2 欄とも入力（なければ 0）`}
               </p>
             )}
             <div className="flex min-w-0 flex-col divide-y divide-border">
@@ -865,7 +867,7 @@ export const Step3BalancesView = (props: Step3Props) => {
             </div>
           </div>
           {props.stale ? (
-            <Step3Notice message="残高を写したあとに支出が変更されました。今の残高を写し直してください。" />
+            <Step3Notice message="残高を写したあとに支出が変更されました。今の残高とカードの未払いを確かめ直してください。" />
           ) : null}
           <div className="flex min-w-0 flex-col divide-y divide-border">
             {PLACE_ORDER.map((place) => (
@@ -898,6 +900,9 @@ export const Step3BalancesView = (props: Step3Props) => {
               onClick={() => setHelpTopic("cards")}
             />
           </div>
+          {props.stale && props.cards.length > 0 ? (
+            <Step3Notice message="残高を写したあとに支出が変更されました。カードの未払いも確かめ直してください。" />
+          ) : null}
           {props.cardsChanged ? (
             <Step3Notice message="カードが追加・アーカイブされました。下の欄を確かめてください。" />
           ) : null}
@@ -909,6 +914,7 @@ export const Step3BalancesView = (props: Step3Props) => {
                 <Step3CardItem
                   key={card.cardId}
                   card={card}
+                  stale={props.stale}
                   busy={props.busy}
                   expanded={expandedCardIds.includes(card.cardId)}
                   onExpand={() => expandCard(card.cardId)}

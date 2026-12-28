@@ -144,7 +144,7 @@ const UNRECORDED_CAUSES = [
 
 /** 定期支出の引き落とし日当日の確認（Issue #122）。計算は今日の引き落としを済んだものとして扱う */
 const CHARGE_TODAY_DESCRIPTION =
-  "今日の引き落としが済んだものとして計算します。まだ残高に反映されていなければ、「戻って直す」で「まだ引かれていない」をオンにしてください。";
+  "今日の引き落としが済んだものとして計算します。まだ残高に反映されていなければ、「戻って直す」で閉じ、Step 3「残高を写す」に戻って「まだ引かれていない」をオンにしてください。";
 
 const confirmReasonCount = (confirm: CompleteConfirmView): number =>
   (confirm.lowVariableWarnings.length > 0 ? 1 : 0) +
