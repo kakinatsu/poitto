@@ -66,7 +66,8 @@ it("認証済み GET で選択サイクルの明細と精算調整を取得す�
 ## カテゴリ別合計
 - 食費：500円
 
-総合計：500円`;
+## 合計
+- 普段の支出：500円`;
   const current = await call("GET", path);
   expect(current.status).toBe(200);
   expect(StatementResponse.parse(current.body).markdown).toBe(markdown);
@@ -84,11 +85,11 @@ it("認証済み GET で選択サイクルの明細と精算調整を取得す�
   ]);
   expect(await call("GET", path)).toEqual({
     status: 200,
-    body: { markdown: `${markdown}\n\n## 調整分\n- 記録漏れ：-20円` },
+    body: { markdown: `${markdown}\n- 記録漏れ：-20円\n- 使った額の全部：480円` },
   });
 });
 
-it("貯金から出した支出は明細に添え、カテゴリ別・総合計から除き別見出しで出す", async () => {
+it("貯金から出した支出は明細に添え、カテゴリ別合計から除いて合計欄に出す", async () => {
   const key = await createKey("k2");
   const { app } = buildApp(key);
   const call = caller(app, await accessToken(key));
@@ -117,11 +118,11 @@ it("貯金から出した支出は明細に添え、カテゴリ別・総合計�
 - 2026-12-10 | 食費 | 朝 | 300円
 - 2026-12-10 | 食費 | 旅行土産 | 2,000円（元 2,500円、ポイント 500、貯金から）
 
-## カテゴリ別合計
+## カテゴリ別合計（貯金から出した分を除く）
 - 食費：300円
 
-総合計：300円
-
-## 貯金から出した額
-- 合計：2,000円`);
+## 合計
+- 普段の支出：300円
+- 貯金から出した額：2,000円
+- 使った額の全部：2,300円`);
 });

@@ -68,7 +68,7 @@ export const StatementView = (props: Props) => {
             </option>
           ))}
         </select>
-        <Note>精算したサイクルは、末尾に記録漏れ（調整分）が付きます。</Note>
+        <Note>精算したサイクルは、末尾に記録漏れが付きます。</Note>
       </Card>
       {props.bannerError === null ? null : (
         <Banner

@@ -47,6 +47,8 @@ describe("StatementView（明細出力の表示）", () => {
     ]);
     fireEvent.change(select, { target: { value: "2" } });
     expect(props.onSelect).toHaveBeenCalledWith(2);
+    expect(screen.getByText("精算したサイクルは、末尾に記録漏れが付きます。")).toBeDefined();
+    expect(screen.queryByText(/調整分/)).toBeNull();
     expect(screen.getByText(/\| 12\/1 \| 1,200円 \|/).tagName).toBe("PRE");
     fireEvent.click(screen.getByRole("button", { name: "テキストをコピー" }));
     expect(props.onCopy).toHaveBeenCalledTimes(1);

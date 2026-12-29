@@ -30,13 +30,11 @@ const rowText = (row: StatementRow): string =>
   `- ${PlainDate.toIsoString(row.date)} | ${literal(row.category)} | ${literal(row.memo ?? "")} | ${amountText(row.spent, row.fromSavings)}`;
 
 /**
- * 1 サイクル分の支出と、精算の調整分から、Markdown の明細を作る（要件 §5.7、domain-design §4.5）。
+ * 1 サイクル分の支出と、精算の記録漏れから、Markdown の明細を作る（要件 §5.7、domain-design §4.5）。
  * 1. 支出明細：発生日の昇順、同じ日は登録 ID の昇順。貯金から出す印があれば「貯金から」を添える
- * 2. カテゴリ別合計：印のない支出だけ、支出明細に初めて出てきた順
- * 3. 総合計：印のない支出の支出額の合計。ポイントも調整分も含めない
- * 4. 調整分：精算が完了したサイクル（adjustment が null でない）で、記録漏れが 0 円でないときだけ
- * 5. 貯金から出した額：印を付けた支出の支出額の合計が 1 円以上あるときだけ
- * 総合計に調整分を足すと、精算履歴の変動費の実績合計と一致する。
+ * 2. カテゴリ別合計：印のない支出だけ、支出明細に初めて出てきた順。貯金から出した額が 1 円以上あるときは見出しに「（貯金から出した分を除く）」を添える
+ * 3. 合計：普段の支出（常に出す）、記録漏れ（精算済みで 0 円でないとき）、貯金から出した額（1 円以上のとき）、使った額の全部（記録漏れか貯金から出した額を出すとき）
+ * 普段の支出に記録漏れを足すと、精算履歴の変動費の実績合計と一致する。
  * 合計は表示のための数で、ほかの計算には使わない。
  */
 export const renderStatement = (rows: readonly StatementRow[], adjustment: Yen | null): string => {
@@ -47,21 +45,24 @@ export const renderStatement = (rows: readonly StatementRow[], adjustment: Yen |
   for (const row of regular) {
     totals.set(row.category, (totals.get(row.category) ?? 0) + row.spent.amount);
   }
-  const total = regular.reduce((sum, row) => sum + row.spent.amount, 0);
+  const regularTotal = regular.reduce((sum, row) => sum + row.spent.amount, 0);
   const fromSavingsTotal = fromSavingsRows.reduce((sum, row) => sum + row.spent.amount, 0);
+  const unrecorded = adjustment ?? 0;
+  const hasUnrecorded = unrecorded !== 0;
+  const hasFromSavings = fromSavingsTotal > 0;
   return [
     "## 支出明細",
     ...sorted.map(rowText),
     "",
-    "## カテゴリ別合計",
+    hasFromSavings ? "## カテゴリ別合計（貯金から出した分を除く）" : "## カテゴリ別合計",
     ...Array.from(totals, ([name, amount]) => `- ${literal(name)}：${digits(amount)}円`),
     "",
-    `総合計：${digits(total)}円`,
-    ...(adjustment === null || adjustment === 0
-      ? []
-      : ["", "## 調整分", `- 記録漏れ：${digits(adjustment)}円`]),
-    ...(fromSavingsTotal === 0
-      ? []
-      : ["", "## 貯金から出した額", `- 合計：${digits(fromSavingsTotal)}円`]),
+    "## 合計",
+    `- 普段の支出：${digits(regularTotal)}円`,
+    ...(hasUnrecorded ? [`- 記録漏れ：${digits(unrecorded)}円`] : []),
+    ...(hasFromSavings ? [`- 貯金から出した額：${digits(fromSavingsTotal)}円`] : []),
+    ...(hasUnrecorded || hasFromSavings
+      ? [`- 使った額の全部：${digits(regularTotal + unrecorded + fromSavingsTotal)}円`]
+      : []),
   ].join("\n");
 };
