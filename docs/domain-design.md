@@ -702,7 +702,7 @@ function weekAllowance(remainingAtWeekStart: Yen, weekStart: PlainDate, target: 
 | `cycleBudgetBox(box, start, target)` | 要件 §6 | `weekday` の `cycleAmount` は `dailyAmount × 平日数`。`period` はマスタの額のまま |
 | `weekAllowance(remaining, weekStart, target)` | 要件 §6（`floor`、目安日を過ぎた週は残り全部） | `remaining ≧ 0` なら `0 ≦ 結果 ≦ remaining`。各週に今週の枠をちょうど使い切れば、サイクル内の各週の枠の和がサイクルの額と一致する。使い残した分は次の週の枠に繰り越すので、支出が無ければ和はサイクルの額を超える |
 | `settleDay(carriedOver, day)`・`carryOver(input)` | 要件 §6（平日型の貯めた分・超過） | 1 日ごとに「その日の分 → 貯めた分 → 超過」の順で充て、どの結果も 0 以上になる。サイクルの開始日は `today.carriedOver = 0`。土日・祝日には 1日の目安額が付かず、後の日に余りが出ても前の日の超過は埋め戻さない |
-| `buildDashboard(input): DashboardView` | 要件 §5.1・§6 | 精算目安日より前は、`今日の残り（平日でない日は 0） ＋ 貯めた分 ＋ 明日以降の平日型の分 ＋ 期間型のサイクルの残り ＝ 変動費の枠 − 支出合計` が成り立つ。サイクルの開始日には貯めた分が 0 円であり、平日でない日は平日型の今日が `not_weekday` になる。平日型の今日の残り・貯めた分・今日の超過と期間型の 1日の目安はいずれも 0 以上になる。今日の期間型の支出や平日型の超過を増やしても 1日の目安は変わらず、精算目安日の当日以降は `null` になる。期間型の支出を増やしても平日型の値は変わらない |
+| `buildDashboard(input): DashboardView` | 要件 §5.1・§6 | 精算目安日より前は、`今日の残り（平日でない日は 0） ＋ 貯めた分 ＋ 明日以降の平日型の分 ＋ 期間型のサイクルの残り ＝ 変動費の枠 − 印のない支出の合計` が成り立つ。サイクルの開始日には貯めた分が 0 円であり、平日でない日は平日型の今日が `not_weekday` になる。平日型の今日の残り・貯めた分・今日の超過と期間型の 1日の目安はいずれも 0 以上になる。今日の期間型の支出や平日型の超過を増やしても 1日の目安は変わらず、精算目安日の当日以降は `null` になる。期間型の支出を増やしても平日型の値は変わらない |
 
 ### 4.5 明細（`domain/statement/`）
 
@@ -1031,7 +1031,7 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 
 - **並び**：確定日時（`completed_at`）の新しい順で、同じ日時なら ID の大きい順とする。先頭の精算は、直近の取り消し（§7.5.2）の対象と同じになる。
 - **中身**：各精算は、確定した入力（写した残高を含む）・計算結果・振替の一覧を持つ。形は確定の応答（`CompleteSettlementResponse`）と同じである。定期支出の行は確定した行だけを、振替は確定したときの並び順で返す。各振替には ID と、実行した時刻（`checkedAt`、未実行なら `null`）が入る。振替が 0 件の精算も履歴に含める。
-- **値の出どころ**：どの値も、確定したときに保存した値をそのまま返す。今の設定やマスタから計算し直さない［schema §1.1・§5.1］。各精算の `result.fromSavingsTotal` は対象サイクルの `from_savings = 1` の支出合計から集計し、`result.savingsNet` や `result.mainRemaining` は `restoreDerivedTotals` で求め直す（閉じたサイクルの支出は変わらないため、確定時と一致する）。精算・定期支出の行・振替・サイクルごとの貯金から出した額は、1 回の読み取りバッチでそろえて読む。
+- **値の出どころ**：確定時に保存した列はそのまま返し、今の設定やマスタからは計算し直さない［schema §1.1・§5.1］。DB に列を持たない値のうち、`result.fromSavingsTotal` は対象サイクルの `from_savings = 1` の支出合計から集計し、`result.unreflectedCostTotal`・`result.mainRemaining`・`result.sweepReduction`・`result.savingsNet` は `restoreDerivedTotals` で求め直す（閉じたサイクルの支出は変わらないため、確定時と一致する）。精算・定期支出の行・振替・サイクルごとの貯金から出した額は、1 回の読み取りバッチでそろえて読む。
 - **件数**：上限もページ分けもない。契約に、続きの位置を示す項目がないためである。
 
 #### 7.7.2 振替のチェック（`PATCH /api/settlements/:id/transfers/:transferId`）

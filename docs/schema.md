@@ -251,7 +251,7 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 
 - 表全体の `CHECK` で `amount + points_used >= 1` を強制する。全額ポイントなら `amount = 0` になる［要件 §5.2］。元の金額は `amount + points_used` で求まるので、列に持たない。
 - ショートカットからの登録では `points_used = 0` かつ `from_savings = 0` とする［要件 §5.2］。
-- `from_savings` はマイグレーション `0003_expense_from_savings.sql` で、テーブルを作り直さない単一の `ALTER TABLE` により追加した。既存の支出は既定値 `0`（オフ）になり、`expenses` のトリガー 6 個もそのまま保たれる。表定義の詳細は [`docs/generated/db/expenses.md`](generated/db/expenses.md) にある。
+- 表定義の詳細は [`docs/generated/db/expenses.md`](generated/db/expenses.md) にある。
 
 インデックスは次の 2 つを張る。
 
