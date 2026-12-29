@@ -8,8 +8,9 @@
 改訂：2026-12-11（マイグレーション 0005 の `push_subscriptions` に合わせて、再登録と無効な購読の削除の扱いを反映）
 改訂：2026-12-11（マイグレーション 0006 の `cycles.reflection_started`・`reflection_deliveries` と、振り返り通知の配信記録を反映）
 改訂：2026-12-28（マイグレーション 0002 の `settlement_unreflected_costs` と、ステップ 3・直近精算取り消しでの扱いを反映）
+改訂：2026-12-29（マイグレーション 0003 の `expenses.from_savings` と、貯金口座との振替の扱いを反映）
 
-本ドキュメントは、Cloudflare D1（SQLite）上のテーブル定義と、それぞれが要件のどこに対応するかを定める。業務要件と計算式の正本は [要件定義書](requirements.md)、技術構成と型規約の正本は [アーキテクチャ・開発ガイドライン](architecture.md) であり、ここでは転記せず節番号で参照する。前提とする要件は、2026-12-28 時点の要件定義書である。
+本ドキュメントは、Cloudflare D1（SQLite）上のテーブル定義と、それぞれが要件のどこに対応するかを定める。業務要件と計算式の正本は [要件定義書](requirements.md)、技術構成と型規約の正本は [アーキテクチャ・開発ガイドライン](architecture.md) であり、ここでは転記せず節番号で参照する。前提とする要件は、2026-12-29 時点の要件定義書である。
 
 ## 0. この草案の読み方
 
@@ -243,12 +244,14 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 | `points_used` | INTEGER | `BETWEEN 0 AND 100000000`, 既定 0 | 使ったポイント［要件 §5.2］ |
 | `category_id` | INTEGER | FK → `categories.id`, NOT NULL | ［要件 §5.2］ |
 | `memo` | TEXT | NULL 可 | 用途メモ［要件 §5.2・§5.7］ |
+| `from_savings` | INTEGER | `IN (0,1)`, 既定 0 | 貯金口座が負担する支出か（0／1）。1 なら予算の枠から除き、精算で貯金口座から戻す［要件 §5.2・§6］ |
 | `source` | TEXT | `IN ('web','shortcut')` | 登録経路 |
 | `client_request_id` | TEXT | NULL 可, UNIQUE | ショートカットの二重送信対策［仮定 A4］ |
 | `created_at` / `updated_at` | TEXT | NOT NULL | |
 
 - 表全体の `CHECK` で `amount + points_used >= 1` を強制する。全額ポイントなら `amount = 0` になる［要件 §5.2］。元の金額は `amount + points_used` で求まるので、列に持たない。
-- ショートカットからの登録では `points_used = 0` とする［要件 §5.2］。
+- ショートカットからの登録では `points_used = 0` かつ `from_savings = 0` とする［要件 §5.2］。
+- `from_savings` はマイグレーション `0003_expense_from_savings.sql` で、テーブルを作り直さない単一の `ALTER TABLE` により追加した。既存の支出は既定値 `0`（オフ）になり、`expenses` のトリガー 6 個もそのまま保たれる。表定義の詳細は [`docs/generated/db/expenses.md`](generated/db/expenses.md) にある。
 
 インデックスは次の 2 つを張る。
 
@@ -321,6 +324,7 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 - `net_balance` は次のサイクルの `opening_net_balance` になる（本書 §4.1）。
 - `flow_sweep` と `main_required` を持つのは、メイン口座に必要な額を確保するために総スイープ額を減らしたとき、その差額と理由を履歴でも示すためである［要件 §5.3-4・§6］。
 - `extra_repayment` と `savings` を持つのは、0円の振替をチェックリストから省いても、サマリには 0円と表示するためである［要件 §5.3-4］。
+- 貯金から出した額（`fromSavingsTotal`）と貯金口座との差し引き（`savingsNet`）は、この表に列として持たない。閉じたサイクルの支出は変わらないため、そのサイクルの `from_savings = 1` の支出合計から毎回集計し、差し引きやメイン口座に残る額を求め直す［domain-design §3.5］。
 - 記録漏れの確認（マイナスか 5,000円以上）［要件 §5.3-4］の同意は列に持たない。低い変動費の確認と同じく、確定のリクエストで受け取って検証する［domain-design §7.5.1］。
 
 ### 5.2 `settlement_cost_lines`（精算時の定期支出・臨時固定費の行）
@@ -416,7 +420,7 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 
 - 振替額が 0円の項目は行を作らない［要件 §5.3-4］。そのため `amount >= 1` とする。
 - 表全体の `CHECK` で、`kind = 'extra_repayment'` なら `label` が空文字でない非 NULL、それ以外なら `label` が NULL であることを強制する。
-- `debit_return` は「デビット口座 → メイン口座（余剰回収）」、`savings_withdrawal` は赤字時の「貯金口座 → メイン口座（補填）」である［要件 §5.3-4］。
+- `debit_return` は「デビット口座 → メイン口座（余剰回収）」、`savings_withdrawal` は「貯金口座 → メイン口座」（赤字の補填、または貯金口座が負担する支出の戻し）である［要件 §5.3-4］。
 - 行は精算の完了時に作る。チェック状態は、完了後も履歴画面から更新できる［要件 §5.3-5・§5.6］。
 - 次の精算の「前回の外への振替」は、この表のチェック済み（`checked_at` が非 NULL）の `savings`・`extra_repayment`・`savings_withdrawal` の行から求める［要件 §6］。
 - `settlement_id` の外部キーは `ON DELETE RESTRICT` とし、インデックス `settlement_transfers_settlement` を張る（本書 §1.7）。
