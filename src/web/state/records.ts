@@ -74,6 +74,7 @@ export const useRecordEditor = (row: RecordRow, today: string, earliest: string)
   const [date, setDate] = useState(row.occurredOn);
   const [memo, setMemo] = useState(row.memo ?? "");
   const [category, setCategory] = useState(row.categoryId);
+  const [fromSavings, setFromSavings] = useState(row.fromSavings);
   const [failure, setFailure] = useState<UiErrorAction | null>(null);
   const [busy, setBusy] = useState(false);
 
@@ -87,6 +88,7 @@ export const useRecordEditor = (row: RecordRow, today: string, earliest: string)
     ...(date !== row.occurredOn ? { occurredOn: date } : {}),
     ...((memo.trim() || null) !== (row.memo ?? null) ? { memo: memo.trim() || null } : {}),
     ...(category !== row.categoryId ? { categoryId: category } : {}),
+    ...(fromSavings !== row.fromSavings ? { fromSavings } : {}),
   };
   const changed = Object.keys(patch).length > 0 || !payment.ok;
 
@@ -138,6 +140,8 @@ export const useRecordEditor = (row: RecordRow, today: string, earliest: string)
     setMemo,
     category,
     setCategory,
+    fromSavings,
+    setFromSavings,
     failure,
     busy,
     changed,

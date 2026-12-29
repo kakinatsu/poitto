@@ -1,5 +1,5 @@
 // クイック記録シートの中身（要件 §5.2、ui-design §6.3）：支出の記録（支払い方法なし・ポイント欄あり）
-import { ChipGroup } from "./controls";
+import { ChipGroup, SwitchRow } from "./controls";
 import { Banner, EmptyState } from "./feedback";
 import { DateField, YenField } from "./fields";
 import { Button, TextField } from "./parts";
@@ -15,6 +15,7 @@ type Props = {
   readonly today: string;
   readonly cycleStartedOn: string;
   readonly memo: string;
+  readonly fromSavings: boolean;
   readonly amountError: string | null;
   readonly pointsError: string | null;
   readonly occurredOnError: string | null;
@@ -26,6 +27,7 @@ type Props = {
   readonly onCategory: (id: number) => void;
   readonly onOccurredOn: (date: string) => void;
   readonly onMemo: (text: string) => void;
+  readonly onFromSavings: (checked: boolean) => void;
   readonly onOpenCategorySetup: () => void;
   readonly onSubmit: () => void;
 };
@@ -92,6 +94,13 @@ export const ExpenseFormView = (props: Props) => {
               error={props.pointsError}
               disabled={props.submitting}
               onChange={props.onPoints}
+            />
+            <SwitchRow
+              label="貯金から出す"
+              {...(props.fromSavings ? { description: "精算で貯金口座から戻します" } : {})}
+              checked={props.fromSavings}
+              disabled={props.submitting}
+              onChange={props.onFromSavings}
             />
             <div className="flex">
               <Button type="submit" disabled={props.submitting}>

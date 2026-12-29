@@ -83,12 +83,14 @@ export const resultValuesResponse = (
   previousOutflow: result.previousOutflow,
   expectedNetBalance: result.expectedNetBalance,
   unrecordedAmount: result.unrecordedAmount,
+  fromSavingsTotal: result.fromSavingsTotal,
   flowSweep: result.flowSweep,
   mainRequired: result.mainRequired,
   totalSweep: result.totalSweep,
   debitRefill: result.debitRefill,
   mainRemaining: result.mainRemaining,
   sweepReduction: result.sweepReduction,
+  savingsNet: result.savingsNet,
   allocation: result.allocation,
 });
 

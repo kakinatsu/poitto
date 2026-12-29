@@ -32,6 +32,7 @@ export const DashboardScreen = ({ dashboard, categories, onRecorded, onNavigate 
       cycleStartedOn={dashboard.cycleStartedOn}
       settlementTargetDate={dashboard.settlementTargetDate}
       boxes={dashboard.boxes}
+      fromSavingsTotal={dashboard.fromSavingsTotal}
       settlementDue={dashboard.settlementDue}
       onNavigateTab={(tab) => onNavigate(pathForTab(tab))}
       onOpenQuickRecord={() => setSheetOpen(true)}

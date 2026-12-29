@@ -32,19 +32,21 @@ const settlement = (id: number, cycleId: number, completedAt: string): Completed
     previousOutflow: 0,
     expectedNetBalance: 0,
     unrecordedAmount: 0,
+    fromSavingsTotal: 0,
     flowSweep: 0,
     mainRequired: 0,
     totalSweep: 0,
     debitRefill: 0,
     mainRemaining: 0,
     sweepReduction: 0,
+    savingsNet: 0,
     allocation: { kind: "surplus", extraRepayment: 0, savings: 0 },
   },
   transfers: [],
 });
 
 const stubApi = ({
-  settlements = () => Response.json({ settlements: [] }),
+  settlements = () => Response.json({ settlements: [], fromSavingsTotal: 0 }),
   statement = (cycleId: string) => Response.json({ markdown: `# サイクル ${cycleId}` }),
 }: {
   readonly settlements?: () => Response;
@@ -83,6 +85,7 @@ describe("useStatement（明細出力の状態管理）", () => {
             settlement(2, 2, "2026-11-27T00:00:00.000Z"),
             settlement(1, 1, "2026-10-27T00:00:00.000Z"),
           ],
+          fromSavingsTotal: 0,
         }),
     });
     const { result } = render();

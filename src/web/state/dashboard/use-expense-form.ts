@@ -63,6 +63,7 @@ export const useExpenseForm = (
   /** null の間は API から受け取った today に追従する */
   const [occurredOnOverride, setOccurredOnOverride] = useState<string | null>(null);
   const [memo, setMemo] = useState("");
+  const [fromSavings, setFromSavings] = useState(false);
   const [amountError, setAmountError] = useState<string | null>(null);
   const [pointsError, setPointsError] = useState<string | null>(null);
   const [occurredOnError, setOccurredOnError] = useState<string | null>(null);
@@ -118,6 +119,7 @@ export const useExpenseForm = (
             categoryId: category.id,
             occurredOn,
             memo,
+            ...(fromSavings ? { fromSavings: true } : {}),
           },
         }),
       RecordExpenseResponse,
@@ -154,12 +156,15 @@ export const useExpenseForm = (
     setAmountText("");
     setPointsText("");
     setMemo("");
+    setFromSavings(false);
     setOccurredOnOverride(null);
     setRecorded({
       amount: result.value.expense.amount,
       pointsUsed: result.value.expense.pointsUsed,
       categoryName: category.name,
-      boxMessage: formatBoxRemaining(result.value.box),
+      boxMessage: result.value.expense.fromSavings
+        ? `貯金から（今月） ${formatYen(result.value.fromSavingsTotal)}`
+        : formatBoxRemaining(result.value.box),
     });
     await onRecorded();
     setSubmitting(false);
@@ -173,6 +178,7 @@ export const useExpenseForm = (
     categoryId: category?.id ?? null,
     occurredOn,
     memo,
+    fromSavings,
     amountError,
     pointsError,
     occurredOnError,
@@ -202,6 +208,10 @@ export const useExpenseForm = (
     setMemo: (text: string) => {
       setMemo(text);
       setMemoError(null);
+      setBannerError(null);
+    },
+    setFromSavings: (checked: boolean) => {
+      setFromSavings(checked);
       setBannerError(null);
     },
     dismissRecorded: () => setRecorded(null),

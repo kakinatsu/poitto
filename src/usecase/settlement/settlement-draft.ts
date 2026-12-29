@@ -165,7 +165,11 @@ export const prepareCompletion = (
     nextBudget,
     completionContextOf: (boxes) => ({
       cycle,
-      current: { cycleId: cycle.id, expenseTotal: context.expenseTotal },
+      current: {
+        cycleId: cycle.id,
+        expenseTotal: context.expenseTotal,
+        fromSavingsTotal: context.fromSavingsTotal,
+      },
       activeCards: activeCardIds,
       previousOutflow: outflow.value,
       previous: context.previousActuals,

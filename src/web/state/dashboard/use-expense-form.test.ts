@@ -80,6 +80,8 @@ describe("useExpenseForm（state のテスト）", () => {
 
   it("全額ポイント払い（値段 1,200 円・1,200 ポイント）とポイント併用を送信でき、枠に応じた残りを通知する", async () => {
     let boxResponse: unknown = periodBox;
+    let fromSavingsResponse = false;
+    let fromSavingsTotalResponse = 0;
     const fetchMock = vi.fn<typeof fetch>(() =>
       Promise.resolve(
         Response.json(
@@ -91,10 +93,12 @@ describe("useExpenseForm（state のテスト）", () => {
               pointsUsed: 1200,
               categoryId: 1,
               memo: "全額ポイント",
+              fromSavings: fromSavingsResponse,
               createdAt: "2026-12-10T09:00:00.000Z",
               source: "web",
             },
             box: boxResponse,
+            fromSavingsTotal: fromSavingsTotalResponse,
           },
           { status: 201 },
         ),
@@ -211,6 +215,18 @@ describe("useExpenseForm（state のテスト）", () => {
       expect(await result.current.submit()).toBe(true);
     });
     expect(result.current.recordedMessage).toMatch(/\n今週の残り -500円$/u);
+
+    fromSavingsResponse = true;
+    fromSavingsTotalResponse = 10_000;
+    act(() => {
+      result.current.setAmountText("10000");
+      result.current.setFromSavings(true);
+    });
+    await act(async () => {
+      expect(await result.current.submit()).toBe(true);
+    });
+    expect(result.current.recordedMessage).toMatch(/\n貯金から（今月） 10,000円$/u);
+    expect(result.current.fromSavings).toBe(false);
 
     act(() => result.current.dismissRecorded());
     expect(result.current.recorded).toBeNull();

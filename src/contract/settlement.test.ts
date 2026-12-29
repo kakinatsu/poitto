@@ -42,12 +42,14 @@ const settlement = {
     previousOutflow: 20_000,
     expectedNetBalance: 119_000,
     unrecordedAmount: 1_000,
+    fromSavingsTotal: 0,
     flowSweep: -6_200,
     mainRequired: 30_000,
     totalSweep: -6_200,
     debitRefill: 48_000,
     mainRemaining: 48_000,
     sweepReduction: 0,
+    savingsNet: -6_200,
     allocation: { kind: "deficit", shortfall: 6_200 },
   },
   transfers: [
@@ -99,10 +101,20 @@ describe("CompletedSettlement（完了した精算）", () => {
     expect(CompletedSettlement.safeParse({ ...settlement, [key]: {} }).success).toBe(false);
   });
   it("一覧", () => {
-    expect(ListSettlementsResponse.parse({ settlements: [settlement] })).toEqual({
+    expect(
+      ListSettlementsResponse.parse({ settlements: [settlement], fromSavingsTotal: 10_000 }),
+    ).toEqual({
       settlements: [settlement],
+      fromSavingsTotal: 10_000,
     });
-    expect(ListSettlementsResponse.safeParse({ settlements: [{}] }).success).toBe(false);
+    expect(
+      ListSettlementsResponse.safeParse({ settlements: [{}], fromSavingsTotal: 0 }).success,
+    ).toBe(false);
+    expect(ListSettlementsResponse.safeParse({ settlements: [settlement] }).success).toBe(false);
+    expect(
+      ListSettlementsResponse.safeParse({ settlements: [settlement], fromSavingsTotal: -1 })
+        .success,
+    ).toBe(false);
   });
 });
 

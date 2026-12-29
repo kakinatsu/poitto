@@ -54,7 +54,7 @@ describe("暦週の終わりの境界", () => {
     ]);
     const weekStart = date(9999, 12, 27);
     expect(await deps.expenses.weekTotal(weekStart)).toBe(300);
-    const usage = await deps.dashboard.loadUsage(
+    const { usage } = await deps.dashboard.loadUsage(
       Id.of<"Cycle">(1).unwrap(),
       date(9999, 12, 31),
       weekStart,

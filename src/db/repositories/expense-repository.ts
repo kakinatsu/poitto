@@ -8,6 +8,7 @@ import { type Database, failedWith, onlyRow } from "../client";
 import {
   readBounded,
   readDate,
+  readFlag,
   readId,
   readInputAmount,
   readInstant,
@@ -35,6 +36,7 @@ export const readExpense = (row: ExpenseRow): Expense => ({
   ),
   categoryId: readId<"Category">(row.categoryId, "expenses.category_id"),
   memo: readOptionalText(row.memo, "expenses.memo"),
+  fromSavings: readFlag(row.fromSavings, "expenses.from_savings"),
   source: row.source,
 });
 
@@ -88,6 +90,7 @@ export const expenseRepository = (db: Database): ExpenseRepository => {
           pointsUsed: expense.spent.pointsUsed,
           categoryId: expense.categoryId,
           memo: expense.memo,
+          fromSavings: Number(expense.fromSavings),
           source: expense.source,
           createdAt: time,
           updatedAt: time,
@@ -108,6 +111,7 @@ export const expenseRepository = (db: Database): ExpenseRepository => {
             pointsUsed: expense.spent.pointsUsed,
             categoryId: expense.categoryId,
             memo: expense.memo,
+            fromSavings: Number(expense.fromSavings),
             source: expense.source,
             clientRequestId,
             createdAt: time,

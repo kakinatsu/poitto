@@ -112,6 +112,7 @@ type Scenario = {
   readonly extraIncome?: number;
   readonly lines: readonly CostLine[];
   readonly expenseTotal: number;
+  readonly fromSavingsTotal?: number;
   readonly opening: number;
   readonly previousOutflow: number;
   readonly balances: BalancesInput;
@@ -146,7 +147,11 @@ const contextOf = (s: Scenario): CompletionContext => ({
     boxes: s.current,
     expenseChangeCount: 3,
   },
-  current: { cycleId, expenseTotal: yen(s.expenseTotal) },
+  current: {
+    cycleId,
+    expenseTotal: yen(s.expenseTotal),
+    fromSavingsTotal: yen(s.fromSavingsTotal ?? 0),
+  },
   activeCards: s.balances.cards.map((_, i) => cardId(i + 1)),
   previousOutflow: signed(s.previousOutflow),
   previous: s.previous ?? new Map(),
@@ -227,12 +232,14 @@ describe("computeSettlement（要件 §6 計算トレース）", () => {
       previousOutflow: 60_000,
       expectedNetBalance: 122_000,
       unrecordedAmount: 2_000,
+      fromSavingsTotal: 0,
       flowSweep: 60_000,
       mainRequired: 40_000,
       totalSweep: 60_000,
       debitRefill: 35_000,
       mainRemaining: 45_000,
       sweepReduction: 0,
+      savingsNet: 42_000,
       allocation: { kind: "surplus", extraRepayment: 18_000, savings: 42_000 },
       transfers: [
         { kind: "debit_refill", amount: 35_000 },
@@ -254,12 +261,14 @@ describe("computeSettlement（要件 §6 計算トレース）", () => {
       previousOutflow: 0,
       expectedNetBalance: 122_000,
       unrecordedAmount: 0,
+      fromSavingsTotal: 0,
       flowSweep: 52_000,
       mainRequired: 130_000,
       totalSweep: 22_000,
       debitRefill: 48_000,
       mainRemaining: 130_000,
       sweepReduction: 30_000,
+      savingsNet: 22_000,
       allocation: { kind: "surplus", extraRepayment: 0, savings: 22_000 },
       transfers: [
         { kind: "debit_refill", amount: 48_000 },
@@ -276,12 +285,14 @@ describe("computeSettlement（要件 §6 計算トレース）", () => {
       previousOutflow: 0,
       expectedNetBalance: 90_000,
       unrecordedAmount: 5_000,
+      fromSavingsTotal: 0,
       flowSweep: -15_000,
       mainRequired: 43_000,
       totalSweep: -15_000,
       debitRefill: 42_000,
       mainRemaining: 93_000,
       sweepReduction: 0,
+      savingsNet: -15_000,
       allocation: { kind: "deficit", shortfall: 15_000 },
       // 例3 は補填を先に挙げているが、チェックリストの順序は buildTransfers のまま（デビット → 配分）とした
       transfers: [
@@ -312,6 +323,167 @@ describe("computeSettlement（要件 §6 計算トレース）", () => {
       balances: { ...example4.balances, main: 105_000, cash: 13_000 },
     });
     expect([tight.totalSweep, tight.sweepReduction]).toEqual([75_000, 5_000]);
+  });
+});
+
+describe("貯金から出す支出の精算（Issue #182 例2〜例5）", () => {
+  const fixed20k: SweepRule = {
+    kind: "fixed",
+    label: text("借り入れ"),
+    amount: Yen.input.positive(20_000).unwrap(),
+  };
+  const baseExample2: Scenario = {
+    ...example1,
+    expenseTotal: 40_000,
+    rule: fixed20k,
+  };
+  const withCardPurchase = (amountFromSavings: number): Scenario => ({
+    ...baseExample2,
+    expenseTotal: 40_000 + amountFromSavings,
+    fromSavingsTotal: amountFromSavings,
+    balances: {
+      ...baseExample2.balances,
+      cards: [40_000 + amountFromSavings],
+    },
+  });
+
+  it("例2：貯金から出した額（0・10,000・40,000・100,000円）ごとに相殺した振替とメイン残高になる", () => {
+    const cases = [
+      {
+        p: 0,
+        savingsNet: 40_000,
+        savingsTransfer: { kind: "savings" as const, amount: 40_000 },
+        mainRemaining: 45_000,
+      },
+      {
+        p: 10_000,
+        savingsNet: 30_000,
+        savingsTransfer: { kind: "savings" as const, amount: 30_000 },
+        mainRemaining: 55_000,
+      },
+      {
+        p: 40_000,
+        savingsNet: 0,
+        savingsTransfer: null,
+        mainRemaining: 85_000,
+      },
+      {
+        p: 100_000,
+        savingsNet: -60_000,
+        savingsTransfer: { kind: "savings_withdrawal" as const, amount: 60_000 },
+        mainRemaining: 145_000,
+      },
+    ];
+    for (const c of cases) {
+      const r = settle(withCardPurchase(c.p));
+      expect(r.fromSavingsTotal).toBe(c.p);
+      expect(r.unrecordedAmount).toBe(0);
+      expect(r.totalSweep).toBe(60_000);
+      expect(r.allocation).toEqual({ kind: "surplus", extraRepayment: 20_000, savings: 40_000 });
+      expect(r.savingsNet).toBe(c.savingsNet);
+      expect(r.mainRemaining).toBe(c.mainRemaining);
+      expect(r.transfers).toEqual([
+        { kind: "debit_refill", amount: 35_000 },
+        { kind: "extra_repayment", label: "借り入れ", amount: 20_000 },
+        ...(c.savingsTransfer === null ? [] : [c.savingsTransfer]),
+      ]);
+    }
+    // 100,000円の買い物に印を付けない場合：総スイープ額 -40,000、追加返済 0、赤字補填 40,000
+    const unmarked = settle({ ...withCardPurchase(100_000), fromSavingsTotal: 0 });
+    expect(unmarked.totalSweep).toBe(-40_000);
+    expect(unmarked.allocation).toEqual({ kind: "deficit", shortfall: 40_000 });
+    expect(unmarked.savingsNet).toBe(-40_000);
+    expect(unmarked.transfers).toEqual([
+      { kind: "debit_refill", amount: 35_000 },
+      { kind: "savings_withdrawal", amount: 40_000 },
+    ]);
+  });
+
+  it("例3：例2の翌月（カード引き落としが精算をまたいでも二重に数えない）", () => {
+    const prev = settle(withCardPurchase(100_000));
+    expect(prev.netBalance).toBe(20_000);
+    const nextMonth = settle({
+      ...baseExample2,
+      lastSettledOn: date(2026, 12, 28),
+      today: date(2027, 1, 28),
+      expenseTotal: 40_000,
+      fromSavingsTotal: 0,
+      opening: prev.netBalance,
+      // 前回の外への振替：追加返済 20,000 − 貯金からの戻し 60,000 = -40,000
+      previousOutflow: -40_000,
+      balances: {
+        main: 175_000,
+        debit: 50_000,
+        suica: 2_000,
+        paypay: 0,
+        cash: 3_000,
+        cards: [110_000],
+      },
+    });
+    expect(nextMonth.unrecordedAmount).toBe(0);
+    expect(nextMonth.totalSweep).toBe(60_000);
+    expect(nextMonth.allocation).toEqual({
+      kind: "surplus",
+      extraRepayment: 20_000,
+      savings: 40_000,
+    });
+  });
+
+  it("例4：赤字と重なる場合は不足額と貯金から出した額を合算した 1 行の貯金からの振替になる", () => {
+    const r = settle({
+      ...withCardPurchase(100_000),
+      lines: [...baseExample2.lines, adhoc(70_000)],
+      balances: {
+        ...baseExample2.balances,
+        main: 70_000,
+        cards: [140_000],
+      },
+    });
+    expect(r.unrecordedAmount).toBe(0);
+    expect(r.totalSweep).toBe(-10_000);
+    expect(r.allocation).toEqual({ kind: "deficit", shortfall: 10_000 });
+    expect(r.fromSavingsTotal).toBe(100_000);
+    expect(r.savingsNet).toBe(-110_000);
+    expect(r.mainRemaining).toBe(145_000);
+    expect(r.transfers).toEqual([
+      { kind: "debit_refill", amount: 35_000 },
+      { kind: "savings_withdrawal", amount: 110_000 },
+    ]);
+  });
+
+  it("例5：先に自分で戻してしまった場合（臨時収入を入れると記録漏れ 0、入れないと -100,000 の確認）", () => {
+    const transferredBefore: Scenario = {
+      ...withCardPurchase(100_000),
+      balances: {
+        ...baseExample2.balances,
+        main: 240_000,
+        cards: [140_000],
+      },
+    };
+    const withExtraIncome = settle({ ...transferredBefore, extraIncome: 100_000 });
+    expect(withExtraIncome.unrecordedAmount).toBe(0);
+    expect(withExtraIncome.savingsNet).toBe(40_000);
+    expect(withExtraIncome.transfers).toEqual([
+      { kind: "debit_refill", amount: 35_000 },
+      { kind: "extra_repayment", label: "借り入れ", amount: 20_000 },
+      { kind: "savings", amount: 40_000 },
+    ]);
+
+    const withoutExtraIncome = ReadySettlement.validateForCompletion(
+      draftOf(transferredBefore),
+      contextOf(transferredBefore),
+      { ...allAcknowledged, unrecorded: false },
+    );
+    expect(withoutExtraIncome).toEqual(
+      Result.err([{ type: "UnrecordedNotAcknowledged", unrecordedAmount: -100_000 }]),
+    );
+
+    const ratioWithExtra = settle({ ...transferredBefore, extraIncome: 100_000, rule: ratio30 });
+    expect(ratioWithExtra.allocation).toEqual({
+      kind: "surplus",
+      extraRepayment: 48_000,
+      savings: 112_000,
+    });
   });
 });
 
@@ -397,7 +569,7 @@ const specValues = (s: Scenario, r: ReadySettlement) => {
     n(r.chargedCostTotal) -
     n(r.expenseTotal);
   const unrecorded = expected - net;
-  const variableActual = n(r.expenseTotal) + unrecorded;
+  const variableActual = n(r.expenseTotal) - n(r.fromSavingsTotal) + unrecorded;
   const flow =
     n(r.salary) +
     n(r.extraIncome) -
@@ -410,7 +582,7 @@ const specValues = (s: Scenario, r: ReadySettlement) => {
     n(r.unreflectedCostTotal) +
     n(r.pendingCostTotal) +
     n(r.annualReserveBalance);
-  const available = n(b.main) - refill - required;
+  const available = n(b.main) + n(r.fromSavingsTotal) - refill - required;
   // bigint には Math.min が使えないので、並べ替えて小さい方を取る
   const [total = 0n] = [flow, available].toSorted((a, b) => (a < b ? -1 : 1));
   return {
@@ -421,12 +593,17 @@ const specValues = (s: Scenario, r: ReadySettlement) => {
     debitRefill: refill,
     mainRequired: required,
     totalSweep: total,
-    mainRemaining: n(b.main) - refill - total,
+    mainRemaining: n(b.main) + n(r.fromSavingsTotal) - refill - total,
     sweepReduction: flow - total,
     available,
   };
 };
 
+const fixedRule: SweepRule = {
+  kind: "fixed",
+  label: text("借り入れ"),
+  amount: Yen.input.positive(20_000).unwrap(),
+};
 const amount = (max = 1_000_000) => fc.integer({ min: 0, max });
 const arbScenario: fc.Arbitrary<Scenario> = fc
   .record({
@@ -437,6 +614,7 @@ const arbScenario: fc.Arbitrary<Scenario> = fc
     unreflected: fc.boolean(),
     adhocAmount: amount(),
     expenseTotal: amount(),
+    fromSavingsTotal: amount(),
     opening: fc.integer({ min: -1_000_000, max: 1_000_000 }),
     previousOutflow: fc.integer({ min: -1_000_000, max: 1_000_000 }),
     main: amount(),
@@ -447,7 +625,7 @@ const arbScenario: fc.Arbitrary<Scenario> = fc
     cards: fc.array(amount(), { maxLength: 3 }),
     current: amount(),
     next: amount(),
-    rule: fc.constantFrom(savingsOnly, ratio30),
+    rule: fc.constantFrom(savingsOnly, fixedRule, ratio30),
   })
   .map((v) => ({
     lastSettledOn: date(2026, 11, 28),
@@ -455,7 +633,8 @@ const arbScenario: fc.Arbitrary<Scenario> = fc
     salary: v.salary,
     extraIncome: v.extraIncome,
     lines: [fixed(1, v.fixedDay, v.fixedAmount), adhoc(v.adhocAmount)],
-    expenseTotal: v.expenseTotal,
+    expenseTotal: v.expenseTotal + v.fromSavingsTotal,
+    fromSavingsTotal: v.fromSavingsTotal,
     opening: v.opening,
     previousOutflow: v.previousOutflow,
     balances: {
@@ -493,6 +672,56 @@ describe("computeSettlement の性質（domain-design §4.2）", () => {
         expect(result.chargedCostTotal).toBe(r.chargedCostTotal);
         expect(result.previousOutflow).toBe(s.previousOutflow);
         expect(result.unreflectedCostTotal).toBe(r.unreflectedCostTotal);
+        expect(result.fromSavingsTotal).toBe(r.fromSavingsTotal);
+      }),
+    );
+  });
+
+  it("印を付けた支出 P 円をカードで払っても、記録漏れ・総スイープ額・配分・メイン口座の余裕は変わらず、貯金口座との差し引きだけが P 円減る（3 種類の配分ルール）", () => {
+    const arbRule = fc.oneof(
+      fc.constant(savingsOnly),
+      fc.integer({ min: 1, max: 1_000_000 }).map(
+        (n): SweepRule => ({
+          kind: "fixed",
+          label: text("借り入れ"),
+          amount: Yen.input.positive(n).unwrap(),
+        }),
+      ),
+      fc.integer({ min: 0, max: 10_000 }).map(
+        (bp): SweepRule => ({
+          kind: "ratio",
+          label: text("借り入れ"),
+          ratio: RatioBp.of(bp).unwrap(),
+        }),
+      ),
+    );
+    fc.assert(
+      fc.property(arbScenario, amount(), arbRule, (base, p, rule) => {
+        const withoutPurchase: Scenario = {
+          ...base,
+          balances: {
+            ...base.balances,
+            cards: base.balances.cards.length === 0 ? [0] : base.balances.cards,
+          },
+          rule,
+        };
+        const [firstCard = 0, ...otherCards] = withoutPurchase.balances.cards;
+        const withPurchase: Scenario = {
+          ...withoutPurchase,
+          expenseTotal: withoutPurchase.expenseTotal + p,
+          fromSavingsTotal: (withoutPurchase.fromSavingsTotal ?? 0) + p,
+          balances: {
+            ...withoutPurchase.balances,
+            cards: [firstCard + p, ...otherCards],
+          },
+        };
+        const a = settle(withoutPurchase);
+        const b = settle(withPurchase);
+        expect(b.unrecordedAmount).toBe(a.unrecordedAmount);
+        expect(b.totalSweep).toBe(a.totalSweep);
+        expect(b.allocation).toEqual(a.allocation);
+        expect(b.mainRemaining - b.mainRequired).toBe(a.mainRemaining - a.mainRequired);
+        expect(b.savingsNet).toBe(a.savingsNet - p);
       }),
     );
   });
@@ -545,6 +774,7 @@ describe("computeSettlement の性質（domain-design §4.2）", () => {
         extraIncome: L,
         lines: [adhoc(L)],
         expenseTotal: L,
+        fromSavingsTotal: L,
         opening: sign * L,
         previousOutflow: -sign * L,
         balances: { main: L, debit: 0, cards: [L] },
@@ -841,18 +1071,21 @@ describe("ReadySettlement.validateForCompletion（要件 §5.3、domain-design �
 });
 
 describe("restoreDerivedTotals（保存しない表示項目の復元）", () => {
-  it("確定結果の保存列から残る額と減らした額を復元できる", () => {
+  it("確定結果の保存列から残る額・減らした額・貯金口座との差し引きを復元できる", () => {
     fc.assert(
       fc.property(arbScenario, (scenario) => {
         const input = ready(scenario);
         const {
           netBalance,
           unreflectedCostTotal,
+          fromSavingsTotal,
           flowSweep,
           debitRefill,
           totalSweep,
           mainRemaining,
           sweepReduction,
+          savingsNet,
+          allocation,
         } = computeSettlement(input);
         expect(
           restoreDerivedTotals({
@@ -861,13 +1094,15 @@ describe("restoreDerivedTotals（保存しない表示項目の復元）", () =>
             flowSweep,
             debitRefill,
             totalSweep,
+            fromSavingsTotal,
+            allocation,
           }),
-        ).toEqual(Result.ok({ unreflectedCostTotal, mainRemaining, sweepReduction }));
+        ).toEqual(Result.ok({ unreflectedCostTotal, mainRemaining, sweepReduction, savingsNet }));
       }),
     );
   });
 
-  it("メイン口座残高・出入り・デビット補充・総スイープから残る額と減らした額を求め直す", () => {
+  it("メイン口座残高・出入り・デビット補充・総スイープ・貯金から出した額から残る額と差し引きを求め直す", () => {
     expect(
       restoreDerivedTotals({
         balances: balancesOf({ main: 200_000, debit: 2_000, cards: [80_000] }),
@@ -875,12 +1110,37 @@ describe("restoreDerivedTotals（保存しない表示項目の復元）", () =>
         flowSweep: Yen.of(52_000).unwrap(),
         debitRefill: Yen.of(48_000).unwrap(),
         totalSweep: Yen.of(22_000).unwrap(),
+        fromSavingsTotal: yen(10_000),
+        allocation: {
+          kind: "surplus",
+          extraRepayment: Yen.nonNegative(0).unwrap(),
+          savings: Yen.nonNegative(22_000).unwrap(),
+        },
       }),
     ).toEqual(
       Result.ok({
         unreflectedCostTotal: 10_000,
-        mainRemaining: 130_000,
+        mainRemaining: 140_000,
         sweepReduction: 30_000,
+        savingsNet: 12_000,
+      }),
+    );
+    expect(
+      restoreDerivedTotals({
+        balances: balancesOf({ main: 70_000, debit: 15_000, cards: [140_000] }),
+        netBalance: Yen.of(-55_000).unwrap(),
+        flowSweep: Yen.of(-10_000).unwrap(),
+        debitRefill: Yen.of(35_000).unwrap(),
+        totalSweep: Yen.of(-10_000).unwrap(),
+        fromSavingsTotal: yen(100_000),
+        allocation: { kind: "deficit", shortfall: Yen.positive(10_000).unwrap() },
+      }),
+    ).toEqual(
+      Result.ok({
+        unreflectedCostTotal: 0,
+        mainRemaining: 145_000,
+        sweepReduction: 0,
+        savingsNet: -110_000,
       }),
     );
   });
@@ -891,6 +1151,11 @@ describe("restoreDerivedTotals（保存しない表示項目の復元）", () =>
     const one = Yen.of(1).unwrap();
     const zero = Yen.zero;
     const balances = balancesOf({ main: 1, debit: 0, cards: [] });
+    const surplusZero = {
+      kind: "surplus" as const,
+      extraRepayment: zero,
+      savings: zero,
+    };
     expect(
       restoreDerivedTotals({
         balances,
@@ -898,6 +1163,8 @@ describe("restoreDerivedTotals（保存しない表示項目の復元）", () =>
         flowSweep: zero,
         debitRefill: zero,
         totalSweep: zero,
+        fromSavingsTotal: zero,
+        allocation: surplusZero,
       }).isErr(),
     ).toBe(true);
     expect(
@@ -907,6 +1174,8 @@ describe("restoreDerivedTotals（保存しない表示項目の復元）", () =>
         flowSweep: zero,
         debitRefill: min,
         totalSweep: zero,
+        fromSavingsTotal: zero,
+        allocation: surplusZero,
       }).isErr(),
     ).toBe(true);
     expect(
@@ -916,6 +1185,8 @@ describe("restoreDerivedTotals（保存しない表示項目の復元）", () =>
         flowSweep: zero,
         debitRefill: max,
         totalSweep: Yen.of(3).unwrap(),
+        fromSavingsTotal: zero,
+        allocation: surplusZero,
       }).isErr(),
     ).toBe(true);
     expect(
@@ -925,6 +1196,19 @@ describe("restoreDerivedTotals（保存しない表示項目の復元）", () =>
         flowSweep: min,
         debitRefill: zero,
         totalSweep: one,
+        fromSavingsTotal: zero,
+        allocation: surplusZero,
+      }).isErr(),
+    ).toBe(true);
+    expect(
+      restoreDerivedTotals({
+        balances: balancesOf({ main: 0, debit: 0, cards: [] }),
+        netBalance: zero,
+        flowSweep: min,
+        debitRefill: max,
+        totalSweep: min,
+        fromSavingsTotal: yen(1),
+        allocation: { kind: "deficit", shortfall: Yen.positive(1).unwrap() },
       }).isErr(),
     ).toBe(true);
   });

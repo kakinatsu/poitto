@@ -216,3 +216,50 @@ it("定期支出の発生パターンと区分は片方だけでも NULL にで�
   await expect(insert("fixed", null)).rejects.toThrow(/settlement_cost_lines_source_columns_check/);
   await insert("fixed", "living");
 });
+
+describe("from_savings の制約とマイグレーション（Issue #182）", () => {
+  it("from_savings は 0 か 1 だけを受け付け、更新で expense_change_count が増える", async () => {
+    const cycleId = await openCycle();
+    const boxId = await addBudgetBox();
+    const categoryId = await addCategory(boxId);
+    const id = await addExpense(cycleId, categoryId);
+    expect(await changeCount(cycleId)).toBe(1);
+    await expect(run("UPDATE expenses SET from_savings = 2 WHERE id = ?", id)).rejects.toThrow(
+      /CHECK constraint failed/,
+    );
+    await run("UPDATE expenses SET from_savings = 1 WHERE id = ?", id);
+    expect(await changeCount(cycleId)).toBe(2);
+  });
+
+  it("既存の支出がある DB に 0003 を当てるとすべて 0 になり、expenses のトリガー 6 個が残る", async () => {
+    const { applyD1Migrations, reset } = await import("cloudflare:test");
+    await reset();
+    const prior = env.TEST_MIGRATIONS.filter((m) => m.name !== "0003_expense_from_savings.sql");
+    const target = env.TEST_MIGRATIONS.filter((m) => m.name === "0003_expense_from_savings.sql");
+    expect(target).toHaveLength(1);
+    await applyD1Migrations(env.DB, prior);
+    const cycleId = await openCycle();
+    const boxId = await addBudgetBox();
+    const categoryId = await addCategory(boxId);
+    await addExpense(cycleId, categoryId, 1_500);
+    await addExpense(cycleId, categoryId, 2_500);
+
+    await applyD1Migrations(env.DB, target);
+    const rows = (
+      await env.DB.prepare("SELECT amount, from_savings FROM expenses ORDER BY id").all<{
+        readonly amount: number;
+        readonly from_savings: number;
+      }>()
+    ).results;
+    expect(rows).toEqual([
+      { amount: 1_500, from_savings: 0 },
+      { amount: 2_500, from_savings: 0 },
+    ]);
+    const triggers = (
+      await env.DB.prepare(
+        "SELECT name FROM sqlite_master WHERE type = 'trigger' AND tbl_name = 'expenses' ORDER BY name",
+      ).all<{ readonly name: string }>()
+    ).results;
+    expect(triggers).toHaveLength(6);
+  });
+});

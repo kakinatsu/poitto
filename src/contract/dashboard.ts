@@ -54,6 +54,7 @@ export const GetDashboardResponse = z.strictObject({
   cycleStartedOn: plainDate,
   settlementTargetDate: plainDate,
   boxes: z.array(DashboardBox),
+  fromSavingsTotal: boundedAmount,
   settlementDue: z.boolean(),
 });
 export type GetDashboardResponse = z.infer<typeof GetDashboardResponse>;

@@ -591,3 +591,48 @@ it("確定の読取後に「まだ反映されていない」の選びが変わ�
   expect(result.isErr() && result.error.type).toBe("CompleteConflict");
   expect(success(await complete(call)).result.unreflectedCostTotal).toBe(10000);
 });
+
+it("貯金から出す印の編集で残高の写し直しになり、確定と履歴の累計（今月分含む）に反映する", async () => {
+  const { call } = await setup();
+  // 1 サイクル目：印なしのまま精算完了（過去の精算の表示が変わらない確認用）
+  await prepare(call, 100_000, 18_000, 200_000);
+  const past = success(await complete(call));
+  expect(past.result.fromSavingsTotal).toBe(0);
+  expect(past.result.totalSweep).toBe(98_000);
+  expect(past.result.savingsNet).toBe(98_000);
+
+  // 2 サイクル目：印あり 10,000 円と印なし 2,000 円を記録して下書き
+  const marked = RecordExpenseResponse.parse(
+    (await call("POST", "/api/expenses", { amount: 10_000, categoryId: 1, fromSavings: true }))
+      .body,
+  );
+  await expense(call, 2_000);
+  SettlementDraftResponse.parse((await call("POST", root, {})).body);
+  await step(call, 1, { salary: 100_000, extraIncome: 0, extraIncomeMemo: null });
+  await step(call, 2, { lines: [] });
+  await step(call, 3, balances(18_000, 200_000));
+
+  // 残高を写したあとに印を編集すると、残高の写し直し（BalancesStale）になる
+  expect(
+    (await call("PATCH", `/api/expenses/${marked.expense.id}`, { fromSavings: false })).status,
+  ).toBe(200);
+  expect(error(await complete(call))).toEqual({
+    type: "SettlementNotReady",
+    errors: [{ type: "BalancesStale" }],
+  });
+  // 印を戻して残高を写し直し、確定する
+  expect(
+    (await call("PATCH", `/api/expenses/${marked.expense.id}`, { fromSavings: true })).status,
+  ).toBe(200);
+  await step(call, 3, balances(18_000, 200_000));
+  const second = success(await complete(call));
+  expect(second.result.fromSavingsTotal).toBe(10_000);
+  expect(second.result.savingsNet).toBe(second.result.totalSweep - 10_000);
+
+  // 進行中の 3 サイクル目にも印あり 3,500 円を記録する
+  await call("POST", "/api/expenses", { amount: 3_500, categoryId: 1, fromSavings: true });
+  const list = ListSettlementsResponse.parse((await call("GET", "/api/settlements")).body);
+  expect(list.fromSavingsTotal).toBe(13_500);
+  expect(list.settlements[0]).toEqual(second);
+  expect(list.settlements[1]).toEqual(past);
+});

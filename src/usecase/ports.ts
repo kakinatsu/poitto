@@ -18,7 +18,7 @@ import type {
   RecurringCostId,
   SettlementId,
 } from "../domain/ids";
-import type { BoundedYen, Yen } from "../domain/money/yen";
+import type { BoundedYen, NonNegativeYen, Yen } from "../domain/money/yen";
 import type { NonEmptyText } from "../domain/non-empty-text";
 import type { ReserveHistory } from "../domain/recurring-cost/charged-cost";
 import type {
@@ -144,6 +144,7 @@ export type NewExpense = {
   readonly spent: SpentAmount;
   readonly categoryId: CategoryId;
   readonly memo: NonEmptyText | null;
+  readonly fromSavings: boolean;
   readonly source: ExpenseSource;
 };
 
@@ -173,6 +174,7 @@ export type ExpenseUpdate = {
   readonly spent?: SpentAmount;
   readonly categoryId?: CategoryId;
   readonly memo?: NonEmptyText | null;
+  readonly fromSavings?: boolean;
 };
 
 export interface RecordRepository {
@@ -187,12 +189,13 @@ export interface RecordRepository {
   deleteExpense(cycle: OpenCycle, id: ExpenseId): Promise<boolean>;
 }
 
+export type DashboardUsage = {
+  readonly usage: ReadonlyMap<BudgetBoxId, BoxUsage>;
+  readonly fromSavingsTotal: CycleTotal;
+};
+
 export interface DashboardRepository {
-  loadUsage(
-    cycleId: CycleId,
-    today: PlainDate,
-    weekStart: PlainDate,
-  ): Promise<ReadonlyMap<BudgetBoxId, BoxUsage>>;
+  loadUsage(cycleId: CycleId, today: PlainDate, weekStart: PlainDate): Promise<DashboardUsage>;
 }
 
 /** 精算の下書き（DB の行と 1 対 1 の項目を追加） */
@@ -218,6 +221,7 @@ export type DraftContext = {
   readonly cards: readonly Card[];
   readonly draft: StoredDraft | null;
   readonly expenseTotal: CycleTotal;
+  readonly fromSavingsTotal: CycleTotal;
   readonly previousSettlementId: SettlementId | null;
   readonly previousActuals: PreviousActuals;
   readonly checkedOutflows: readonly CheckedOutflowRecord[];
@@ -275,6 +279,12 @@ export type CompletedSettlementRecord = {
   readonly transfers: readonly SavedTransfer[];
 };
 
+export type CompletedSettlementList = {
+  readonly settlements: readonly CompletedSettlementRecord[];
+  /** 使い始めてからの「貯金から出した額」の累計（今のサイクル分も含む） */
+  readonly fromSavingsTotal: NonNegativeYen;
+};
+
 export type UndoContext = {
   readonly target: UndoTarget;
   readonly nextCycleId: CycleId;
@@ -288,7 +298,7 @@ export interface SettlementRepository {
   complete(command: CompleteSettlementCommand): Promise<readonly SavedTransfer[] | null>;
   latestUndoContext(): Promise<UndoContext | null>;
   undo(plan: UndoPlan, nextCycleId: CycleId): Promise<boolean>;
-  listCompleted(): Promise<readonly CompletedSettlementRecord[]>;
+  listCompleted(): Promise<CompletedSettlementList>;
   setTransferCheck(
     id: SettlementId,
     transferId: Id<"Transfer">,

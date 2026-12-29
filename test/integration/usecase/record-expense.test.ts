@@ -37,12 +37,14 @@ type EntryOverrides = Omit<Partial<RecordExpenseInput>, "spent"> & {
 const entry = ({
   amount = nonNeg(1_200),
   pointsUsed = Yen.zero,
+  fromSavings = false,
   ...rest
 }: EntryOverrides = {}): RecordExpenseInput => ({
   spent: spentAmount(amount, pointsUsed).unwrap(),
   categoryId: food,
   occurredOn: null,
   memo: null,
+  fromSavings,
   source: "web",
   ...rest,
 });

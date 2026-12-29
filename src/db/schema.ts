@@ -229,6 +229,7 @@ export const expenses = sqliteTable(
       .notNull()
       .references(() => categories.id, { onDelete: "restrict" }),
     memo: text("memo"),
+    fromSavings: integer("from_savings").notNull().default(0),
     source: text("source", { enum: ["web", "shortcut"] }).notNull(),
     clientRequestId: text("client_request_id").unique(),
     createdAt: text("created_at").notNull(),
@@ -244,6 +245,7 @@ export const expenses = sqliteTable(
       sql`typeof(${t.pointsUsed}) = 'integer' AND ${t.pointsUsed} BETWEEN 0 AND 100000000`,
     ),
     check("expenses_spent_check", sql`${t.amount} + ${t.pointsUsed} >= 1`),
+    check("expenses_from_savings_check", sql`${t.fromSavings} IN (0,1)`),
     check("expenses_source_check", sql`${t.source} IN ('web','shortcut')`),
     index("expenses_cycle_category").on(t.cycleId, t.categoryId),
     index("expenses_occurred_on").on(t.occurredOn),

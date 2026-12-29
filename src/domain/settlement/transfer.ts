@@ -1,6 +1,5 @@
-import { type PositiveYen, Yen, type YenSign } from "../money/yen";
+import { type NonNegativeYen, type PositiveYen, Yen, type YenSign } from "../money/yen";
 import type { NonEmptyText } from "../non-empty-text";
-import type { Allocation } from "./allocation";
 import type { SweepRule } from "./sweep-rule";
 
 /**
@@ -20,11 +19,16 @@ export type Transfer =
  * 順序は、デビットの補充（または回収）、追加返済、貯金（赤字なら補填）とする。
  */
 export const buildTransfers = (
-  result: { readonly debitRefill: Yen; readonly allocation: Allocation },
+  result: {
+    readonly debitRefill: Yen;
+    readonly extraRepayment: NonNegativeYen;
+    readonly savingsNet: Yen;
+  },
   rule: SweepRule,
 ): readonly Transfer[] => [
   ...debitTransfers(result.debitRefill),
-  ...allocationTransfers(result.allocation, rule),
+  ...extraRepaymentTransfer(Yen.classify(result.extraRepayment), rule),
+  ...savingsTransfers(result.savingsNet),
 ];
 
 const debitTransfers = (debitRefill: Yen): readonly Transfer[] => {
@@ -36,19 +40,6 @@ const debitTransfers = (debitRefill: Yen): readonly Transfer[] => {
       return [];
     case "negative":
       return [{ kind: "debit_return", amount: sign.magnitude }];
-  }
-};
-
-const allocationTransfers = (allocation: Allocation, rule: SweepRule): readonly Transfer[] => {
-  switch (allocation.kind) {
-    case "deficit":
-      // 赤字でも来月の予算枠は削らず、不足額を貯金から補填する（要件 §5.3-5）
-      return [{ kind: "savings_withdrawal", amount: allocation.shortfall }];
-    case "surplus":
-      return [
-        ...extraRepaymentTransfer(Yen.classify(allocation.extraRepayment), rule),
-        ...savingsTransfer(Yen.classify(allocation.savings)),
-      ];
   }
 };
 
@@ -64,5 +55,15 @@ const extraRepaymentTransfer = (sign: YenSign, rule: SweepRule): readonly Transf
   }
 };
 
-const savingsTransfer = (sign: YenSign): readonly Transfer[] =>
-  sign.kind === "positive" ? [{ kind: "savings", amount: sign.value }] : [];
+/** 貯金口座との差し引き（配分の貯金額 − 貯金から出した額、赤字時は −不足額 − 貯金から出した額）を 1 行に相殺する */
+const savingsTransfers = (savingsNet: Yen): readonly Transfer[] => {
+  const sign = Yen.classify(savingsNet);
+  switch (sign.kind) {
+    case "positive":
+      return [{ kind: "savings", amount: sign.value }];
+    case "zero":
+      return [];
+    case "negative":
+      return [{ kind: "savings_withdrawal", amount: sign.magnitude }];
+  }
+};

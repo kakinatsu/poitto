@@ -62,12 +62,14 @@ const record = (
   amount: number,
   occurredOn: PlainDate | null = null,
   pointsUsed = 0,
+  fromSavings = false,
 ) =>
   recordExpense(deps, {
     spent: spentAmount(nonNeg(amount), nonNeg(pointsUsed)).unwrap(),
     categoryId: Id.of<"Category">(categoryId).unwrap(),
     occurredOn,
     memo: null,
+    fromSavings,
     source: "web",
   });
 

@@ -72,12 +72,14 @@ describe("SettlementResult・SettlementResultValues", () => {
     previousOutflow: 20_000,
     expectedNetBalance: 119_000,
     unrecordedAmount: 1_000,
+    fromSavingsTotal: 0,
     flowSweep: 37_000,
     mainRequired: 30_000,
     totalSweep: 37_000,
     debitRefill: 15_000,
     mainRemaining: 48_000,
     sweepReduction: 0,
+    savingsNet: 25_900,
     allocation: { kind: "surplus", extraRepayment: 11_100, savings: 25_900 },
   };
   const result = {
@@ -87,15 +89,19 @@ describe("SettlementResult・SettlementResultValues", () => {
   it("計算結果の数値と配分・振替", () => {
     expect(SettlementResultValues.parse(values)).toEqual(values);
     expect(SettlementResult.parse(result)).toEqual(result);
+    expect(SettlementResultValues.safeParse({ ...values, savingsNet: -60_000 }).success).toBe(true);
   });
   it.each(Object.keys(result))("%s は必須", (key) => {
     expect(SettlementResult.safeParse(omit(result, key)).success).toBe(false);
   });
-  it("chargedCostTotal と mainRequired は 0 以上", () => {
+  it("chargedCostTotal・mainRequired・fromSavingsTotal は 0 以上", () => {
     expect(SettlementResultValues.safeParse({ ...values, chargedCostTotal: -1 }).success).toBe(
       false,
     );
     expect(SettlementResultValues.safeParse({ ...values, mainRequired: -1 }).success).toBe(false);
+    expect(SettlementResultValues.safeParse({ ...values, fromSavingsTotal: -1 }).success).toBe(
+      false,
+    );
   });
 });
 

@@ -25,6 +25,7 @@ export const expenseRoutes = (deps: RecordExpenseDeps) =>
         categoryId: toId<"Category">(body.categoryId),
         occurredOn: body.occurredOn === undefined ? null : toPlainDate(body.occurredOn),
         memo: body.memo === undefined || body.memo === null ? null : toText(body.memo),
+        fromSavings: body.fromSavings ?? false,
         source: "web",
       });
       return result.isOk()

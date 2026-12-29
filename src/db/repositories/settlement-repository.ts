@@ -102,7 +102,10 @@ export const settlementRepository = (db: Database): SettlementRepository => {
           .where(and(eq(settlements.status, "draft"), isNull(cycles.closedAt)))
           .orderBy(asc(settlementUnreflectedCosts.recurringCostId)),
         db
-          .select({ total: sql<number>`coalesce(sum(${expenses.amount}), 0)` })
+          .select({
+            total: sql<number>`coalesce(sum(${expenses.amount}), 0)`,
+            fromSavings: sql<number>`coalesce(sum(CASE WHEN ${expenses.fromSavings} = 1 THEN ${expenses.amount} ELSE 0 END), 0)`,
+          })
           .from(expenses)
           .innerJoin(cycles, eq(cycles.id, expenses.cycleId))
           .where(isNull(cycles.closedAt)),
@@ -223,6 +226,7 @@ export const settlementRepository = (db: Database): SettlementRepository => {
         reserveHistory.set(id, list);
       }
       const prevRow = prevSettlementRows[0];
+      const totalsRow = onlyRow(totalRows, "expenseTotal");
       return {
         settings: readSettings(settingsRow),
         budgetBoxRevision: settingsRow.budgetBoxRevision,
@@ -243,7 +247,8 @@ export const settlementRepository = (db: Database): SettlementRepository => {
               unreflectedRows.map((entry) => entry.unreflected),
             )
           : null,
-        expenseTotal: readBounded(onlyRow(totalRows, "expenseTotal").total, "expenses.amount"),
+        expenseTotal: readBounded(totalsRow.total, "expenses.amount"),
+        fromSavingsTotal: readBounded(totalsRow.fromSavings, "expenses.amount"),
         previousSettlementId: prevRow ? readId<"Settlement">(prevRow.id, "settlements.id") : null,
         previousActuals,
         checkedOutflows,

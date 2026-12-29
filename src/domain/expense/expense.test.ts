@@ -35,6 +35,7 @@ const entry = (overrides: Partial<ExpenseEntry> = {}): ExpenseEntry => ({
   category: food,
   occurredOn: day,
   memo: null,
+  fromSavings: false,
   source: "web",
   ...overrides,
 });
@@ -42,19 +43,22 @@ const entry = (overrides: Partial<ExpenseEntry> = {}): ExpenseEntry => ({
 const noTotals: ExpenseTotals = { cycle: yen(0), week: yen(0) };
 
 describe("newExpense（要件 §5.2）", () => {
-  it("支出額と使ったポイント・メモ・経路をそのまま持つ", () => {
+  it("支出額と使ったポイント・メモ・貯金から出す印・経路をそのまま持つ", () => {
     const memo = NonEmptyText.of("ランチ").unwrap();
     const spent = spentAmount(
       Yen.input.nonNegative(1_000).unwrap(),
       Yen.input.nonNegative(200).unwrap(),
     ).unwrap();
-    expect(newExpense(cycle, entry({ spent, memo, source: "shortcut" }), noTotals)).toEqual(
+    expect(
+      newExpense(cycle, entry({ spent, memo, fromSavings: true, source: "shortcut" }), noTotals),
+    ).toEqual(
       Result.ok({
         cycleId: 3,
         occurredOn: day,
         spent: { amount: 1_000, pointsUsed: 200 },
         categoryId: 5,
         memo: "ランチ",
+        fromSavings: true,
         source: "shortcut",
       }),
     );
@@ -70,6 +74,7 @@ describe("newExpense（要件 §5.2）", () => {
         spent: { amount: 0, pointsUsed: 500 },
         categoryId: 5,
         memo: null,
+        fromSavings: false,
         source: "web",
       }),
     );

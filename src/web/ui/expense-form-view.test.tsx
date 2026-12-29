@@ -17,6 +17,7 @@ const baseProps = {
   today: "2026-12-10",
   cycleStartedOn: "2026-11-25",
   memo: "",
+  fromSavings: false,
   amountError: null,
   pointsError: null,
   occurredOnError: null,
@@ -28,6 +29,7 @@ const baseProps = {
   onCategory: vi.fn(),
   onOccurredOn: vi.fn(),
   onMemo: vi.fn(),
+  onFromSavings: vi.fn(),
   onOpenCategorySetup: vi.fn(),
   onSubmit: vi.fn(),
 };
@@ -39,6 +41,7 @@ describe("ExpenseFormView（ui-design §6.3 クイック記録シート）", () 
     const onCategory = vi.fn();
     const onOccurredOn = vi.fn();
     const onMemo = vi.fn();
+    const onFromSavings = vi.fn();
     const onSubmit = vi.fn();
 
     render(
@@ -49,11 +52,13 @@ describe("ExpenseFormView（ui-design §6.3 クイック記録シート）", () 
         onCategory={onCategory}
         onOccurredOn={onOccurredOn}
         onMemo={onMemo}
+        onFromSavings={onFromSavings}
         onSubmit={onSubmit}
       />,
     );
 
     expect(screen.queryByText(/支払い方法/)).toBeNull();
+    expect(screen.queryByText("精算で貯金口座から戻します")).toBeNull();
     fireEvent.change(screen.getByRole("textbox", { name: "金額" }), {
       target: { value: "1000" },
     });
@@ -75,8 +80,19 @@ describe("ExpenseFormView（ui-design §6.3 クイック記録シート）", () 
     });
     expect(onPoints).toHaveBeenCalledWith("200");
 
+    fireEvent.click(screen.getByRole("switch", { name: "貯金から出す" }));
+    expect(onFromSavings).toHaveBeenCalledWith(true);
+
     fireEvent.click(screen.getByRole("button", { name: "記録する" }));
     expect(onSubmit).toHaveBeenCalledOnce();
+  });
+
+  it("貯金から出すがオンのときだけ補足文を出す", () => {
+    render(<ExpenseFormView {...baseProps} fromSavings={true} />);
+    expect(screen.getByText("精算で貯金口座から戻します")).toBeDefined();
+    expect(screen.getByRole("switch", { name: "貯金から出す" }).getAttribute("aria-checked")).toBe(
+      "true",
+    );
   });
 
   it("発生日・メモ・ポイントのエラーは、それぞれの入力欄に 1 回だけ出す", () => {

@@ -49,6 +49,7 @@ export const resolveShortcutExpense = (
       category,
       occurredOn: today,
       memo: input.memo,
+      fromSavings: false,
       source: "shortcut",
     },
     totals,

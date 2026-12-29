@@ -31,12 +31,14 @@ const settlement = {
     previousOutflow: 0,
     expectedNetBalance: 0,
     unrecordedAmount: 0,
+    fromSavingsTotal: 0,
     flowSweep: 0,
     mainRequired: 0,
     totalSweep: 0,
     debitRefill: 0,
     mainRemaining: 0,
     sweepReduction: 0,
+    savingsNet: 0,
     allocation: { kind: "surplus", extraRepayment: 0, savings: 0 },
   },
   transfers: [],
@@ -59,7 +61,7 @@ describe("StatementScreen（明細出力の結合確認）", () => {
             }),
           );
         }
-        return Promise.resolve(Response.json({ settlements: [settlement] }));
+        return Promise.resolve(Response.json({ settlements: [settlement], fromSavingsTotal: 0 }));
       }),
     );
     const writeClipboard = vi.fn((_text: string) => Promise.resolve());

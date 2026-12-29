@@ -44,12 +44,14 @@ const sampleSettlement = (overrides?: Partial<CompletedSettlement>): CompletedSe
     previousOutflow: 0,
     expectedNetBalance: 120_000,
     unrecordedAmount: 2000,
+    fromSavingsTotal: 0,
     flowSweep: 50_000,
     mainRequired: 70_000,
     totalSweep: 60_000,
     debitRefill: 32_000,
     mainRemaining: 30_000,
     sweepReduction: 0,
+    savingsNet: 42_000,
     allocation: { kind: "surplus", extraRepayment: 18_000, savings: 42_000 },
   },
   transfers: [
@@ -98,7 +100,7 @@ describe("useSettlementHub（精算ハブ・振替チェック・直近取り消
             ),
           );
         }
-        return Promise.resolve(Response.json({ settlements: [] }));
+        return Promise.resolve(Response.json({ settlements: [], fromSavingsTotal: 0 }));
       }),
     );
 
@@ -130,7 +132,9 @@ describe("useSettlementHub（精算ハブ・振替チェック・直近取り消
         return Promise.resolve(Response.json(makeDraftSummaryResponse(3)));
       }
       if (url.endsWith("/api/settlements")) {
-        return Promise.resolve(Response.json({ settlements: [sampleSettlement()] }));
+        return Promise.resolve(
+          Response.json({ settlements: [sampleSettlement()], fromSavingsTotal: 0 }),
+        );
       }
       if (url.includes("/transfers/101") && init?.method === "PATCH") {
         return new Promise<Response>((resolve) => {
@@ -209,7 +213,9 @@ describe("useSettlementHub（精算ハブ・振替チェック・直近取り消
           );
         }
         if (url.endsWith("/api/settlements")) {
-          return Promise.resolve(Response.json({ settlements: [sampleSettlement()] }));
+          return Promise.resolve(
+            Response.json({ settlements: [sampleSettlement()], fromSavingsTotal: 0 }),
+          );
         }
         if (url.includes("/transfers/") && init?.method === "PATCH") {
           switch (patchMode) {
@@ -377,7 +383,9 @@ describe("useSettlementHub（精算ハブ・振替チェック・直近取り消
           );
         }
         if (url.endsWith("/api/settlements")) {
-          return Promise.resolve(Response.json({ settlements: [sampleSettlement()] }));
+          return Promise.resolve(
+            Response.json({ settlements: [sampleSettlement()], fromSavingsTotal: 0 }),
+          );
         }
         if (url.endsWith("/api/settlements/latest/undo") && init?.method === "POST") {
           undoCalled = true;
@@ -437,7 +445,7 @@ describe("useSettlementHub（精算ハブ・振替チェック・直近取り消
               Response.json({ error: { type: "InternalError" } }, { status: 500 }),
             );
           }
-          return Promise.resolve(Response.json({ settlements: [] }));
+          return Promise.resolve(Response.json({ settlements: [], fromSavingsTotal: 0 }));
         }
         if (url.endsWith("/api/settlement/draft")) {
           if (scenario === "draft_not_set_up") {

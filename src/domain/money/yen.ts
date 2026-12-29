@@ -225,6 +225,11 @@ export const Yen = {
   // 真の値が範囲を超えるときは計算結果も範囲を超え、Number.isSafeInteger で検出できる。
   add: (a: Yen, b: Yen): Result<Yen, YenError> => checkedResult(a + b, "add"),
   sub: (a: Yen, b: Yen): Result<Yen, YenError> => checkedResult(a - b, "sub"),
+  /**
+   * 0 以上の安全な整数どうしの差（a − b）。
+   * どちらも 0 以上 MAX_SAFE_INTEGER 以下なので、差は必ず安全な整数に収まり失敗しない
+   */
+  subNonNegative: (a: NonNegativeYen, b: NonNegativeYen): Yen => (a - b) as Yen,
   /** 安全な整数の範囲は 0 を中心に対称なので、符号の反転は失敗しない */
   negate: (a: Yen): Yen => (0 - a) as Yen,
   /** 左から順に足す。途中の和が範囲を超えたら、後の値で戻る場合でも失敗にする */

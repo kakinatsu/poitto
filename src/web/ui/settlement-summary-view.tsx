@@ -32,6 +32,8 @@ export type PreviewResultView = {
   readonly sweepReduction: number;
   readonly mainRemaining: number;
   readonly mainRequired: number;
+  readonly fromSavingsTotal: number;
+  readonly savingsNet: number;
   readonly allocation: SweepAllocationView;
   readonly transfers: readonly PlannedTransferItem[];
 };
@@ -82,9 +84,53 @@ export const UnrecordedCard = (props: {
   </Card>
 );
 
+/** 貯金から出した額が 1 円以上あるときの貯金内訳（Issue #182）。0 円なら何も出さない */
+export const SavingsBreakdownRows = (props: {
+  readonly allocation: SweepAllocationView;
+  readonly fromSavingsTotal: number;
+  readonly savingsNet: number;
+}) => {
+  if (props.fromSavingsTotal <= 0) {
+    return null;
+  }
+  return (
+    <dl className="flex flex-col gap-1.5 border-t border-border pt-3 text-sm">
+      {props.allocation.kind === "deficit" ? (
+        <div className="flex min-w-0 items-baseline justify-between gap-2">
+          <dt className="text-muted">赤字補填</dt>
+          <dd className="shrink-0 font-bold text-danger tabular-nums">
+            {formatYen(props.allocation.shortfall)}
+          </dd>
+        </div>
+      ) : (
+        <div className="flex min-w-0 items-baseline justify-between gap-2">
+          <dt className="text-muted">貯金へ回す額</dt>
+          <dd className="shrink-0 font-bold text-text tabular-nums">
+            {formatYen(props.allocation.savings)}
+          </dd>
+        </div>
+      )}
+      <div className="flex min-w-0 items-baseline justify-between gap-2">
+        <dt className="text-muted">貯金から出した額</dt>
+        <dd className="shrink-0 font-bold text-text tabular-nums">
+          {formatYen(props.fromSavingsTotal)}
+        </dd>
+      </div>
+      <div className="flex min-w-0 items-baseline justify-between gap-2">
+        <dt className="text-muted">差し引き</dt>
+        <dd className="shrink-0 font-bold text-text tabular-nums">
+          {formatSignedYen(props.savingsNet)}
+        </dd>
+      </div>
+    </dl>
+  );
+};
+
 const AllocationRows = (props: {
   readonly allocation: Extract<SweepAllocationView, { readonly kind: "surplus" }>;
   readonly repaymentLabel: string | null;
+  readonly fromSavingsTotal: number;
+  readonly savingsNet: number;
 }) => (
   <dl className="flex flex-col gap-1.5 border-t border-border pt-3 text-sm">
     {props.repaymentLabel === null ? null : (
@@ -97,10 +143,33 @@ const AllocationRows = (props: {
         </dd>
       </div>
     )}
-    <div className="flex min-w-0 items-baseline justify-between gap-2">
-      <dt className="text-muted">貯金</dt>
-      <dd className="font-bold text-text tabular-nums">{formatYen(props.allocation.savings)}</dd>
-    </div>
+    {props.fromSavingsTotal > 0 ? (
+      <>
+        <div className="flex min-w-0 items-baseline justify-between gap-2">
+          <dt className="text-muted">貯金へ回す額</dt>
+          <dd className="shrink-0 font-bold text-text tabular-nums">
+            {formatYen(props.allocation.savings)}
+          </dd>
+        </div>
+        <div className="flex min-w-0 items-baseline justify-between gap-2">
+          <dt className="text-muted">貯金から出した額</dt>
+          <dd className="shrink-0 font-bold text-text tabular-nums">
+            {formatYen(props.fromSavingsTotal)}
+          </dd>
+        </div>
+        <div className="flex min-w-0 items-baseline justify-between gap-2">
+          <dt className="text-muted">差し引き</dt>
+          <dd className="shrink-0 font-bold text-text tabular-nums">
+            {formatSignedYen(props.savingsNet)}
+          </dd>
+        </div>
+      </>
+    ) : (
+      <div className="flex min-w-0 items-baseline justify-between gap-2">
+        <dt className="text-muted">貯金</dt>
+        <dd className="font-bold text-text tabular-nums">{formatYen(props.allocation.savings)}</dd>
+      </div>
+    )}
   </dl>
 );
 
@@ -171,13 +240,22 @@ export const Step4PreviewView = (props: Step4Props) => {
           </p>
         ) : null}
         {result.allocation.kind === "deficit" ? (
-          <p className="rounded-control bg-danger-soft p-3 text-danger text-xs">
-            {`来月枠は削らず貯金口座から補填します（補填額 ${formatYen(result.allocation.shortfall)}）。`}
-          </p>
+          <>
+            <p className="rounded-control bg-danger-soft p-3 text-danger text-xs">
+              {`来月枠は削らず貯金口座から補填します（補填額 ${formatYen(result.allocation.shortfall)}）。`}
+            </p>
+            <SavingsBreakdownRows
+              allocation={result.allocation}
+              fromSavingsTotal={result.fromSavingsTotal}
+              savingsNet={result.savingsNet}
+            />
+          </>
         ) : (
           <AllocationRows
             allocation={result.allocation}
             repaymentLabel={props.sweepRule.kind === "savings_only" ? null : props.sweepRule.label}
+            fromSavingsTotal={result.fromSavingsTotal}
+            savingsNet={result.savingsNet}
           />
         )}
       </Card>
@@ -204,7 +282,11 @@ export const Step4PreviewView = (props: Step4Props) => {
 
       <Card>
         <h2 className="font-bold text-sm text-text">銀行振替の予定</h2>
-        <SettlementTransferList mode="preview" transfers={result.transfers} />
+        <SettlementTransferList
+          mode="preview"
+          transfers={result.transfers}
+          isDeficit={result.allocation.kind === "deficit"}
+        />
       </Card>
     </div>
   );
@@ -215,6 +297,8 @@ type Step5Props = {
   readonly totalSweep: number;
   readonly nextVariableBudget: number;
   readonly mainRemaining: number;
+  readonly fromSavingsTotal: number;
+  readonly savingsNet: number;
   readonly allocation: SweepAllocationView;
   readonly transfers: readonly ChecklistTransferItem[];
   readonly checkingTransferId: number | null;
@@ -270,6 +354,11 @@ export const Step5CompleteView = (props: Step5Props) => {
             </dd>
           </div>
         </dl>
+        <SavingsBreakdownRows
+          allocation={props.allocation}
+          fromSavingsTotal={props.fromSavingsTotal}
+          savingsNet={props.savingsNet}
+        />
       </Card>
 
       <Card>
@@ -290,6 +379,7 @@ export const Step5CompleteView = (props: Step5Props) => {
         <SettlementTransferList
           mode="checklist"
           transfers={props.transfers}
+          isDeficit={props.allocation.kind === "deficit"}
           checkingTransferId={props.checkingTransferId}
           onToggle={props.onToggleTransfer}
         />

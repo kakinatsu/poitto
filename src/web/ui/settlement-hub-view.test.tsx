@@ -9,6 +9,7 @@ const baseProps = () => ({
   settlementDue: false,
   settlementNotice: false,
   draftStep: null,
+  fromSavingsTotal: 0,
   latest: null,
   history: [],
   checkingTransferId: null,
@@ -80,10 +81,38 @@ describe("SettlementHubView（ui-design §6.7 精算ハブ＆履歴一覧 UI）"
     expect(screen.getByRole("heading", { name: "精算" })).toBeDefined();
     expect(screen.getByText(/精算目安は 12\/28 です/)).toBeDefined();
     expect(screen.getByText("完了した精算はまだありません")).toBeDefined();
+    expect(screen.queryByText("貯金から出した額（累計）")).toBeNull();
     expect(screen.queryByText("最新の振替チェックリスト")).toBeNull();
 
     fireEvent.click(screen.getByRole("button", { name: "今月の精算をはじめる" }));
     expect(props.onStartOrResumeWizard).toHaveBeenCalledOnce();
+  });
+
+  it("貯金から出した額（累計）は 1 円以上のときだけ出し、余剰時の savings_withdrawal は「貯金から」バッジにする", () => {
+    const props = baseProps();
+    const surplusWithdrawal: SettlementHubHistoryItem = {
+      id: 20,
+      cycleId: 4,
+      completedAt: "2026-12-27T15:00:00.000Z",
+      payMonth: { year: 2026, month: 12 },
+      unrecordedAmount: 0,
+      totalSweep: 60_000,
+      allocationKind: "surplus",
+      transfers: [{ id: 301, kind: "savings_withdrawal", amount: 60_000, checkedAt: null }],
+    };
+    render(
+      <SettlementHubView
+        {...props}
+        fromSavingsTotal={110_000}
+        latest={surplusWithdrawal}
+        history={[surplusWithdrawal]}
+      />,
+    );
+    expect(screen.getByText("貯金から出した額（累計）").nextElementSibling?.textContent).toBe(
+      "110,000円",
+    );
+    expect(screen.getByText("貯金から")).toBeDefined();
+    expect(screen.queryByText("赤字補填")).toBeNull();
   });
 
   it("下書きあり・精算時期バッジ・最新チェックリスト・履歴一覧・エラーバナーを描画し操作できる", () => {

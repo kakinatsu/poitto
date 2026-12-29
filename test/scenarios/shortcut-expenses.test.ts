@@ -105,6 +105,7 @@ describe("iPhone ショートカットの API（ローカル D1）", () => {
         pointsUsed: 0,
         categoryId: 2,
         memo: "切符",
+        fromSavings: false,
         createdAt: "2026-12-10T15:05:00.000Z",
         source: "shortcut",
       },
@@ -171,6 +172,7 @@ describe("iPhone ショートカットの API（ローカル D1）", () => {
       400,
     );
     expect((await shortcut({ amount: 1, pointsUsed: 1, category: "文具" })).status).toBe(400);
+    expect((await shortcut({ amount: 1, fromSavings: true, category: "文具" })).status).toBe(400);
     expect((await shortcut({ amount: 1, category: "文具", occurredOn: "2026-12-10" })).status).toBe(
       400,
     );
@@ -214,6 +216,7 @@ describe("iPhone ショートカットの API（ローカル D1）", () => {
       occurredOn: PlainDate.fromInstant(now),
       spent: spentAmount(Yen.input.nonNegative(300).unwrap(), Yen.zero).unwrap(),
       memo: null,
+      fromSavings: false,
       source: "shortcut",
     } as const;
     const key = NonEmptyText.of("same-request").unwrap();
@@ -316,6 +319,7 @@ describe("ショートカットからも日次入力合計を Web と同じ上�
               categoryId: Id.of<"Category">(2).unwrap(),
               occurredOn: PlainDate.fromInstant(now),
               spent: spentAmount(Yen.input.nonNegative(100_000_000).unwrap(), Yen.zero).unwrap(),
+              fromSavings: false,
               source: "shortcut",
               memo: null,
             },

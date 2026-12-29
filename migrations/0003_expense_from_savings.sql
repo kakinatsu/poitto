@@ -1,0 +1,1 @@
+ALTER TABLE `expenses` ADD `from_savings` integer DEFAULT 0 NOT NULL CONSTRAINT "expenses_from_savings_check" CHECK("from_savings" IN (0,1));

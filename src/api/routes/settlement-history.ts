@@ -29,7 +29,13 @@ export const settlementHistoryRoutes = (deps: SettlementHistoryDeps) =>
       async (c) => {
         const result = await listSettlements(deps);
         return result.isOk()
-          ? c.json({ settlements: result.value.map(completedSettlementResponse) }, 200)
+          ? c.json(
+              {
+                settlements: result.value.settlements.map(completedSettlementResponse),
+                fromSavingsTotal: result.value.fromSavingsTotal,
+              },
+              200,
+            )
           : fail(c, toFailure(result.error));
       },
     )

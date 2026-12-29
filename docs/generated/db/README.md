@@ -9,7 +9,7 @@
 | [categories](categories.md) | 5 | 支出カテゴリ（schema §3.3） | table |
 | [cycle_budget_boxes](cycle_budget_boxes.md) | 5 | サイクルの開始時に写した、予算の枠ごとの額（schema §4.2） | table |
 | [cycles](cycles.md) | 6 | 精算サイクル。closed_at が NULL の行が今のサイクル（schema §4.1） | table |
-| [expenses](expenses.md) | 11 | 支出（schema §4.3） | table |
+| [expenses](expenses.md) | 12 | 支出（schema §4.3） | table |
 | [push_subscriptions](push_subscriptions.md) | 5 | Web Push の購読。端末ごとに 1 行（schema §6.1） | table |
 | [recurring_costs](recurring_costs.md) | 9 | 定期支出マスタ（家賃・光熱費・サブスク・年払い積立・最低返済額）（schema §3.4） | table |
 | [reflection_deliveries](reflection_deliveries.md) | 3 | 振り返り通知の配信記録。サイクルと購読の組ごとに 1 行（schema §6.2） | table |
@@ -89,6 +89,7 @@ erDiagram
   TEXT client_request_id
   TEXT created_at
   TEXT updated_at
+  INTEGER from_savings
 }
 "push_subscriptions" {
   INTEGER id

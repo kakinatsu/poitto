@@ -128,6 +128,20 @@ describe("円の演算", () => {
     expect(Yen.sum([yen(1), yen(-2), yen(30)])).toEqual(Result.ok(29));
     expect(Yen.zero).toBe(0);
   });
+
+  it("subNonNegative：0 以上の安全な整数どうしの差は、常に厳密な値と一致し安全な整数に収まる", () => {
+    expect(Yen.subNonNegative(nonNegative(40_000), nonNegative(100_000))).toBe(-60_000);
+    expect(Object.is(Yen.subNonNegative(nonNegative(0), nonNegative(0)), 0)).toBe(true);
+    expect(Yen.subNonNegative(nonNegative(MAX), nonNegative(0))).toBe(MAX);
+    expect(Yen.subNonNegative(nonNegative(0), nonNegative(MAX))).toBe(MIN);
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: MAX }), fc.integer({ min: 0, max: MAX }), (a, b) => {
+        const actual = Yen.subNonNegative(nonNegative(a), nonNegative(b));
+        expect(Number.isSafeInteger(actual)).toBe(true);
+        expect(BigInt(actual)).toBe(BigInt(a) - BigInt(b));
+      }),
+    );
+  });
 });
 
 describe("円の演算の上下限（結果が安全な整数でなければ失敗する）", () => {

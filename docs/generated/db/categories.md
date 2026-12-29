@@ -80,6 +80,7 @@ erDiagram
   TEXT client_request_id
   TEXT created_at
   TEXT updated_at
+  INTEGER from_savings
 }
 "settings" {
   INTEGER id
