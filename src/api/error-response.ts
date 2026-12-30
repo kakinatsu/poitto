@@ -9,6 +9,11 @@ import type { RecordExpenseError } from "../domain/expense/expense";
 import type { OccurredOnError } from "../domain/expense/occurred-on";
 import type { ShortcutError } from "../domain/expense/shortcut-expense";
 import type { SpentAmountError } from "../domain/expense/spent-amount";
+import type {
+  MonthlyPlanError,
+  PlanBudgetBoxError,
+  PreviousActualError,
+} from "../domain/plan/monthly-plan";
 import type { RecurringCostUpdateError } from "../domain/recurring-cost/recurring-cost";
 import type { CompletionError } from "../domain/settlement/ready-settlement";
 import type { CalendarOutOfRange } from "../usecase/dashboard/get-dashboard";
@@ -42,6 +47,9 @@ export type UsecaseError =
   | ShortcutError
   | BudgetBoxUpdateError
   | BudgetBoxesChanged
+  | MonthlyPlanError
+  | PlanBudgetBoxError
+  | PreviousActualError
   | CategoryUpdateError
   | CategoriesChanged
   | ShortcutDefaultCategoryArchived
@@ -239,6 +247,7 @@ export const toFailure = (err: UsecaseError): Failure => {
     case "CalendarOutOfRange":
     case "OutflowOutOfRange":
     case "BalanceTotalOutOfRange":
+    case "PreviousActualOutOfRange":
       return failure(500, { type: "InternalError" });
   }
 };

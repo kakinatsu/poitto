@@ -93,7 +93,7 @@ export const Step1IncomeView = (props: Step1Props) => {
           value={props.salaryText}
           {...(props.salaryWasUnset
             ? {
-                hint: "初期値として基本設定の「給料の手取り目安」を入れています。実際の額に直せます。",
+                hint: "初期値として「1か月の計画」の「給料の見込み」を入れています。実際の額に直せます。",
               }
             : {})}
           error={props.salaryError}

@@ -8,7 +8,7 @@ afterEach(() => {
 });
 
 describe("BudgetBoxesScreen（予算の枠画面の結合確認）", () => {
-  it("BudgetBoxesChanged（409）から再読み込み回復し、名前と額を更新保存できる", async () => {
+  it("BudgetBoxesChanged（409）から再読み込み回復して名前を更新保存でき、戻るで計画画面へ移る", async () => {
     let putCount = 0;
     vi.stubGlobal(
       "fetch",
@@ -23,8 +23,8 @@ describe("BudgetBoxesScreen（予算の枠画面の結合確認）", () => {
           return Promise.resolve(
             Response.json({
               budgetBoxes: [
-                { id: 1, kind: "weekday", name: "昼ごはん", dailyAmount: 700 },
-                { id: 2, kind: "period", name: "生活費", cycleAmount: 40_000 },
+                { id: 1, kind: "weekday", name: "昼ごはん", dailyAmount: 600 },
+                { id: 2, kind: "period", name: "生活費", cycleAmount: 38_000 },
               ],
             }),
           );
@@ -40,17 +40,26 @@ describe("BudgetBoxesScreen（予算の枠画面の結合確認）", () => {
       }),
     );
 
+    const onNavigate = vi.fn();
     const onAppStateChanged = vi.fn<() => Promise<void>>(() => Promise.resolve());
     render(
       <BudgetBoxesScreen
         onAppStateChanged={onAppStateChanged}
-        onNavigate={vi.fn()}
+        onNavigate={onNavigate}
         onNotSetUp={() => Promise.resolve()}
       />,
     );
 
-    expect(await screen.findByDisplayValue("600")).toBeDefined();
-    fireEvent.change(screen.getByLabelText("1 日の目安額"), { target: { value: "700" } });
+    expect(await screen.findByDisplayValue("それ以外")).toBeDefined();
+    expect(screen.queryByLabelText("1 日の目安額")).toBeNull();
+    expect(screen.queryByLabelText("1 サイクルあたりの額")).toBeNull();
+
+    const nameInputs = screen.getAllByRole("textbox", { name: "枠の名前" });
+    const periodNameInput = nameInputs[1];
+    if (periodNameInput === undefined) {
+      throw new Error("period name input not found");
+    }
+    fireEvent.change(periodNameInput, { target: { value: "生活費" } });
     fireEvent.click(screen.getByRole("button", { name: "保存する" }));
 
     expect(await screen.findByText(/予算の枠が古くなっています/)).toBeDefined();
@@ -58,19 +67,18 @@ describe("BudgetBoxesScreen（予算の枠画面の結合確認）", () => {
 
     await waitFor(() => expect(screen.queryByText(/予算の枠が古くなっています/)).toBeNull());
 
-    fireEvent.change(screen.getByLabelText("1 日の目安額"), { target: { value: "700" } });
-    const nameInputs = screen.getAllByRole("textbox", { name: "枠の名前" });
-    const periodNameInput = nameInputs[1];
-    if (periodNameInput === undefined) {
+    const reloadedInputs = screen.getAllByRole("textbox", { name: "枠の名前" });
+    const reloadedPeriodInput = reloadedInputs[1];
+    if (reloadedPeriodInput === undefined) {
       throw new Error("period name input not found");
     }
-    fireEvent.change(periodNameInput, { target: { value: "生活費" } });
-    fireEvent.change(screen.getByLabelText("1 サイクルあたりの額"), {
-      target: { value: "40000" },
-    });
+    fireEvent.change(reloadedPeriodInput, { target: { value: "生活費" } });
     fireEvent.click(screen.getByRole("button", { name: "保存する" }));
 
     await waitFor(() => expect(onAppStateChanged).toHaveBeenCalledTimes(1));
     expect(screen.getByRole("status").textContent).toContain("予算の枠を保存しました");
+
+    fireEvent.click(screen.getByRole("button", { name: "計画" }));
+    expect(onNavigate).toHaveBeenCalledWith("/settings/plan");
   });
 });

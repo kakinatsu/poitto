@@ -9,6 +9,7 @@ import { cardRepository } from "../../src/db/repositories/card-repository";
 import { categoryRepository } from "../../src/db/repositories/category-repository";
 import { dashboardRepository } from "../../src/db/repositories/dashboard-repository";
 import { expenseRepository } from "../../src/db/repositories/expense-repository";
+import { planRepository } from "../../src/db/repositories/plan-repository";
 import { recordRepository } from "../../src/db/repositories/record-repository";
 import { recurringCostRepository } from "../../src/db/repositories/recurring-cost-repository";
 import { reminderRepository } from "../../src/db/repositories/reminder-repository";
@@ -59,6 +60,7 @@ export const buildDeps = (start: Instant) => {
     settings: settingsRepository(db),
     settlements: settlementRepository(db),
     dashboard: dashboardRepository(db),
+    plan: planRepository(db),
     statements: statementRepository(db),
   };
 };

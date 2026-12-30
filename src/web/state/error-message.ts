@@ -8,6 +8,7 @@ const TOTAL_LIMIT_TEXT = {
   week_expenses: "今週の支出の合計が上限（1兆円）を超えます。金額を確かめてください。",
   master: "定期支出の合計が上限（1兆円）を超えます。金額を確かめてください。",
   step2: "精算の定期支出の合計が上限（1兆円）を超えます。金額を確かめてください。",
+  plan: "1か月の計画の合計が上限（1兆円）を超えます。金額を確かめてください。",
 } as const satisfies Record<TotalLimitScope, string>;
 
 const UNREACHABLE_MESSAGE =

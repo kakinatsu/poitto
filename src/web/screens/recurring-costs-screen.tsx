@@ -59,7 +59,7 @@ export const RecurringCostsScreen = ({ mode, onNavigate, onNotSetUp }: Props) =>
       savedNotice={costs.savedNotice}
       editor={costs.editor}
       discardConfirmOpen={costs.discardConfirmOpen}
-      onRequestBack={() => costs.requestExit(() => onNavigate("/settings"))}
+      onRequestBack={() => costs.requestExit(() => onNavigate("/settings/plan"))}
       onOpenExport={() => onNavigate("/settings/recurring-costs/export")}
       onSkipOnboarding={() => costs.requestExit(() => onNavigate("/", true))}
       onReload={costs.reload}

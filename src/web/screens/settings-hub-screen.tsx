@@ -52,18 +52,15 @@ export const SettingsHubScreen = ({
           payday={hub.state.settings.payday}
           pushEnabled={hub.state.settings.pushEnabled}
           sweepRule={hub.state.settings.sweepRule}
-          budgetBoxes={hub.state.budgetBoxes}
+          planSurplus={hub.state.planSurplus}
           activeCategoryCount={hub.state.activeCategoryCount}
           archivedCategoryCount={hub.state.archivedCategoryCount}
-          activeRecurringCostCount={hub.state.activeRecurringCostCount}
-          archivedRecurringCostCount={hub.state.archivedRecurringCostCount}
           activeCardCount={hub.state.activeCardCount}
           archivedCardCount={hub.state.archivedCardCount}
           settlementNotice={settlementNotice}
           onNavigateTab={(tab) => onNavigate(pathForTab(tab))}
           onQuickRecord={onQuickRecord ?? (() => onNavigate("/"))}
-          onOpenBudgetBoxes={() => onNavigate("/settings/budget-boxes")}
-          onOpenRecurringCosts={() => onNavigate("/settings/recurring-costs")}
+          onOpenPlan={() => onNavigate("/settings/plan")}
           onOpenCategories={() => onNavigate("/settings/categories")}
           onOpenCards={() => onNavigate("/settings/cards")}
           onOpenGeneral={() => onNavigate("/settings/general")}

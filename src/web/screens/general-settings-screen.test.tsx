@@ -62,9 +62,10 @@ describe("GeneralSettingsScreen（基本設定画面の結合確認）", () => {
       />,
     );
 
-    expect(await screen.findByDisplayValue("250000")).toBeDefined();
-    fireEvent.change(screen.getByRole("textbox", { name: "給料の手取り目安" }), {
-      target: { value: "280000" },
+    expect(await screen.findByDisplayValue("25")).toBeDefined();
+    expect(screen.queryByRole("textbox", { name: "給料の手取り目安" })).toBeNull();
+    fireEvent.change(screen.getByRole("textbox", { name: "給料日" }), {
+      target: { value: "26" },
     });
     fireEvent.click(screen.getByRole("button", { name: "保存する" }));
     expect(await screen.findByText(/カテゴリの一覧が古くなっています/)).toBeDefined();

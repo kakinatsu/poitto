@@ -10,6 +10,7 @@ import { CategorySettingsScreen } from "./category-settings-screen";
 import { CategorySetupScreen } from "./category-setup-screen";
 import { DashboardScreen } from "./dashboard-screen";
 import { GeneralSettingsScreen } from "./general-settings-screen";
+import { MonthlyPlanScreen } from "./monthly-plan-screen";
 import { NotificationSettingsScreen } from "./notification-settings-screen";
 import { QuickRecordScreen } from "./quick-record-screen";
 import { RecordsScreen } from "./records-screen";
@@ -207,6 +208,16 @@ export const RootScreen = ({ path, onNavigate }: Props) => {
             />
             {quickSheet}
           </>
+        );
+      }
+
+      if (path === "/settings/plan") {
+        return (
+          <MonthlyPlanScreen
+            onAppStateChanged={app.refresh}
+            onNavigate={onNavigate}
+            onNotSetUp={handleNotSetUp}
+          />
         );
       }
 

@@ -48,6 +48,7 @@ describe("classifyFailure（ui-design §5.2 の 5 パターン分類）", () => 
     ["week_expenses", "今週の支出"],
     ["master", "定期支出"],
     ["step2", "精算の定期支出"],
+    ["plan", "1か月の計画"],
   ] as const)("AboveTotalLimit（%s）を banner に分類し、対象範囲を示す", (scope, keyword) => {
     const action = classifyFailure({
       kind: "failed",

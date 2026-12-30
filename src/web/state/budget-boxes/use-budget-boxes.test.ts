@@ -14,14 +14,14 @@ const sampleBoxes = [
 ];
 
 describe("useBudgetBoxes（予算の枠の状態管理）", () => {
-  it("一覧を読み込み、入力検証（空・51文字・重複・0円〜1億円境界）と保存を行う", async () => {
+  it("一覧を読み込み、名前の入力検証（空・51文字・重複）と保存を行い、読み込んだ額をそのまま送る", async () => {
     const fetchMock = vi.fn<typeof fetch>((_input, init) => {
       if (init?.method === "PUT") {
         return Promise.resolve(
           Response.json({
             budgetBoxes: [
-              { id: 1, kind: "weekday", name: "ランチ", dailyAmount: 0 },
-              { id: 2, kind: "period", name: "生活費", cycleAmount: 100_000_000 },
+              { id: 1, kind: "weekday", name: "ランチ", dailyAmount: 600 },
+              { id: 2, kind: "period", name: "生活費", cycleAmount: 38_000 },
             ],
           }),
         );
@@ -38,31 +38,25 @@ describe("useBudgetBoxes（予算の枠の状態管理）", () => {
     expect(result.current.items).toHaveLength(2);
     expect(result.current.dirty).toBe(false);
 
-    // 空文字・51文字・上限超えを拒む
+    // 空文字・51文字を拒む
     act(() => result.current.setBoxName(1, "   "));
     act(() => result.current.setBoxName(2, "あ".repeat(51)));
-    act(() => result.current.setBoxAmountText(1, "-1"));
-    act(() => result.current.setBoxAmountText(2, "100000001"));
     await act(async () => {
       expect(await result.current.save()).toBe(false);
     });
     expect(result.current.items[0]?.nameError).toContain("1〜50 文字");
     expect(result.current.items[1]?.nameError).toContain("1〜50 文字");
-    expect(result.current.items[0]?.amountError).toContain("1 億円以下");
-    expect(result.current.items[1]?.amountError).toContain("1 億円以下");
 
     // 名前重複を拒む
     act(() => result.current.setBoxName(1, "共通枠"));
     act(() => result.current.setBoxName(2, " 共通枠 "));
-    act(() => result.current.setBoxAmountText(1, "0"));
-    act(() => result.current.setBoxAmountText(2, "100,000,000"));
     await act(async () => {
       expect(await result.current.save()).toBe(false);
     });
     expect(result.current.items[0]?.nameError).toContain("同じ名前");
     expect(result.current.items[1]?.nameError).toContain("同じ名前");
 
-    // 境界値（0 円と 1 億円）で保存成功
+    // 名前を変更して保存（読み込んだ額 600 / 38,000 をそのまま送る）
     act(() => result.current.setBoxName(1, " ランチ "));
     act(() => result.current.setBoxName(2, "生活費"));
     await act(async () => {
@@ -73,8 +67,8 @@ describe("useBudgetBoxes（予算の枠の状態管理）", () => {
     const sent = UpdateBudgetBoxesRequest.parse(JSON.parse(String(putCall?.[1]?.body)));
     expect(sent).toEqual({
       budgetBoxes: [
-        { id: 1, name: "ランチ", amount: 0 },
-        { id: 2, name: "生活費", amount: 100_000_000 },
+        { id: 1, name: "ランチ", amount: 600 },
+        { id: 2, name: "生活費", amount: 38_000 },
       ],
     });
     expect(result.current.dirty).toBe(false);

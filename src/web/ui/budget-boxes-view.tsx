@@ -1,7 +1,6 @@
-// 予算の枠画面（/settings/budget-boxes）の表示部品（要件 §5.4、ui-design §5.2・§6.8）
+// 予算の枠画面（/settings/budget-boxes）の表示部品（要件 §5.4、ui-design §5.2・§6.8、Issue #192）
 import { ConfirmDialog } from "./dialog";
 import { Badge, Banner, EmptyState, Toast } from "./feedback";
-import { YenField } from "./fields";
 import { Card, Note, TextField } from "./parts";
 import { FocusShell, StickyActionBar } from "./shell";
 
@@ -12,9 +11,7 @@ export type BudgetBoxFormItemView = {
   readonly kind: BudgetBoxKindView;
   readonly originalName: string;
   readonly name: string;
-  readonly amountText: string;
   readonly nameError: string | null;
-  readonly amountError: string | null;
 };
 
 type Props = {
@@ -29,7 +26,6 @@ type Props = {
   readonly onReload: () => void;
   readonly onDismissSavedNotice: () => void;
   readonly onChangeName: (id: number, name: string) => void;
-  readonly onChangeAmountText: (id: number, amountText: string) => void;
   readonly onSave: () => void;
   readonly onConfirmDiscard: () => void;
   readonly onCancelDiscard: () => void;
@@ -53,20 +49,11 @@ const kindDescription = (kind: BudgetBoxKindView): string => {
   }
 };
 
-const amountLabel = (kind: BudgetBoxKindView): string => {
-  switch (kind) {
-    case "weekday":
-      return "1 日の目安額";
-    case "period":
-      return "1 サイクルあたりの額";
-  }
-};
-
 export const BudgetBoxesView = (props: Props) => (
   <>
     <FocusShell
       title="予算の枠"
-      backLabel="設定"
+      backLabel="計画"
       onBack={props.onRequestBack}
       topTrailing={props.dirty ? <Badge tone="warning">未保存</Badge> : undefined}
       footer={
@@ -89,7 +76,7 @@ export const BudgetBoxesView = (props: Props) => (
 
       <Card variant="subtle">
         <Note>
-          額の変更は、次回の精算から適用されます（進行中サイクルの枠は変わりません）。名前の変更はホームに即時反映されます。枠の追加・削除や種類の変更はできません。
+          名前の変更はホームや計画の画面に即時反映されます。枠の額は「1か月の計画」画面で変えられます。枠の追加・削除や種類の変更はできません。
         </Note>
       </Card>
 
@@ -120,15 +107,6 @@ export const BudgetBoxesView = (props: Props) => (
                   error={item.nameError}
                   disabled={props.saving}
                   onChange={(value) => props.onChangeName(item.id, value)}
-                />
-                <YenField
-                  label={amountLabel(item.kind)}
-                  placeholder={item.kind === "weekday" ? "例：600" : "例：38,000"}
-                  hint="0 円以上 1 億円以下の整数。額の変更は次回の精算から適用されます。"
-                  value={item.amountText}
-                  error={item.amountError}
-                  disabled={props.saving}
-                  onChange={(value) => props.onChangeAmountText(item.id, value)}
                 />
               </Card>
             ))}
