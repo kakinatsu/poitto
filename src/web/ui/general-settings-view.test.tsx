@@ -11,7 +11,6 @@ const baseProps = () => ({
   ],
   paydayText: "25",
   reminderOffsetDaysText: "3",
-  defaultSalaryText: "250000",
   shortcutDefaultCategoryId: 1,
   sweepRuleKind: "savings_only" as const,
   sweepLabel: "",
@@ -25,7 +24,6 @@ const baseProps = () => ({
   discardConfirmOpen: false,
   paydayError: null,
   reminderOffsetDaysError: null,
-  defaultSalaryError: null,
   sweepLabelError: null,
   sweepFixedAmountError: null,
   sweepRatioError: null,
@@ -34,7 +32,6 @@ const baseProps = () => ({
   onDismissSavedNotice: vi.fn(),
   onChangePayday: vi.fn(),
   onChangeOffsetDays: vi.fn(),
-  onChangeDefaultSalary: vi.fn(),
   onChangeShortcutDefaultCategoryId: vi.fn(),
   onChangeSweepRuleKind: vi.fn(),
   onChangeSweepLabel: vi.fn(),
@@ -46,10 +43,11 @@ const baseProps = () => ({
 });
 
 describe("GeneralSettingsView（基本設定・配分ルールの表示部品）", () => {
-  it("給料日・ショートカット・配分ルールの各モードを描画し、旧項目を出さない", () => {
+  it("給料日・ショートカット・配分ルールの各モードを描画し、給料の手取り目安や旧項目を出さない", () => {
     const props = baseProps();
     const { rerender } = render(<GeneralSettingsView {...props} />);
 
+    expect(screen.queryByLabelText("給料の手取り目安")).toBeNull();
     expect(screen.queryByLabelText("変動費の月枠")).toBeNull();
     expect(screen.queryByLabelText("1 日キャップ上限額（任意）")).toBeNull();
     expect(screen.queryByLabelText("外部払いの表示名")).toBeNull();

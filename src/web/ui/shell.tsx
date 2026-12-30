@@ -29,10 +29,11 @@ type TopBarProps = {
   readonly leading?: { readonly label: string; readonly onClick: () => void } | undefined;
   readonly trailing?: ReactNode;
   readonly step?: StepInfo | undefined;
+  readonly sticky?: boolean;
 };
 
-export const TopBar = ({ title, leading, trailing, step }: TopBarProps) => (
-  <header className="sticky top-0 z-10 border-b border-border bg-surface px-4">
+export const TopBar = ({ title, leading, trailing, step, sticky = true }: TopBarProps) => (
+  <header className={`${sticky ? "sticky top-0 z-10 " : ""}border-b border-border bg-surface px-4`}>
     <div className={`flex min-h-12 items-center justify-between gap-2 ${wideColumnClass}`}>
       <div className="flex min-w-0 flex-1 items-center gap-2">
         {leading === undefined ? null : (
@@ -281,6 +282,8 @@ type FocusShellProps = {
   readonly backLabel?: string;
   readonly topTrailing?: ReactNode;
   readonly step?: StepInfo;
+  /** TopBar の直下に一体で上端固定する帯（main の外に置くことで overflow-y-auto の影響を避ける） */
+  readonly pinnedHeader?: ReactNode;
   readonly footer?: ReactNode;
   readonly children: ReactNode;
 };
@@ -291,16 +294,30 @@ export const FocusShell = ({
   backLabel = "戻る",
   topTrailing,
   step,
+  pinnedHeader,
   footer,
   children,
 }: FocusShellProps) => (
   <div className="mx-auto flex min-h-dvh max-w-md flex-col bg-background lg:max-w-none">
-    <TopBar
-      title={title}
-      leading={onBack === undefined ? undefined : { label: backLabel, onClick: onBack }}
-      trailing={topTrailing}
-      step={step}
-    />
+    {pinnedHeader === undefined ? (
+      <TopBar
+        title={title}
+        leading={onBack === undefined ? undefined : { label: backLabel, onClick: onBack }}
+        trailing={topTrailing}
+        step={step}
+      />
+    ) : (
+      <div className="sticky top-0 z-10">
+        <TopBar
+          title={title}
+          leading={onBack === undefined ? undefined : { label: backLabel, onClick: onBack }}
+          trailing={topTrailing}
+          step={step}
+          sticky={false}
+        />
+        {pinnedHeader}
+      </div>
+    )}
     <main
       className={`flex flex-1 flex-col gap-4 overflow-y-auto px-4 py-4 lg:px-0 ${wideColumnClass}`}
     >

@@ -8,6 +8,7 @@ import type { Card as CardResponse } from "../contract/card";
 import type { Category as CategoryResponse } from "../contract/category";
 import type { DashboardBox, GetDashboardResponse } from "../contract/dashboard";
 import type { Expense as ExpenseResponse, RecordExpenseResponse } from "../contract/expense";
+import type { PlanBudgetBox as PlanBudgetBoxResponse, PlanResponse } from "../contract/plan";
 import type { RecurringCost as RecurringCostResponse } from "../contract/recurring-cost";
 import type { GetSettingsResponse } from "../contract/settings";
 import type { GetFirstCycleResponse, SetUpResponse } from "../contract/setup";
@@ -28,6 +29,7 @@ import type { Settings } from "../domain/settings/settings";
 import type { SweepRule } from "../domain/settlement/sweep-rule";
 import type { Dashboard } from "../usecase/dashboard/get-dashboard";
 import type { RecordedExpenseWithBox } from "../usecase/expense/record-expense";
+import type { PlanView } from "../usecase/plan/monthly-plan";
 import type { SetUpResult } from "../usecase/ports";
 import type { FirstCycle } from "../usecase/setup/first-cycle";
 
@@ -233,4 +235,65 @@ export const recurringCostResponse = (cost: RecurringCostEntry): RecurringCostRe
     case "occasional":
       return { ...common, kind: cost.kind, referenceAmount: cost.referenceAmount };
   }
+};
+
+const planBudgetBoxResponse = (
+  box: CycleBudgetBox,
+  nameOf: (id: BudgetBoxId) => NonEmptyText,
+): PlanBudgetBoxResponse => {
+  switch (box.kind) {
+    case "weekday":
+      return {
+        kind: "weekday",
+        id: box.budgetBoxId,
+        name: nameOf(box.budgetBoxId),
+        dailyAmount: box.dailyAmount,
+        cycleAmount: box.cycleAmount,
+      };
+    case "period":
+      return {
+        kind: "period",
+        id: box.budgetBoxId,
+        name: nameOf(box.budgetBoxId),
+        cycleAmount: box.cycleAmount,
+      };
+  }
+};
+
+export const planResponse = (view: PlanView): PlanResponse => {
+  const nameOf = boxNames(view.budgetBoxes);
+  return {
+    salary: view.plan.salary,
+    recurringCosts: {
+      total: view.plan.recurringCosts.total,
+      includedCount: view.plan.recurringCosts.includedCount,
+      unestimatedVariables: view.plan.recurringCosts.unestimatedVariables.map((item) => ({
+        id: item.id,
+        name: item.name,
+      })),
+      occasional: view.plan.recurringCosts.occasional.map((item) => ({
+        id: item.id,
+        name: item.name,
+        referenceAmount: item.referenceAmount,
+      })),
+    },
+    budgetBoxes: view.plan.budgetBoxes.map((box) => planBudgetBoxResponse(box, nameOf)),
+    budgetBoxTotal: view.plan.budgetBoxTotal,
+    surplus: view.plan.surplus,
+    period: {
+      start: date(view.plan.period.start),
+      end: date(view.plan.period.end),
+      weekdays: view.plan.period.weekdays,
+    },
+    previousActual:
+      view.previousActual === null
+        ? null
+        : {
+            startedOn: date(view.previousActual.startedOn),
+            completedOn: date(view.previousActual.completedOn),
+            salary: view.previousActual.salary,
+            recurringCostTotal: view.previousActual.recurringCostTotal,
+            variableTotal: view.previousActual.variableTotal,
+          },
+  };
 };

@@ -1,6 +1,6 @@
-// 予算の枠画面（/settings/budget-boxes）の状態と API 呼び出し（要件 §5.4、ui-design §5.2・§6.8）
+// 予算の枠画面（/settings/budget-boxes）の状態と API 呼び出し（要件 §5.4、ui-design §5.2・§6.8、Issue #192）
+// 額の編集は「1か月の計画」画面に移したため、この画面は名前だけを編集し、保存時に読み込んだ額をそのまま送る。
 import { useEffect, useRef, useState } from "react";
-import { INPUT_AMOUNT_LIMIT } from "../../../contract/amount";
 import {
   BUDGET_BOXES_MAX,
   type BudgetBox,
@@ -8,7 +8,6 @@ import {
   UpdateBudgetBoxesResponse,
 } from "../../../contract/budget-box";
 import { NAME_MAX_LENGTH } from "../../../contract/text";
-import { parseYen } from "../../format/yen";
 import { api } from "../api-client";
 import { call } from "../call";
 import { classifyFailure, failureMessage } from "../error-message";
@@ -19,9 +18,9 @@ export type BudgetBoxDraftItem = {
   readonly kind: BudgetBox["kind"];
   readonly originalName: string;
   readonly name: string;
-  readonly amountText: string;
+  /** PUT /api/budget-boxes へそのまま送り返す保存済みの額 */
+  readonly amount: number;
   readonly nameError: string | null;
-  readonly amountError: string | null;
 };
 
 const toDraftItem = (box: BudgetBox): BudgetBoxDraftItem => {
@@ -32,9 +31,8 @@ const toDraftItem = (box: BudgetBox): BudgetBoxDraftItem => {
         kind: "weekday",
         originalName: box.name,
         name: box.name,
-        amountText: String(box.dailyAmount),
+        amount: box.dailyAmount,
         nameError: null,
-        amountError: null,
       };
     case "period":
       return {
@@ -42,9 +40,8 @@ const toDraftItem = (box: BudgetBox): BudgetBoxDraftItem => {
         kind: "period",
         originalName: box.name,
         name: box.name,
-        amountText: String(box.cycleAmount),
+        amount: box.cycleAmount,
         nameError: null,
-        amountError: null,
       };
   }
 };
@@ -126,16 +123,6 @@ export const useBudgetBoxes = ({
     setBannerReload(false);
   };
 
-  const setBoxAmountText = (id: number, amountText: string) => {
-    setItems((current) =>
-      current.map((item) => (item.id === id ? { ...item, amountText, amountError: null } : item)),
-    );
-    setDirty(true);
-    setSavedNotice(null);
-    setBannerError(null);
-    setBannerReload(false);
-  };
-
   const save = async (): Promise<boolean> => {
     setBannerError(null);
     setBannerReload(false);
@@ -163,20 +150,10 @@ export const useBudgetBoxes = ({
         nameError = "ほかの枠と同じ名前は使えません。別の名前にしてください。";
       }
 
-      const parsedAmount = parseYen(item.amountText);
-      const validAmount =
-        parsedAmount.ok && parsedAmount.value >= 0 && parsedAmount.value <= INPUT_AMOUNT_LIMIT
-          ? parsedAmount.value
-          : null;
-      const amountError =
-        validAmount === null ? "0 円以上 1 億円以下の整数で入れてください。" : null;
-
       return {
-        item: { ...item, nameError, amountError },
+        item: { ...item, nameError },
         payload:
-          validAmount !== null && nameError === null
-            ? { id: item.id, name: trimmedName, amount: validAmount }
-            : null,
+          nameError === null ? { id: item.id, name: trimmedName, amount: item.amount } : null,
       };
     });
 
@@ -247,7 +224,6 @@ export const useBudgetBoxes = ({
     retryFromUnavailable: () => setUnavailableOverlay(null),
     dismissSavedNotice: () => setSavedNotice(null),
     setBoxName,
-    setBoxAmountText,
     save,
     ...discard,
   };

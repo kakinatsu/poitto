@@ -8,6 +8,7 @@ import type {
   Clock,
   DashboardRepository,
   ExpenseRepository,
+  PlanRepository,
   RecordRepository,
   RecurringCostRepository,
   ReminderRepository,
@@ -23,6 +24,7 @@ import { cardRoutes } from "./routes/cards";
 import { categoryRoutes } from "./routes/categories";
 import { dashboardRoutes } from "./routes/dashboard";
 import { expenseRoutes } from "./routes/expenses";
+import { planRoutes } from "./routes/plan";
 import { pushSubscriptionRoutes } from "./routes/push-subscriptions";
 import { recordRoutes } from "./routes/records";
 import { recurringCostRoutes } from "./routes/recurring-costs";
@@ -47,6 +49,7 @@ export type ApiDeps = {
   readonly settings: SettingsRepository;
   readonly settlements: SettlementRepository;
   readonly dashboard: DashboardRepository;
+  readonly plan: PlanRepository;
   readonly clock: Clock;
   /** null は Secrets の設定漏れ。Access が必要なリクエストを 401 で拒む */
   readonly access: AccessAuthConfig | null;
@@ -81,6 +84,7 @@ export const createApp = (deps: ApiDeps) =>
     .route("/", expenseRoutes(deps))
     .route("/", recordRoutes(deps))
     .route("/", dashboardRoutes(deps))
+    .route("/", planRoutes(deps))
     .route("/", recurringCostRoutes(deps))
     .route("/", settingsRoutes(deps))
     .route("/", settlementDraftRoutes(deps))

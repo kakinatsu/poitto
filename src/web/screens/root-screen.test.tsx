@@ -407,6 +407,27 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
             }),
           );
         }
+        if (url.endsWith("/api/plan")) {
+          return Promise.resolve(
+            Response.json({
+              salary: 250_000,
+              recurringCosts: {
+                total: 150_000,
+                includedCount: 3,
+                unestimatedVariables: [],
+                occasional: [],
+              },
+              budgetBoxes: [
+                { kind: "weekday", id: 1, name: "昼ごはん", dailyAmount: 600, cycleAmount: 12_000 },
+                { kind: "period", id: 2, name: "それ以外", cycleAmount: 38_000 },
+              ],
+              budgetBoxTotal: 50_000,
+              surplus: 50_000,
+              period: { start: "2027-01-28", end: "2027-02-27", weekdays: 20 },
+              previousActual: null,
+            }),
+          );
+        }
         if (url.endsWith("/api/budget-boxes")) {
           return Promise.resolve(
             Response.json({
@@ -495,17 +516,25 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
     fireEvent.click(screen.getByRole("button", { name: "ホーム" }));
     expect(screen.getAllByText("10,000円")).toHaveLength(2);
 
-    // 設定ハブと 6 つの設定画面への遷移
+    // 設定ハブから 1か月の計画（および定期支出・予算の枠）とアプリの設定への遷移
     fireEvent.click(screen.getByRole("button", { name: "設定" }));
     expect(await screen.findByText("給料日 25日 ・ 全額貯金")).toBeDefined();
 
-    fireEvent.click(screen.getByRole("button", { name: /予算の枠/ }));
-    expect(await screen.findByRole("heading", { name: "予算の枠" })).toBeDefined();
-    fireEvent.click(screen.getByRole("button", { name: "設定" }));
+    fireEvent.click(screen.getByRole("button", { name: /1か月の計画/ }));
+    expect(await screen.findByRole("heading", { name: "1か月の計画" })).toBeDefined();
 
-    fireEvent.click(await screen.findByRole("button", { name: /定期支出マスタ/ }));
+    fireEvent.click(screen.getByRole("button", { name: /枠の名前を変える/ }));
+    expect(await screen.findByRole("heading", { name: "予算の枠" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "計画" }));
+    expect(await screen.findByRole("heading", { name: "1か月の計画" })).toBeDefined();
+
+    fireEvent.click(screen.getByRole("button", { name: /定期支出/ }));
     expect(await screen.findByRole("heading", { name: "定期支出マスタ" })).toBeDefined();
+    fireEvent.click(screen.getByRole("button", { name: "計画" }));
+    expect(await screen.findByRole("heading", { name: "1か月の計画" })).toBeDefined();
+
     fireEvent.click(screen.getByRole("button", { name: "設定" }));
+    expect(await screen.findByText("給料日 25日 ・ 全額貯金")).toBeDefined();
 
     fireEvent.click(await screen.findByRole("button", { name: /カテゴリ管理/ }));
     expect(await screen.findByRole("heading", { name: "カテゴリ管理" })).toBeDefined();

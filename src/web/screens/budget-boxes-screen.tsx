@@ -39,11 +39,10 @@ export const BudgetBoxesScreen = ({ onAppStateChanged, onNavigate, onNotSetUp }:
       bannerReload={boxes.bannerReload}
       savedNotice={boxes.savedNotice}
       discardConfirmOpen={boxes.discardConfirmOpen}
-      onRequestBack={() => boxes.requestExit(() => onNavigate("/settings"))}
+      onRequestBack={() => boxes.requestExit(() => onNavigate("/settings/plan"))}
       onReload={boxes.reload}
       onDismissSavedNotice={boxes.dismissSavedNotice}
       onChangeName={boxes.setBoxName}
-      onChangeAmountText={boxes.setBoxAmountText}
       onSave={() => void boxes.save()}
       onConfirmDiscard={boxes.confirmDiscard}
       onCancelDiscard={boxes.cancelDiscard}

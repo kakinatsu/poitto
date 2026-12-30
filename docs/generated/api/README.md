@@ -27,6 +27,9 @@
 - [DELETE /api/expenses/{id}](#scalar-operation-delete-apiexpensesid)
 - [PATCH /api/expenses/{id}](#scalar-operation-patch-apiexpensesid)
 - [GET /api/dashboard](#scalar-operation-get-apidashboard)
+- [GET /api/plan](#scalar-operation-get-apiplan)
+- [PUT /api/plan](#scalar-operation-put-apiplan)
+- [POST /api/plan/preview](#scalar-operation-post-apiplanpreview)
 - [GET /api/recurring-costs](#scalar-operation-get-apirecurring-costs)
 - [PUT /api/recurring-costs](#scalar-operation-put-apirecurring-costs)
 - [GET /api/recurring-costs/markdown](#scalar-operation-get-apirecurring-costsmarkdown)
@@ -1033,6 +1036,280 @@ no additional properties
 - **`settlementDue` (required)**: `boolean`
 - **`settlementTargetDate` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
 - **`today` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
+
+##### 500 想定外の失敗（type は InternalError）
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`error` (required)**: [ApiError](#scalar-schema-apierror)
+
+##### 4XX 要求の不備・対象がない・競合など（種類と状態コードは domain-design §8）
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`error` (required)**: [ApiError](#scalar-schema-apierror)
+
+<a id="scalar-operation-get-apiplan"></a>
+
+### 1か月の計画
+
+- **Method:** `GET`
+- **Path:** `/api/plan`
+- **Operation ID:** `getApiPlan`
+
+#### Responses
+
+##### 200 保存済みの値での 1か月の計画と前回の実績
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`budgetBoxes` (required)**: `array`
+
+  **Items:**
+
+  **One of:**
+  - `object`, no additional properties
+    - **`cycleAmount` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
+    - **`dailyAmount` (required)**: `integer`, minimum: `0`, maximum: `100000000`
+    - **`id` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+    - **`kind` (required)**: `string`, const: `"weekday"`
+    - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+  - `object`, no additional properties
+    - **`cycleAmount` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
+    - **`id` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+    - **`kind` (required)**: `string`, const: `"period"`
+    - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+- **`budgetBoxTotal` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
+- **`period` (required)**: `object`, no additional properties
+  - **`end` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
+  - **`start` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
+  - **`weekdays` (required)**: `integer`, minimum: `0`, maximum: `9007199254740991`
+- **`previousActual` (required)**: `object | null`, no additional properties
+  - **`completedOn` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
+  - **`recurringCostTotal` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
+  - **`salary` (required)**: `integer`, minimum: `0`, maximum: `100000000`
+  - **`startedOn` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
+  - **`variableTotal` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+- **`recurringCosts` (required)**: `object`, no additional properties
+  - **`includedCount` (required)**: `integer`, minimum: `0`, maximum: `9007199254740991`
+  - **`occasional` (required)**: `array`
+
+    **Items:**
+
+    no additional properties
+    - **`id` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+    - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+    - **`referenceAmount` (required)**: `integer | null`, minimum: `0`, maximum: `100000000`
+  - **`total` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
+  - **`unestimatedVariables` (required)**: `array`
+
+    **Items:**
+
+    no additional properties
+    - **`id` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+    - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+- **`salary` (required)**: `integer`, minimum: `0`, maximum: `100000000`
+- **`surplus` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+
+##### 500 想定外の失敗（type は InternalError）
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`error` (required)**: [ApiError](#scalar-schema-apierror)
+
+##### 4XX 要求の不備・対象がない・競合など（種類と状態コードは domain-design §8）
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`error` (required)**: [ApiError](#scalar-schema-apierror)
+
+<a id="scalar-operation-put-apiplan"></a>
+
+### 1か月の計画を保存する
+
+- **Method:** `PUT`
+- **Path:** `/api/plan`
+- **Operation ID:** `putApiPlan`
+
+#### Request body
+
+**Required:** `true`
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`budgetBoxes` (required)**: `array`, maxItems: `100`
+
+  **Items:**
+
+  no additional properties
+  - **`amount` (required)**: `integer`, minimum: `0`, maximum: `100000000`
+  - **`id` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+- **`defaultSalary` (required)**: `integer`, minimum: `0`, maximum: `100000000`
+
+#### Responses
+
+##### 200 保存後の 1か月の計画
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`budgetBoxes` (required)**: `array`
+
+  **Items:**
+
+  **One of:**
+  - `object`, no additional properties
+    - **`cycleAmount` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
+    - **`dailyAmount` (required)**: `integer`, minimum: `0`, maximum: `100000000`
+    - **`id` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+    - **`kind` (required)**: `string`, const: `"weekday"`
+    - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+  - `object`, no additional properties
+    - **`cycleAmount` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
+    - **`id` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+    - **`kind` (required)**: `string`, const: `"period"`
+    - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+- **`budgetBoxTotal` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
+- **`period` (required)**: `object`, no additional properties
+  - **`end` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
+  - **`start` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
+  - **`weekdays` (required)**: `integer`, minimum: `0`, maximum: `9007199254740991`
+- **`previousActual` (required)**: `object | null`, no additional properties
+  - **`completedOn` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
+  - **`recurringCostTotal` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
+  - **`salary` (required)**: `integer`, minimum: `0`, maximum: `100000000`
+  - **`startedOn` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
+  - **`variableTotal` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+- **`recurringCosts` (required)**: `object`, no additional properties
+  - **`includedCount` (required)**: `integer`, minimum: `0`, maximum: `9007199254740991`
+  - **`occasional` (required)**: `array`
+
+    **Items:**
+
+    no additional properties
+    - **`id` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+    - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+    - **`referenceAmount` (required)**: `integer | null`, minimum: `0`, maximum: `100000000`
+  - **`total` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
+  - **`unestimatedVariables` (required)**: `array`
+
+    **Items:**
+
+    no additional properties
+    - **`id` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+    - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+- **`salary` (required)**: `integer`, minimum: `0`, maximum: `100000000`
+- **`surplus` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+
+##### 500 想定外の失敗（type は InternalError）
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`error` (required)**: [ApiError](#scalar-schema-apierror)
+
+##### 4XX 要求の不備・対象がない・競合など（種類と状態コードは domain-design §8）
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`error` (required)**: [ApiError](#scalar-schema-apierror)
+
+<a id="scalar-operation-post-apiplanpreview"></a>
+
+### 1か月の計画を保存せずに計算する
+
+- **Method:** `POST`
+- **Path:** `/api/plan/preview`
+- **Operation ID:** `postApiPlanPreview`
+
+#### Request body
+
+**Required:** `true`
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`budgetBoxes` (required)**: `array`, maxItems: `100`
+
+  **Items:**
+
+  no additional properties
+  - **`amount` (required)**: `integer`, minimum: `0`, maximum: `100000000`
+  - **`id` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+- **`defaultSalary` (required)**: `integer`, minimum: `0`, maximum: `100000000`
+
+#### Responses
+
+##### 200 編集中の給料と枠の額での計算結果
+
+**Content type:** `application/json`
+
+no additional properties
+
+- **`budgetBoxes` (required)**: `array`
+
+  **Items:**
+
+  **One of:**
+  - `object`, no additional properties
+    - **`cycleAmount` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
+    - **`dailyAmount` (required)**: `integer`, minimum: `0`, maximum: `100000000`
+    - **`id` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+    - **`kind` (required)**: `string`, const: `"weekday"`
+    - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+  - `object`, no additional properties
+    - **`cycleAmount` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
+    - **`id` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+    - **`kind` (required)**: `string`, const: `"period"`
+    - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+- **`budgetBoxTotal` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
+- **`period` (required)**: `object`, no additional properties
+  - **`end` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
+  - **`start` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
+  - **`weekdays` (required)**: `integer`, minimum: `0`, maximum: `9007199254740991`
+- **`previousActual` (required)**: `object | null`, no additional properties
+  - **`completedOn` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
+  - **`recurringCostTotal` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
+  - **`salary` (required)**: `integer`, minimum: `0`, maximum: `100000000`
+  - **`startedOn` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
+  - **`variableTotal` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+- **`recurringCosts` (required)**: `object`, no additional properties
+  - **`includedCount` (required)**: `integer`, minimum: `0`, maximum: `9007199254740991`
+  - **`occasional` (required)**: `array`
+
+    **Items:**
+
+    no additional properties
+    - **`id` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+    - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+    - **`referenceAmount` (required)**: `integer | null`, minimum: `0`, maximum: `100000000`
+  - **`total` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
+  - **`unestimatedVariables` (required)**: `array`
+
+    **Items:**
+
+    no additional properties
+    - **`id` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+    - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+- **`salary` (required)**: `integer`, minimum: `0`, maximum: `100000000`
+- **`surplus` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
 
 ##### 500 想定外の失敗（type は InternalError）
 
@@ -2843,7 +3120,7 @@ no additional properties
 - `object`, no additional properties
   - **`type` (required)**: `string`, const: `"ShortcutDefaultCategoryArchived"`
 - `object`, no additional properties
-  - **`scope` (required)**: `string`, possible values: `"cycle_expenses", "week_expenses", "master", "step2"`
+  - **`scope` (required)**: `string`, possible values: `"cycle_expenses", "week_expenses", "master", "step2", "plan"`
   - **`type` (required)**: `string`, const: `"AboveTotalLimit"`
 - `object`, no additional properties
   - **`errors` (required)**: `array`, minItems: `1`

@@ -20,6 +20,10 @@ import type {
 } from "../domain/ids";
 import type { BoundedYen, NonNegativeYen, Yen } from "../domain/money/yen";
 import type { NonEmptyText } from "../domain/non-empty-text";
+import type {
+  PlanBudgetBoxAmountInput,
+  PreviousSettlementSnapshot,
+} from "../domain/plan/monthly-plan";
 import type { ReserveHistory } from "../domain/recurring-cost/charged-cost";
 import type {
   ConfirmedCostLine,
@@ -334,4 +338,25 @@ export interface ReminderRepository {
   startReflection(cycleId: CycleId): Promise<void>;
   claimReflection(cycleId: CycleId, endpoint: string): Promise<boolean>;
   retryReflection(cycleId: CycleId, endpoint: string): Promise<void>;
+}
+
+export type PlanSnapshot = {
+  readonly settings: Settings;
+  readonly budgetBoxRevision: number;
+  readonly cycleStartedAt: Instant;
+  readonly budgetBoxes: readonly BudgetBox[];
+  readonly recurringCosts: readonly RecurringCostEntry[];
+  readonly previousSettlement: PreviousSettlementSnapshot | null;
+};
+
+export type PlanSaveWrite = {
+  readonly defaultSalary: BoundedYen;
+  readonly budgetBoxes: readonly PlanBudgetBoxAmountInput[];
+  readonly revision: number;
+  readonly now: Instant;
+};
+
+export interface PlanRepository {
+  load(): Promise<PlanSnapshot | null>;
+  save(write: PlanSaveWrite): Promise<Result<void, BudgetBoxesChanged>>;
 }

@@ -11,18 +11,14 @@ const baseProps = () => ({
       kind: "weekday" as const,
       originalName: "あ".repeat(50),
       name: "あ".repeat(50),
-      amountText: "600",
       nameError: null,
-      amountError: null,
     },
     {
       id: 2,
       kind: "period" as const,
       originalName: "それ以外",
       name: "それ以外",
-      amountText: "100000000",
       nameError: null,
-      amountError: null,
     },
   ],
   dirty: true,
@@ -35,29 +31,36 @@ const baseProps = () => ({
   onReload: vi.fn(),
   onDismissSavedNotice: vi.fn(),
   onChangeName: vi.fn(),
-  onChangeAmountText: vi.fn(),
   onSave: vi.fn(),
   onConfirmDiscard: vi.fn(),
   onCancelDiscard: vi.fn(),
 });
 
 describe("BudgetBoxesView（予算の枠の表示部品）", () => {
-  it("平日型・期間型のラベル分け、50 文字名、次回精算適用の注記を描画し、追加・削除ボタンを持たない", () => {
+  it("平日型・期間型の名前のみ編集でき、金額入力欄や追加・削除ボタンを持たず、計画へ戻れる", () => {
     const props = baseProps();
     render(<BudgetBoxesView {...props} savedNotice="予算の枠を保存しました" />);
 
     expect(screen.getByRole("heading", { name: "あ".repeat(50) })).toBeDefined();
     expect(screen.getByText("平日型")).toBeDefined();
     expect(screen.getByText("期間型")).toBeDefined();
-    expect(screen.getByLabelText("1 日の目安額")).toBeDefined();
-    expect(screen.getByLabelText("1 サイクルあたりの額")).toBeDefined();
-    expect(screen.getByText(/額の変更は、次回の精算から適用されます/)).toBeDefined();
+    expect(screen.queryByLabelText("1 日の目安額")).toBeNull();
+    expect(screen.queryByLabelText("1 サイクルあたりの額")).toBeNull();
+    expect(screen.getByText(/枠の額は「1か月の計画」画面で変えられます/)).toBeDefined();
     expect(screen.queryByRole("button", { name: /追加/ })).toBeNull();
     expect(screen.queryByRole("button", { name: /削除/ })).toBeNull();
     expect(screen.getByRole("status").textContent).toContain("予算の枠を保存しました");
 
-    fireEvent.change(screen.getByLabelText("1 日の目安額"), { target: { value: "800" } });
-    expect(props.onChangeAmountText).toHaveBeenCalledWith(1, "800");
+    const nameInputs = screen.getAllByRole("textbox", { name: "枠の名前" });
+    const first = nameInputs[0];
+    if (first === undefined) {
+      throw new Error("first name input not found");
+    }
+    fireEvent.change(first, { target: { value: "ランチ" } });
+    expect(props.onChangeName).toHaveBeenCalledWith(1, "ランチ");
+
+    fireEvent.click(screen.getByRole("button", { name: "計画" }));
+    expect(props.onRequestBack).toHaveBeenCalledTimes(1);
 
     fireEvent.click(screen.getByRole("button", { name: "保存する" }));
     expect(props.onSave).toHaveBeenCalledTimes(1);

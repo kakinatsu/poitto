@@ -45,6 +45,8 @@ export const TotalLimitScope = z.enum([
   "master",
   /** 精算ステップ 2 の行の合計 */
   "step2",
+  /** 1か月の計画の定期支出・予算枠の合計 */
+  "plan",
 ]);
 export type TotalLimitScope = z.infer<typeof TotalLimitScope>;
 

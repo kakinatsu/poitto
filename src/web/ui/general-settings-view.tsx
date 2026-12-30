@@ -20,7 +20,6 @@ type Props = {
   readonly activeCategories: readonly { readonly id: number; readonly name: string }[];
   readonly paydayText: string;
   readonly reminderOffsetDaysText: string;
-  readonly defaultSalaryText: string;
   readonly shortcutDefaultCategoryId: number | null;
   readonly sweepRuleKind: SweepRuleKindView;
   readonly sweepLabel: string;
@@ -34,7 +33,6 @@ type Props = {
   readonly discardConfirmOpen: boolean;
   readonly paydayError: string | null;
   readonly reminderOffsetDaysError: string | null;
-  readonly defaultSalaryError: string | null;
   readonly sweepLabelError: string | null;
   readonly sweepFixedAmountError: string | null;
   readonly sweepRatioError: string | null;
@@ -43,7 +41,6 @@ type Props = {
   readonly onDismissSavedNotice: () => void;
   readonly onChangePayday: (value: string) => void;
   readonly onChangeOffsetDays: (value: string) => void;
-  readonly onChangeDefaultSalary: (value: string) => void;
   readonly onChangeShortcutDefaultCategoryId: (id: number | null) => void;
   readonly onChangeSweepRuleKind: (kind: SweepRuleKindView) => void;
   readonly onChangeSweepLabel: (value: string) => void;
@@ -113,15 +110,6 @@ export const GeneralSettingsView = (props: Props) => {
                 error={props.reminderOffsetDaysError}
                 disabled={props.saving}
                 onChange={props.onChangeOffsetDays}
-              />
-              <YenField
-                label="給料の手取り目安"
-                placeholder="例：250,000"
-                hint="毎月の精算 Step 1 の初期値になります。"
-                value={props.defaultSalaryText}
-                error={props.defaultSalaryError}
-                disabled={props.saving}
-                onChange={props.onChangeDefaultSalary}
               />
             </Card>
 

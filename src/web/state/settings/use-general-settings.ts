@@ -59,10 +59,10 @@ export const useGeneralSettings = ({
 
   const [activeCategories, setActiveCategories] = useState<readonly GeneralCategoryOption[]>([]);
   const [pushEnabled, setPushEnabled] = useState(false);
+  const [defaultSalary, setDefaultSalary] = useState(0);
 
   const [paydayText, setPaydayText] = useState("");
   const [reminderOffsetDaysText, setReminderOffsetDaysText] = useState("");
-  const [defaultSalaryText, setDefaultSalaryText] = useState("");
   const [shortcutDefaultCategoryId, setShortcutDefaultCategoryId] = useState<number | null>(null);
   const [sweepRuleKind, setSweepRuleKind] = useState<SweepRuleKindOption>("savings_only");
   const [sweepLabel, setSweepLabel] = useState("");
@@ -78,7 +78,6 @@ export const useGeneralSettings = ({
 
   const [paydayError, setPaydayError] = useState<string | null>(null);
   const [reminderOffsetDaysError, setReminderOffsetDaysError] = useState<string | null>(null);
-  const [defaultSalaryError, setDefaultSalaryError] = useState<string | null>(null);
   const [sweepLabelError, setSweepLabelError] = useState<string | null>(null);
   const [sweepFixedAmountError, setSweepFixedAmountError] = useState<string | null>(null);
   const [sweepRatioError, setSweepRatioError] = useState<string | null>(null);
@@ -92,7 +91,6 @@ export const useGeneralSettings = ({
   const clearErrors = () => {
     setPaydayError(null);
     setReminderOffsetDaysError(null);
-    setDefaultSalaryError(null);
     setSweepLabelError(null);
     setSweepFixedAmountError(null);
     setSweepRatioError(null);
@@ -102,9 +100,9 @@ export const useGeneralSettings = ({
 
   const applyServerSettings = (settings: GetSettingsResponse) => {
     setPushEnabled(settings.pushEnabled);
+    setDefaultSalary(settings.defaultSalary);
     setPaydayText(String(settings.payday));
     setReminderOffsetDaysText(String(settings.reminderOffsetDays));
-    setDefaultSalaryText(String(settings.defaultSalary));
     setShortcutDefaultCategoryId(settings.shortcutDefaultCategoryId);
     setSweepRuleKind(settings.sweepRule.kind);
     switch (settings.sweepRule.kind) {
@@ -190,7 +188,6 @@ export const useGeneralSettings = ({
 
     const payday = parseDayOfMonth(paydayText);
     const offsetDays = parseOffsetDays(reminderOffsetDaysText);
-    const defaultSalary = readBoundedYen(defaultSalaryText, 0);
 
     let sweepRule: SweepRule | null = null;
     let sweepLabelInvalid = false;
@@ -228,9 +225,6 @@ export const useGeneralSettings = ({
     if (offsetDays === null) {
       setReminderOffsetDaysError("0〜27 の整数で入れてください（例：3）。");
     }
-    if (defaultSalary === null) {
-      setDefaultSalaryError("0 円以上 1 億円以下の整数で入れてください（例：250,000）。");
-    }
     if (sweepLabelInvalid) {
       setSweepLabelError(`追加返済先の名称は 1〜${NAME_MAX_LENGTH} 文字で入れてください。`);
     }
@@ -241,7 +235,7 @@ export const useGeneralSettings = ({
       setSweepRatioError("0〜100 の数（小数第 2 位まで）で入れてください（例：30）。");
     }
 
-    if (payday === null || offsetDays === null || defaultSalary === null || sweepRule === null) {
+    if (payday === null || offsetDays === null || sweepRule === null) {
       return false;
     }
 
@@ -311,7 +305,6 @@ export const useGeneralSettings = ({
     pushEnabled,
     paydayText,
     reminderOffsetDaysText,
-    defaultSalaryText,
     shortcutDefaultCategoryId,
     sweepRuleKind,
     sweepLabel,
@@ -324,7 +317,6 @@ export const useGeneralSettings = ({
     savedNotice,
     paydayError,
     reminderOffsetDaysError,
-    defaultSalaryError,
     sweepLabelError,
     sweepFixedAmountError,
     sweepRatioError,
@@ -339,11 +331,6 @@ export const useGeneralSettings = ({
     setReminderOffsetDaysText: (value: string) => {
       setReminderOffsetDaysText(value);
       setReminderOffsetDaysError(null);
-      markDirty();
-    },
-    setDefaultSalaryText: (value: string) => {
-      setDefaultSalaryText(value);
-      setDefaultSalaryError(null);
       markDirty();
     },
     setShortcutDefaultCategoryId: (value: number | null) => {

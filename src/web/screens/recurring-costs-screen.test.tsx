@@ -44,10 +44,11 @@ describe("RecurringCostsScreen（定期支出マスタ画面の結合確認）",
     });
     vi.stubGlobal("fetch", fetchMock);
 
+    const onNavigate = vi.fn();
     render(
       <RecurringCostsScreen
         mode="settings"
-        onNavigate={vi.fn()}
+        onNavigate={onNavigate}
         onNotSetUp={() => Promise.resolve()}
       />,
     );
@@ -86,6 +87,9 @@ describe("RecurringCostsScreen（定期支出マスタ画面の結合確認）",
 
     fireEvent.click(screen.getByRole("button", { name: "再読み込み" }));
     await waitFor(() => expect(screen.getByText("使用中の定期支出はありません")).toBeDefined());
+
+    fireEvent.click(screen.getByRole("button", { name: "計画" }));
+    expect(onNavigate).toHaveBeenCalledWith("/settings/plan");
   });
 
   it("初回導入モードでスキップ・保存後に / へ遷移する", async () => {

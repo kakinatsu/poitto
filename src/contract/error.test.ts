@@ -63,7 +63,13 @@ describe("LowVariableWarning", () => {
 
 describe("列挙値", () => {
   it("合計の上限の種類（要件 §6 合計の上限）", () => {
-    expect(TotalLimitScope.options).toEqual(["cycle_expenses", "week_expenses", "master", "step2"]);
+    expect(TotalLimitScope.options).toEqual([
+      "cycle_expenses",
+      "week_expenses",
+      "master",
+      "step2",
+      "plan",
+    ]);
   });
   it("見つからない対象", () => {
     expect(NotFoundResource.options).toEqual([

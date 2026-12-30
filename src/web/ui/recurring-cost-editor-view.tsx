@@ -197,7 +197,7 @@ export const RecurringCostEditorView = (props: Props) => {
     <>
       <FocusShell
         title={isOnboarding ? "初期定期支出の登録" : "定期支出マスタ"}
-        {...(isOnboarding ? {} : { backLabel: "設定", onBack: props.onRequestBack })}
+        {...(isOnboarding ? {} : { backLabel: "計画", onBack: props.onRequestBack })}
         topTrailing={
           isOnboarding ? (
             <Badge tone="neutral">導入 3 / 3</Badge>
@@ -228,7 +228,7 @@ export const RecurringCostEditorView = (props: Props) => {
             </h2>
             <Note>
               家賃・光熱費・サブスク・借り入れや奨学金の最低返済額など、毎月の決まった支払い（口座引き落とし・カード払い）を登録します。スキップしてあとから「設定
-              → 定期支出マスタ」でいつでも追加・編集できます。
+              → 1か月の計画」の定期支出からいつでも追加・編集できます。
             </Note>
           </Card>
         ) : null}

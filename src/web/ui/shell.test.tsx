@@ -80,6 +80,19 @@ describe("shell（AppShell / FocusShell / BottomNav / StickyActionBar）", () =>
     expect(onPrimary).toHaveBeenCalledOnce();
   });
 
+  it("FocusShell の pinnedHeader は main の外に描画される", () => {
+    render(
+      <FocusShell title="1か月の計画" pinnedHeader={<div data-testid="pinned">余る額</div>}>
+        <p>本文</p>
+      </FocusShell>,
+    );
+
+    const main = screen.getByRole("main");
+    const pinned = screen.getByTestId("pinned");
+    expect(main.contains(pinned)).toBe(false);
+    expect(screen.getByText("余る額")).toBeDefined();
+  });
+
   it("StickyActionBar の無効化状態がボタンに反映される", () => {
     render(
       <StickyActionBar
