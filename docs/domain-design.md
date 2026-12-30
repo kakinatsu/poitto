@@ -16,6 +16,7 @@
 改訂：2026-12-28（精算で「まだ引かれていない定期支出」を選べるようにした変更に合わせて、計算関数・型・API を更新）
 改訂：2026-12-29（支出の「貯金から出す」の印と、精算での貯金口座との差し引き・相殺に合わせて、型・計算関数・性質・API を更新）
 改訂：2026-12-29（明細出力の合計を末尾の「合計」にまとめ、「使った額の全部」を出す形に合わせて §4.5・§7.1・§7.6 を更新）
+改訂：2026-12-30（「1か月の計画」の計算関数・ユースケース・API と一括保存の同時更新を反映）
 
 本書は、[コード構成・コーディング規約](coding-guide.md) の層ごとに、型・計算関数・ユースケース・API の形を決める。業務要件と計算式の正本は [要件定義書](requirements.md)、テーブル定義の正本は [DBスキーマ](schema.md) である。計算式は転記せず、節番号で参照する。
 
@@ -744,6 +745,26 @@ function weekAllowance(remainingAtWeekStart: Yen, weekStart: PlainDate, target: 
 
 メモとカテゴリ名は、利用者が入力した文字列である。そのため出力の前に、改行を含む空白の連続を 1 つの空白にまとめ、Markdown の記号をエスケープする。メモに改行や `|` が入っていても、1 件 1 行の構造は崩れない。
 
+### 4.6 1か月の計画（`domain/plan/`）
+
+`src/domain/plan/monthly-plan.ts` に、1か月の計画の計算と枠の額の当てはめ、および前回の実績の集計を置く［要件 §6 1か月の計画］。
+
+| 関数 | 要件 | 性質 |
+| :--- | :--- | :--- |
+| `computeMonthlyPlan(input: MonthlyPlanInput)` | 要件 §6（1か月の計画・計算例 1〜6） | 要件 §6 の計算例 1〜6 の余る額・内訳・平日を数える期間と一致する。期間型の枠の額を増やした分だけ余る額が減る。アーカイブ済みの定期支出と不定期の項目は定期支出の合計に影響しない |
+| `computePreviousPlanActual(snapshot: PreviousSettlementSnapshot)` | 要件 §6（前回の実績） | 臨時収入・臨時固定費（`adhoc`）・貯金から出した額を含めず、発生した不定期と記録漏れを反映する |
+| `applyPlanBudgetBoxAmounts(current, inputs)` | 要件 §5.4 | 既存のすべての枠の額だけを差し替え、名前・型・並び順を保つ。知らない ID・重複・不足はいずれも拒む |
+
+各関数の組み立ては、既存のドメイン関数と `Yen` の演算を組み合わせて行う。
+
+- **`computeMonthlyPlan`**：
+  - **平日を数える期間**：今のサイクルの次回精算目安日と今日の遅い方（`PlainDate.later`）を開始日とし、その開始日から `settlementTargetDate` で求めた次の目安日の前日を終了日とする。日付が暦の範囲を超えると `CalendarOutOfRange` を返す。
+  - **枠のサイクルの額**：求めた期間と枠の一覧を `buildCycleBudgetBoxes`（`domain/budget/budget-box.ts`）へ渡し、各枠のサイクルの額と合計を求める。
+  - **定期支出の合計**：使用中の定期支出だけを対象とする。毎月定額は登録額、年払い積立は `annualReserveInstallment`（`domain/recurring-cost/recurring-cost.ts`）、毎月変動は目安額（なければ 0 円とし、`unestimatedVariables` に項目名を入れる）を数える。不定期は合計に入れず、`occasional` に別で集める。合計に数えた件数は `includedCount` として返す。
+  - **金額の足し引き**：`Yen.linear` には項の数の上限があるため、定期支出の合計は `Yen.sumBounded` で先に求める。定期支出または枠の合計が 1兆円を超えると `AboveTotalLimit`（`scope: "plan"`）を返す。最後に、給料の見込みから定期支出の合計と枠の合計を `Yen.linear` で引く。
+- **`computePreviousPlanActual`**：直近の確定済み精算の行から `adhoc` を除いた合計を `Yen.sumBounded` で求め、変動費の実績合計を `expenseTotal − fromSavingsTotal ＋ unrecordedAmount` で求める。合計や加算が範囲を超えると `PreviousActualOutOfRange` を返す。
+- **`applyPlanBudgetBoxAmounts`**：送られた `{ id, amount }` の一覧を検証し、既存の枠にない ID は `UnknownBudgetBoxId`、同じ ID の重複は `BudgetBoxIdDuplicated`、既存枠の不足は `BudgetBoxMissing` で拒む。
+
 ## 5. 不変条件の置き場所
 
 1 つの制約を、どの層で守るかを決める。DB の `CHECK` と型の両方で守るものは、「どちらかが壊れても、もう片方で止まる」ように二重にしている。
@@ -809,6 +830,7 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 | `checkTransfer` | `SettlementRepository`・`SetupRepository`・`Clock` | 要件 §5.3-5・§5.6 |
 | `listSettlements` | `SettlementRepository`・`SetupRepository` | 要件 §5.6 |
 | `exportStatement` | `StatementRepository`・`SetupRepository` | 要件 §5.7 |
+| `getPlan`・`previewPlan`・`updatePlan` | `PlanRepository`・`Clock` | 要件 §5.4・§6 |
 | マスタの編集（設定・予算の枠・カテゴリ・定期支出・カード） | `MasterRepository` | 要件 §5.4 |
 | `sendReminders`（Cron） | `ReminderRepository`・`SetupRepository`・`PushSender`・`Clock` | 要件 §5.8 |
 
@@ -832,6 +854,8 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 | `PATCH /api/settlements/:id/transfers/:transferId` | `checkTransfer` |
 | `GET /api/settlements` | `listSettlements` |
 | `GET /api/statement` | `exportStatement`（サイクルを指定。任意の期間の指定は未対応） |
+| `GET`・`PUT /api/plan` | `getPlan` ／ `updatePlan`（給料の見込みと枠の額を一括保存） |
+| `POST /api/plan/preview` | `previewPlan`（編集中の値で試算。保存しない） |
 | `GET`・`PUT /api/settings`、`/api/budget-boxes`、`/api/categories`、`/api/recurring-costs`、`/api/cards` | マスタの編集 |
 | `POST`・`DELETE /api/push-subscriptions` | Web Push の購読（§7.8） |
 
@@ -840,13 +864,18 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 - **初回セットアップ（`POST /api/setup`）**：要件 §5.9 の 6 点を送る。`payday`・`defaultSalary`・`lunchDailyAmount`（昼ごはんの 1 日の目安額）・`otherCycleAmount`（それ以外の 1 サイクルあたりの額）・`firstCycleOtherAmount`（初回サイクルのそれ以外の額）・`balances`（5 つの場所の残高と、カードの名前と未払いの一覧。カードは 0〜10 件、名前は重複不可）である。
   - 1 回のバッチで、設定、予算の枠 2 つ（昼ごはん：`weekday`、それ以外：`period`）、カード、初回サイクルとその予算の枠を作る。初回サイクルの `opening_net_balance` は、送られた残高から求めた正味残高である。写した残高そのものは保存しない［schema §5.3］。
   - `firstCycleOtherAmount` の初期値（`floor(otherCycleAmount × 初回サイクルの日数 ÷ 30)`）は、画面が計算して入力欄に入れる。API は送られた値をそのまま使う。初回サイクルの日数は、今日から次回精算目安日の前日までである。
+- **1か月の計画（`GET /api/plan`・`POST /api/plan/preview`・`PUT /api/plan`）**：
+  - `GET /api/plan`：保存済みの値で計算した結果（`PlanResponse`）を返す。`salary`・`recurringCosts`（`total`・`includedCount`・`unestimatedVariables`・`occasional`）・`budgetBoxes`・`budgetBoxTotal`・`surplus`・`period`（`start`・`end`・`weekdays`）・`previousActual`（確定済み精算がなければ `null`）を含む［要件 §6］。
+  - `recurringCosts.includedCount` は、毎サイクルの合計に数えた使用中の定期支出の件数である。毎月定額・年払い積立・毎月変動を数え（目安額のない毎月変動も 0 円として含める）、不定期とアーカイブ済みは含めない。
+  - `POST /api/plan/preview` と `PUT /api/plan` の要求は `{ defaultSalary, budgetBoxes: [{ id, amount }] }` とする（`amount` は、平日型なら 1 日の目安額、期間型ならサイクルあたりの額）。`POST /api/plan/preview` は DB を書き換えずに `GET /api/plan` と同じ形（`PlanResponse`）を返す。`PUT /api/plan` は給料の見込みとすべての枠の額を 1 回の書き込みでまとめて保存し、保存後の `PlanResponse`（`GET /api/plan` と同じ形）を返す。
+  - 知らない枠 ID・重複した枠 ID・枠の送り忘れは、`PUT /api/budget-boxes` と同じく **400**（`InvalidRequest`）で拒む。定期支出または枠の合計が 1兆円を超えたときは **422**（`AboveTotalLimit`、`scope: "plan"`）を返す。一括保存の原子性と同時更新の扱いは **§7.2.4** にまとめる。
 - **マスタの更新（`PUT /api/budget-boxes`・`PUT /api/categories`・`PUT /api/recurring-costs`・`PUT /api/cards`・`PUT /api/settings`）**：
   - `PUT /api/budget-boxes` は、すべての枠を `{ id, name, amount }` の一覧で送る（`amount` は、平日型なら 1 日の目安額、期間型ならサイクルあたりの額）。枠の追加・削除と型の変更は受け付けない［要件 §5.4］。新規の `id: null`、知らない ID、枠の送り忘れは **400**（`InvalidRequest`）で拒む。
   - `PUT /api/categories` は、各カテゴリに属する枠（`budgetBoxId`、必須）を送る。存在しない枠は **404**（`NotFound`、`budget_box`）で拒む。
   - `PUT /api/recurring-costs` は、各項目に引き落とし日（`chargeDay`、1〜31、必須）を送る。
   - `PUT /api/categories`・`PUT /api/recurring-costs`・`PUT /api/cards` は、使っている（アーカイブしていない）項目の一覧を送る。配列の順が並び順になる。新規は `id: null`、アーカイブするときは `archived: true`、アーカイブ済みを戻すときは `archived: false` で送る。送らなかったアーカイブ済みの項目は変えない（物理削除はしない［schema §1.6］）。一方、使っている項目を送り忘れた場合は並び順が決まらないため 409 で拒み、同じ既存 ID を 2 回送った場合は 400（`InvalidRequest`）で拒む。1 回の送信上限は **100 件**（アーカイブ済みは送らなくてよいため、この枠を使わない）。カードは、`archived: true` でない項目を **10 件**までとし、超えたら **400**（`InvalidRequest`）で拒む［要件 §5.4、schema §7 A7］。
   - `GET` および `PUT` の応答はアーカイブ済みを含めて全件を並び順で返し、件数の上限は設けない。`GET`・`PUT /api/recurring-costs` の応答では、`annual_reserve` に計算済みの 1 サイクルあたり積立額 `installment`（`ceil(年額 ÷ 12)`）を含める。
-  - `PUT /api/settings` はすべての項目を送る（部分更新はしない）。
+  - `PUT /api/settings` はすべての項目を送る（部分更新はしない）。基本設定画面には給料の見込みの入力欄を置かないため、読み込んだ `defaultSalary` をそのまま含めて送る。
   - 同時更新の扱い、設定変更が反映されるタイミング、およびショートカット既定カテゴリとアーカイブの競合対策は、次の **§7.2** にまとめる。
 - **ダッシュボードの取得（`GET /api/dashboard`）**：`buildDashboard`（§3.6）の結果に、サイクル ID・今日・サイクル開始日・次回精算目安日、各枠のマスタ上の現在の名前、および今のサイクルの「貯金から出した額」の合計（`fromSavingsTotal`、`boundedAmount`）を添えて返す。平日型の枠は、今日の残り（`today`、平日の `remaining` は 0 以上、平日でない日は `not_weekday`）・貯めた分（`carriedOver`、0 以上）・今日の超過（`overflowToday`、`{ fromBoxName, amount }` または `null`。引き先の枠名をサーバーが返すことで、引き先の規則を画面に重複させない）を返す。期間型の枠は、今週の枠（`weekAllowance`）・今週の残り（`weekRemaining`）・サイクルの残り（`cycleRemaining`）に加え、平日型の超過で引いた合計（`overflowReceived`、0 以上）と 1日の目安（`dailyGuide`、0 以上、精算目安日の当日からは `null`）を返す。
 - **支出の記録（`POST /api/expenses`）**：`amount`（0〜1億円）・`pointsUsed`（0〜1億円、省略時 0）・`categoryId`・`occurredOn`（省略時は今日）・`memo`・`fromSavings`（`boolean`、省略時は `false`）を送る。`amount + pointsUsed` が 0 なら **400**（`InvalidRequest`）で拒む［要件 §5.2］。応答には、記録した支出（`fromSavings` を含む）、その支出が属する枠の最新の状態（`GET /api/dashboard` の `boxes` の 1 要素と同じ `DashboardBox` 型）、および今のサイクルの `fromSavingsTotal`（`boundedAmount`）を入れる。画面はこの値を使って、記録直後のトーストを表示する［要件 §5.2、ui-design §6.3］。
@@ -868,7 +897,7 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 
 #### 7.2.1 一覧の同時更新（`PUT /api/budget-boxes`・`PUT /api/categories`・`PUT /api/recurring-costs`・`PUT /api/cards`）
 
-予算の枠・カテゴリ・定期支出・カードのマスタは、どれも「項目を一覧でまとめて保存する」仕組みのため、**一覧を実際に書き換える場合**は同じ方法で同時更新の衝突を防ぐ。
+予算の枠・カテゴリ・定期支出・カードのマスタは、どれも「項目を一覧でまとめて保存する」仕組みのため、**一覧を実際に書き換える場合**は同じ方法で同時更新の衝突を防ぐ。`PUT /api/plan` で枠の額を保存する場合も同じ版番号で衝突を防ぐ（§7.2.4）。
 
 - **防ぐ事故**：2 つの更新リクエストが同時に走ったときに、変更が半端に混ざったり並び順が重複したりすること。
 - **仕組み**：サーバーは 1 回のバッチで「現在の一覧」と「版番号（`settings.budget_box_revision`・`category_revision`・`recurring_cost_revision`・`card_revision`）」を同じ時点で読み取る。検証を通したあとの保存バッチの先頭で版番号を `+1` し、読み取りから保存までの間に別の更新が割り込んで版が進んでいれば、DB トリガー（schema §4.5）がバッチ全体を取り消す。この場合は何も書き込まず、**409**（`BudgetBoxesChanged`・`CategoriesChanged`・`RecurringCostsChanged`・`CardsChanged`）を返す。
@@ -881,17 +910,17 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 
 `PUT /api/settings` は全項目を `settings` へ保存する（部分更新はしない）。単一行の全置換であり版番号は持たないため、2 つの更新が同時に届いた場合は、後から確定した 1 回分が有効になる。
 
-設定を保存すると、その値は次の機能から参照される。ダッシュボード（`GET /api/dashboard`）の再取得、カテゴリ更新（`PUT /api/categories`）での既定カテゴリ保護、ショートカット支出登録（`POST /api/shortcut/expenses`）での既定カテゴリ参照、精算下書き・ステップ API（`GET`・`POST /api/settlement/draft`、`PUT /api/settlement/draft/steps/:step`）での参照・見込み計算、精算の確定（`POST /api/settlement/draft/complete`）での配分と次サイクルへの反映、および通知の判定（Cron の `sendReminders`、§7.8）である。
+設定を保存すると、その値は次の機能から参照される。ダッシュボード（`GET /api/dashboard`）の再取得、1か月の計画（`GET /api/plan`・`POST /api/plan/preview`）の計算、カテゴリ更新（`PUT /api/categories`）での既定カテゴリ保護、ショートカット支出登録（`POST /api/shortcut/expenses`）での既定カテゴリ参照、精算下書き・ステップ API（`GET`・`POST /api/settlement/draft`、`PUT /api/settlement/draft/steps/:step`）での参照・見込み計算、精算の確定（`POST /api/settlement/draft/complete`）での配分と次サイクルへの反映、および通知の判定（Cron の `sendReminders`、§7.8）である。
 
 | 設定項目 | 反映されるタイミング | 振る舞いと理由 |
 | :--- | :--- | :--- |
-| `payday`（給料日）<br/>`reminderOffsetDays`（精算目安日までの日数） | **即時**（ダッシュボード再取得に反映） | 今のサイクルの開始日（`cycles.started_at`）は変えず、最新の値から精算目安日と、期間型の枠の今週の枠・1日の目安を計算し直す。平日型の枠のサイクルの額は、サイクルの開始時に決めた額のまま変えない［schema §4.2］。通知の目安日も、次の判定から新しい値で求める［schema §3.1.1］ |
+| `payday`（給料日）<br/>`reminderOffsetDays`（精算目安日までの日数） | **即時**（ダッシュボード・1か月の計画の再取得に反映） | 今のサイクルの開始日（`cycles.started_at`）は変えず、最新の値から精算目安日と、期間型の枠の今週の枠・1日の目安を計算し直す。1か月の計画の平日を数える期間も新しい値で求め直す。平日型の枠のサイクルの額は、サイクルの開始時に決めた額のまま変えない［schema §4.2］。通知の目安日も、次の判定から新しい値で求める［schema §3.1.1］ |
 | `shortcutDefaultCategoryId`（ショートカット既定カテゴリ） | **即時**（次のショートカット登録から） | カテゴリ省略時の補完で最新の設定を参照する。アーカイブ禁止の保護（§7.2.3）は保存直後から効く |
 | `pushEnabled`（プッシュ通知の有効／無効） | **即時**（次の通知判定から） | 通知の要否を判定するときに最新の設定を参照する［schema §6.1］ |
-| `defaultSalary`（給料の目安） | **精算ステップ 1 の初期値** | 精算ウィザードのステップ 1 の初期値として参照する。確定済みの精算履歴は変わらない［schema §1.1・§3.1］ |
+| `defaultSalary`（給料の見込み） | **精算ステップ 1 の初期値**（1か月の計画では即時反映） | 精算ウィザードのステップ 1 の初期値および 1か月の計画の計算に参照する。確定済みの精算履歴は変わらない［schema §1.1・§3.1］ |
 | `sweepRule`（配分ルール） | **精算確定時点の設定** | 下書き作成後に変更した場合も、精算を確定する時点の設定で配分と振替を計算する。確定済みの精算履歴は当時の結果を保つため変わらない［schema §1.1・§5.1］ |
 
-予算の枠の額（`PUT /api/budget-boxes`）は、**精算確定時点のマスタ → 次のサイクルから** 反映する。今のサイクルの `cycle_budget_boxes` は変えず、確定する時点のマスタから次のサイクルの枠を作る［要件 §5.4、schema §4.2］。枠の名前は、表示に使うだけなので即時に反映する。
+予算の枠の額（`PUT /api/plan`・`PUT /api/budget-boxes`）は、**精算確定時点のマスタ → 次のサイクルから** 反映する。今のサイクルの `cycle_budget_boxes` は変えず、確定する時点のマスタから次のサイクルの枠を作る［要件 §5.4、schema §4.2］。枠の名前は、表示に使うだけなので即時に反映する。
 
 たとえば、今のサイクルの途中で昼ごはんの 1 日の目安額を 600円から 700円に変えても、ダッシュボードの昼ごはんの残りは今のサイクルの額のまま変わらない。一方、給料日や精算目安日までの日数を変えると、今のサイクルの開始日は据え置いたまま、ダッシュボードの目安日と今週の枠・1日の目安だけがすぐに再計算される。
 
@@ -906,6 +935,14 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 | `PUT /api/settings` で存在しないカテゴリ ID を指定した | `NotFound`（`resource: "category"`） | 404 |
 | `PUT /api/settings` でアーカイブ済みのカテゴリ ID を指定した | `CategoryArchived` | 422 |
 | `PUT /api/categories` で既定に設定中のカテゴリをアーカイブしようとした | `ShortcutDefaultCategoryArchived` | 422 |
+
+#### 7.2.4 1か月の計画の一括保存と同時更新（`PUT /api/plan`）
+
+`PUT /api/plan` は、給料の見込み（`settings.default_salary`）と、すべての予算の枠の額（`budget_boxes`）を 1 回の D1 バッチでまとめて保存する。
+
+- **防ぐ事故**：給料の見込みと枠の額のうち片方だけが保存されて計画が半端にずれること。また、`PUT /api/plan` や `PUT /api/budget-boxes` の同時更新で変更が混ざること。
+- **原子性と同時更新の仕組み**：サーバーは 1 回のバッチで現在の枠の一覧と `settings.budget_box_revision` を読み取る。検証を通したあとの保存バッチでは、版番号の `+1`・給料の見込みの更新・全枠の額の更新をまとめて実行する。読み取りから保存までの間に別の更新で版が進んでいれば、DB トリガー（schema §4.5）がバッチ全体を取り消す。このときは給料の見込みと枠の額のどちらも変えず、**409**（`BudgetBoxesChanged`）を返す。検証の失敗など他のエラーで失敗したときも、どちらも変わらない。
+- **反映のタイミング**：保存した給料の見込みは次回の精算ステップ 1 の初期値になり、枠の額は次回の精算から適用される（§7.2.2）。進行中サイクルの予算の枠は変わらない［要件 §5.4］。
 
 ### 7.3 精算下書きとステップ保存の動作（作成・再開・マスタ反映・整合性保護）
 
@@ -1129,11 +1166,11 @@ Worker の Cron（`scheduled`）が 1 日に 1 回 `sendReminders` を呼ぶ。�
 金額や件数などの上限超過は、判定できる場所によって状態コードを分ける。
 
 - **1 つの項目の値だけで決まる上限**（入力の上限 1億円、文字数・件数の上限、1 つの要求の中で支出額とポイントがどちらも 0 の支出など）は、`contract` の Zod 検証で拒んで **400（`InvalidRequest`）** にする［coding-guide §4.6］。
-- **すでに記録した値との合計で決まる上限**（1 サイクルの日次支出 `cycle_expenses`、サイクルをまたぐ暦週［月〜日、発生日で数える］の日次支出 `week_expenses`、予算マスタの確定額 `master`、精算ステップ 2 の行 `step2`）は、**422（`AboveTotalLimit`、`scope` に `TotalLimitScope` を入れる。精算確定時の行合計超過は `SettlementNotReady` 内の `CostTotalOutOfRange`）** に限る。
+- **すでに記録した値との合計で決まる上限**（1 サイクルの日次支出 `cycle_expenses`、サイクルをまたぐ暦週［月〜日、発生日で数える］の日次支出 `week_expenses`、予算マスタの確定額 `master`、精算ステップ 2 の行 `step2`、1か月の計画の定期支出・枠の合計 `plan`）は、**422（`AboveTotalLimit`、`scope` に `TotalLimitScope` を入れる。精算確定時の行合計超過は `SettlementNotReady` 内の `CostTotalOutOfRange`）** に限る。
 
 | 失敗（`ApiError`） | 状態コード | 起きる場面（主な原因） | 画面の扱い |
 | :--- | :---: | :--- | :--- |
-| `InvalidRequest`（`issues` 付き） | 400 | 入力の形や項目の範囲が契約に合わない（Zod 検証失敗、JSON として読めない本文、1 項目だけで決まる金額上限［1億円］や文字数・件数の上限超過、支出額とポイントがどちらも 0、マスタ更新での既存 ID の重複、予算の枠の追加・送り忘れ、使用中のカードが 10 件超、精算ステップ 2 での定期支出 ID の重複・使用中項目の不足、ステップ 3 でのカードや `unreflectedCostIds` の重複・件数超過） | 入力欄にエラーを出す |
+| `InvalidRequest`（`issues` 付き） | 400 | 入力の形や項目の範囲が契約に合わない（Zod 検証失敗、JSON として読めない本文、1 項目だけで決まる金額上限［1億円］や文字数・件数の上限超過、支出額とポイントがどちらも 0、マスタ更新での既存 ID の重複、予算の枠や 1か月の計画での不明・重複・不足の枠 ID、使用中のカードが 10 件超、精算ステップ 2 での定期支出 ID の重複・使用中項目の不足、ステップ 3 でのカードや `unreflectedCostIds` の重複・件数超過） | 入力欄にエラーを出す |
 | `Unauthorized` | 401 | Access の JWT、またはショートカットのトークンが無い・誤り | 再読み込み・再認証を促す |
 | `NotFound`（`resource` 付き） | 404 | 対象が存在しない（`expense`・`budget_box`・`category`・`recurring_cost`・`card`・`settlement_draft`・`settlement`・`transfer`・`push_subscription`・`cycle`。支出の修正・削除で閉じたサイクルの ID を指定した場合、明細の出力で存在しないサイクルを指定した場合、ショートカットで存在しないカテゴリ名を指定した場合の `CategoryNotFound`、定期支出・カードのマスタの不明な ID、カテゴリ更新で存在しない予算の枠、設定の既定カテゴリに存在しない ID、精算下書き未作成時の取得・更新・確定、ステップ 2 での不明・未手入力アーカイブ済み定期支出 ID、ステップ 3 の `unreflectedCostIds` に下書きの定期支出の行にない ID を指定した場合を含む） | 対象が見つからない旨を示し、最新の一覧を読み直す |
 | `OccurredOnOutOfRange`（`earliest`・`latest` 付き） | 422 | 発生日が現サイクルの開始日〜当日の外 | 指定可能な日付範囲を表示する |
@@ -1146,13 +1183,13 @@ Worker の Cron（`scheduled`）が 1 日に 1 回 `sendReminders` を呼ぶ。�
 | `CategoriesChanged` | 409 | カテゴリ更新の検証後に、別の更新が先に確定した | 最新の一覧を読み直すよう促す |
 | `ActiveRecurringCostMissing`（`recurringCostId` 付き） | 409 | 定期支出更新で、使用中の項目が送られていない（画面の一覧が古い） | 最新の一覧を読み直すよう促す |
 | `RecurringCostsChanged` | 409 | 定期支出更新の検証後に、別の更新が先に確定した | 最新の一覧を読み直すよう促す |
-| `BudgetBoxesChanged` | 409 | 予算の枠の更新の検証後に、別の更新が先に確定した | 最新の一覧を読み直すよう促す |
+| `BudgetBoxesChanged` | 409 | 1か月の計画または予算の枠の更新の検証後に、別の更新が先に確定した | 最新の状態を読み直すよう促す |
 | `ActiveCardMissing`（`cardId` 付き）・`CardsChanged` | 409 | カード更新で、使用中のカードが送られていない、または検証後に別の更新が先に確定した | 最新の一覧を読み直すよう促す |
 | `CardNameDuplicated`（`name` 付き） | 422 | カード名が他のカード（送らなかったアーカイブ済みを含む）と重複している | 重複した名前を示し、別の名前に変更してもらう |
 | `CardSetChanged` | 409 | 精算ステップ 3 で送ったカードの組が、今の使用中のカードの組と一致しない | ステップ 3 を読み直し、カードの欄を最新にする |
 | `NothingSpent` | 422 | 支出の修正で、修正後の支出額とポイントがどちらも 0 になる | 金額かポイントを入れるよう示す |
 | `ShortcutDefaultCategoryArchived` | 422 | ショートカットの既定カテゴリに設定中のカテゴリをアーカイブしようとした［schema §8 Q5］ | 先に設定画面で既定カテゴリを変更または解除するよう促す |
-| `AboveTotalLimit`（`scope` 付き） | 422 | 既存データとの合計が 1兆円を超える（`scope`：`cycle_expenses`・`week_expenses`・`master`・`step2`） | どの上限を超えたかを示し、その入力を受け付けない（既存データは変えない［要件 §6 合計の上限］） |
+| `AboveTotalLimit`（`scope` 付き） | 422 | 既存データとの合計が 1兆円を超える（`scope`：`cycle_expenses`・`week_expenses`・`master`・`step2`・`plan`） | どの上限を超えたかを示し、その入力を受け付けない（既存データは変えない［要件 §6 合計の上限］） |
 | `SettlementNotReady`（`errors` に `CompletionError` を 1 件以上） | 409 ／ 422 | 精算の確定条件を満たしていない（理由はすべて返す） | 含まれる理由に応じて該当ステップへ戻す・確認ダイアログを出す（下の内訳を参照） |
 | `NotLatest`・`NextCycleNotEmpty` | 409 | 取り消せる完了済みの精算がない、または次のサイクルに支出がある（§7.5.2） | 取り消せない理由を表示する |
 | `CompleteConflict`・`UndoConflict` | 409 | 精算の確定・取り消しの検証から書き込みまでの間に、別の書き込みが割り込んだ（確定では、読んだ下書き・設定・マスタの版の変更も含む。§7.5） | 最新の状態を読み直して、もう一度試すよう促す |
