@@ -16,6 +16,7 @@ import {
   renewalReminders,
 } from "../../domain/recurring-cost/cost-line";
 import type { RecurringCost, RecurringCostEntry } from "../../domain/recurring-cost/recurring-cost";
+import { isChargeMonth } from "../../domain/recurring-cost/reserve-schedule";
 import { sameCards } from "../../domain/settlement/balances";
 import type { SettlementResult } from "../../domain/settlement/compute-settlement";
 import { computeSettlement } from "../../domain/settlement/compute-settlement";
@@ -50,7 +51,7 @@ export type DraftPreview = {
 
 /**
  * 今日が引き落とし日（その月にない日は月末日）に当たる、定期支出の行（Issue #122）。
- * 毎月の項目は毎月、年払い積立は更新月だけが対象。毎月の項目のうち、今回の金額が 0 円の行
+ * 毎月の項目は毎月、まとめ払い積立は引き落とし月だけが対象。毎月の項目のうち、今回の金額が 0 円の行
  * （今月は発生しない不定期など）は引き落としがないので除く。
  * 精算の計算は、今日が「前回の精算日の翌日〜今日」に入るとき、今日の引き落としを済んだものとして扱う。
  * 画面はこれを見て、銀行アプリの残高に反映済みかを確定の前に確かめさせる。
@@ -72,7 +73,7 @@ export const chargesToday = (
       return false;
     }
     if (line.source.kind === "annual_reserve") {
-      return line.source.renewalMonth === month.month;
+      return isChargeMonth(line.source.schedule, month);
     }
     return line.state === "confirmed" && line.amount > 0;
   };

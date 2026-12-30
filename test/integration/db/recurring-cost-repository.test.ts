@@ -86,6 +86,8 @@ describe("定期支出と設定の D1 制約", () => {
       amount: null,
       sortOrder: 0,
       archivedAt: null,
+      intervalMonths: 12,
+      renewalYear: null,
     } as const;
     expect(() => readRecurringCostEntry({ ...row, kind: "fixed" })).toThrow(
       /recurring_costs.amount/,

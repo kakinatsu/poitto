@@ -1,5 +1,5 @@
 // 定期支出マスタおよび初回定期支出案内の表示部品（要件 §5.4・§5.9、ui-design §5.2・§6.1・§6.8）
-import { useId } from "react";
+import { formatFullDate, parseIntervalMonths } from "../format/date";
 import { formatYen, parseYen } from "../format/yen";
 import { AccordionSection, ChipGroup } from "./controls";
 import { BottomSheet, ConfirmDialog } from "./dialog";
@@ -12,6 +12,7 @@ import { useRevealAddedRow } from "./use-reveal-added-row";
 
 export type CostGroupView = "living" | "subscription" | "debt_minimum" | "other";
 export type RecurringCostKindView = "fixed" | "annual_reserve" | "variable" | "occasional";
+export type IntervalPresetView = 2 | 3 | 4 | 6 | 12 | 24 | "custom";
 
 export type RecurringCostRowView = {
   readonly key: string;
@@ -21,9 +22,12 @@ export type RecurringCostRowView = {
   readonly chargeDay: number;
   readonly kind: RecurringCostKindView;
   readonly amount: number;
-  readonly annualAmount: number;
+  readonly chargeAmount: number;
+  readonly intervalMonths: number;
+  readonly renewalYear: number;
   readonly renewalMonth: number;
   readonly installment: number | null;
+  readonly nextChargeDate: string | null;
   readonly referenceAmount: number | null;
 };
 
@@ -34,15 +38,21 @@ export type RecurringCostEditorView = {
   readonly chargeDayText: string;
   readonly kind: RecurringCostKindView;
   readonly amountText: string;
-  readonly annualAmountText: string;
+  readonly chargeAmountText: string;
+  readonly intervalPreset: IntervalPresetView;
+  readonly customIntervalText: string;
+  readonly renewalYear: number;
   readonly renewalMonth: number;
   readonly referenceAmountText: string;
-  readonly originalAnnualAmount: number | null;
+  readonly originalChargeAmount: number | null;
+  readonly originalIntervalMonths: number | null;
   readonly originalInstallment: number | null;
   readonly nameError: string | null;
   readonly chargeDayError: string | null;
   readonly amountError: string | null;
-  readonly annualAmountError: string | null;
+  readonly chargeAmountError: string | null;
+  readonly intervalMonthsError: string | null;
+  readonly renewalYearError: string | null;
   readonly renewalMonthError: string | null;
   readonly referenceAmountError: string | null;
 };
@@ -56,12 +66,32 @@ const COST_GROUP_OPTIONS: readonly { readonly value: CostGroupView; readonly lab
 
 const KIND_OPTIONS: readonly { readonly value: RecurringCostKindView; readonly label: string }[] = [
   { value: "fixed", label: "毎月定額" },
-  { value: "annual_reserve", label: "年払い積立" },
+  { value: "annual_reserve", label: "まとめ払い積立" },
   { value: "variable", label: "毎月変動" },
   { value: "occasional", label: "不定期" },
 ];
 
+const INTERVAL_PRESET_OPTIONS: readonly {
+  readonly value: IntervalPresetView;
+  readonly label: string;
+}[] = [
+  { value: 2, label: "2か月ごと" },
+  { value: 3, label: "3か月ごと" },
+  { value: 4, label: "4か月ごと" },
+  { value: 6, label: "6か月ごと" },
+  { value: 12, label: "12か月ごと（年払い）" },
+  { value: 24, label: "24か月ごと" },
+  { value: "custom", label: "そのほか" },
+];
+
 const MONTHS = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12] as const;
+
+const yearOptions = (todayYear: number, selectedYear: number): readonly number[] => {
+  const start = Math.max(1900, todayYear - 1);
+  const end = Math.min(9999, todayYear + 5);
+  const range = Array.from({ length: end - start + 1 }, (_, i) => start + i);
+  return [...new Set([...range, selectedYear])].toSorted((a, b) => a - b);
+};
 
 const costGroupLabel = (group: CostGroupView): string => {
   switch (group) {
@@ -81,7 +111,7 @@ const kindLabel = (kind: RecurringCostKindView): string => {
     case "fixed":
       return "毎月定額";
     case "annual_reserve":
-      return "年払い積立";
+      return "まとめ払い積立";
     case "variable":
       return "毎月変動";
     case "occasional":
@@ -94,20 +124,27 @@ const itemAmountSummary = (item: RecurringCostRowView): string => {
     case "fixed":
       return `毎月 ${formatYen(item.amount)}`;
     case "annual_reserve":
-      return `年額 ${formatYen(item.annualAmount)}（${item.renewalMonth}月更新）`;
+      return item.intervalMonths === 12
+        ? `年額 ${formatYen(item.chargeAmount)}`
+        : `${item.intervalMonths}か月ごと ${formatYen(item.chargeAmount)}`;
     case "variable":
     case "occasional":
       return item.referenceAmount !== null ? `目安 ${formatYen(item.referenceAmount)}` : "目安なし";
   }
 };
 
-const chargeDaySummary = (item: RecurringCostRowView): string =>
-  item.kind === "annual_reserve"
-    ? `引き落とし日：${item.renewalMonth}月${item.chargeDay}日`
-    : `引き落とし日：毎月 ${item.chargeDay}日`;
+const chargeDaySummary = (item: RecurringCostRowView): string => {
+  if (item.kind !== "annual_reserve") {
+    return `引き落とし日：毎月 ${item.chargeDay}日`;
+  }
+  return item.nextChargeDate !== null
+    ? `次の引き落とし日：${formatFullDate(item.nextChargeDate)}`
+    : `引き落とし日：${item.renewalYear}年${item.renewalMonth}月${item.chargeDay}日（保存時に確定）`;
+};
 
 type Props = {
   readonly mode: "settings" | "onboarding";
+  readonly todayYear: number;
   readonly activeItems: readonly RecurringCostRowView[];
   readonly archivedItems: readonly RecurringCostRowView[];
   readonly dirty: boolean;
@@ -130,7 +167,10 @@ type Props = {
   readonly onChangeChargeDayText: (text: string) => void;
   readonly onChangeKind: (kind: RecurringCostKindView) => void;
   readonly onChangeAmountText: (text: string) => void;
-  readonly onChangeAnnualAmountText: (text: string) => void;
+  readonly onChangeChargeAmountText: (text: string) => void;
+  readonly onChangeIntervalPreset: (preset: IntervalPresetView) => void;
+  readonly onChangeCustomIntervalText: (text: string) => void;
+  readonly onChangeRenewalYear: (year: number) => void;
   readonly onChangeRenewalMonth: (month: number) => void;
   readonly onChangeReferenceAmountText: (text: string) => void;
   readonly onApplyEditor: () => void;
@@ -144,21 +184,30 @@ type Props = {
 };
 
 // 保存前の目安表示に限る（ui-design §7.2）。確定値は保存後のサーバー応答 installment を正とする。
-const estimatedInstallmentNote = (annualAmount: number): string =>
-  `月割り積立の目安：${formatYen(Math.ceil(annualAmount / 12))}（保存時に確定）`;
+const estimatedInstallmentNote = (chargeAmount: number, intervalMonths: number): string =>
+  `月割り積立の目安：${formatYen(Math.ceil(chargeAmount / intervalMonths))}（保存時に確定）`;
+
+const editorIntervalMonths = (editor: RecurringCostEditorView): number | null =>
+  editor.intervalPreset === "custom"
+    ? parseIntervalMonths(editor.customIntervalText)
+    : editor.intervalPreset;
 
 const annualEditorInstallmentNote = (editor: RecurringCostEditorView): string => {
-  const parsed = parseYen(editor.annualAmountText);
+  const parsedAmount = parseYen(editor.chargeAmountText);
+  const interval = editorIntervalMonths(editor);
   if (
-    parsed.ok &&
-    editor.originalAnnualAmount !== null &&
-    parsed.value === editor.originalAnnualAmount &&
+    parsedAmount.ok &&
+    interval !== null &&
+    editor.originalChargeAmount !== null &&
+    editor.originalIntervalMonths !== null &&
+    parsedAmount.value === editor.originalChargeAmount &&
+    interval === editor.originalIntervalMonths &&
     editor.originalInstallment !== null
   ) {
     return `月割り積立額：${formatYen(editor.originalInstallment)}`;
   }
-  if (parsed.ok && parsed.value > 0) {
-    return estimatedInstallmentNote(parsed.value);
+  if (parsedAmount.ok && parsedAmount.value > 0 && interval !== null) {
+    return estimatedInstallmentNote(parsedAmount.value, interval);
   }
   return "月割り積立額は保存時に自動計算されます";
 };
@@ -166,7 +215,6 @@ const annualEditorInstallmentNote = (editor: RecurringCostEditorView): string =>
 export const RecurringCostEditorView = (props: Props) => {
   // 出力するのは使用中の、保存済みの内容なので、未保存の変更があるあいだは出さない（同じ場所に「未保存」を出す）
   const canExport = props.activeItems.length > 0;
-  const monthFieldId = useId();
   const isOnboarding = props.mode === "onboarding";
   const listRef = useRevealAddedRow(props.activeItems.length, props.editor?.mode === "add");
   const addAction = {
@@ -261,7 +309,7 @@ export const RecurringCostEditorView = (props: Props) => {
                       <p className="break-words text-muted text-xs tabular-nums">
                         {item.installment !== null
                           ? `月割り積立 ${formatYen(item.installment)}`
-                          : estimatedInstallmentNote(item.annualAmount)}
+                          : estimatedInstallmentNote(item.chargeAmount, item.intervalMonths)}
                       </p>
                     ) : null}
                   </div>
@@ -405,36 +453,74 @@ export const RecurringCostEditorView = (props: Props) => {
               {props.editor.kind === "annual_reserve" ? (
                 <>
                   <YenField
-                    label="年額"
+                    label="1回の額"
                     placeholder="例：12,000"
-                    value={props.editor.annualAmountText}
-                    error={props.editor.annualAmountError}
+                    value={props.editor.chargeAmountText}
+                    error={props.editor.chargeAmountError}
                     disabled={props.saving}
-                    onChange={props.onChangeAnnualAmountText}
+                    onChange={props.onChangeChargeAmountText}
                   />
-                  <div className="flex min-w-0 flex-col gap-1.5">
-                    <label htmlFor={monthFieldId} className="font-medium text-sm text-text">
-                      更新月
-                    </label>
-                    <select
-                      id={monthFieldId}
-                      value={props.editor.renewalMonth}
+                  <ChipGroup
+                    legend="間隔"
+                    options={INTERVAL_PRESET_OPTIONS}
+                    value={props.editor.intervalPreset}
+                    disabled={props.saving}
+                    onChange={props.onChangeIntervalPreset}
+                  />
+                  {props.editor.intervalPreset === "custom" ? (
+                    <TextField
+                      label="間隔（か月）"
+                      placeholder="例：5"
+                      inputMode="numeric"
+                      suffix="か月ごと"
+                      hint="2〜60 の整数で入れてください"
+                      value={props.editor.customIntervalText}
+                      error={props.editor.intervalMonthsError}
                       disabled={props.saving}
-                      onChange={(event) => props.onChangeRenewalMonth(Number(event.target.value))}
-                      className="min-h-11 w-full min-w-0 rounded-control border border-border-strong bg-surface px-3 py-2 text-base text-text disabled:bg-surface-subtle disabled:opacity-50"
-                    >
-                      {MONTHS.map((month) => (
-                        <option key={month} value={month}>
-                          {`${month}月`}
-                        </option>
-                      ))}
-                    </select>
+                      onChange={props.onChangeCustomIntervalText}
+                    />
+                  ) : null}
+                  <fieldset className="flex min-w-0 flex-col gap-1.5">
+                    <legend className="font-medium text-sm text-text">次の引き落とし月</legend>
+                    <div className="flex min-w-0 gap-2">
+                      <select
+                        aria-label="次の引き落とし年"
+                        value={props.editor.renewalYear}
+                        disabled={props.saving}
+                        onChange={(event) => props.onChangeRenewalYear(Number(event.target.value))}
+                        className="min-h-11 min-w-0 flex-1 rounded-control border border-border-strong bg-surface px-3 py-2 text-base text-text disabled:bg-surface-subtle disabled:opacity-50"
+                      >
+                        {yearOptions(props.todayYear, props.editor.renewalYear).map((year) => (
+                          <option key={year} value={year}>
+                            {`${year}年`}
+                          </option>
+                        ))}
+                      </select>
+                      <select
+                        aria-label="次の引き落とし月"
+                        value={props.editor.renewalMonth}
+                        disabled={props.saving}
+                        onChange={(event) => props.onChangeRenewalMonth(Number(event.target.value))}
+                        className="min-h-11 min-w-0 flex-1 rounded-control border border-border-strong bg-surface px-3 py-2 text-base text-text disabled:bg-surface-subtle disabled:opacity-50"
+                      >
+                        {MONTHS.map((month) => (
+                          <option key={month} value={month}>
+                            {`${month}月`}
+                          </option>
+                        ))}
+                      </select>
+                    </div>
+                    {props.editor.renewalYearError === null ? null : (
+                      <span role="alert" className="text-danger text-xs">
+                        {props.editor.renewalYearError}
+                      </span>
+                    )}
                     {props.editor.renewalMonthError === null ? null : (
                       <span role="alert" className="text-danger text-xs">
                         {props.editor.renewalMonthError}
                       </span>
                     )}
-                  </div>
+                  </fieldset>
                   <Note>{annualEditorInstallmentNote(props.editor)}</Note>
                 </>
               ) : null}

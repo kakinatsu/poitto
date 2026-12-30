@@ -8,6 +8,7 @@ import {
   readDate,
   readFlag,
   readInstant,
+  readReserveSchedule,
   readText,
   valid,
   writeInstant,
@@ -54,6 +55,55 @@ describe("列の値の変換", () => {
     expect(failedWith(wrapped, "UNIQUE")).toBe(true);
     expect(failedWith(new Error("other"), "UNIQUE")).toBe(false);
     expect(failedWith("UNIQUE", "UNIQUE")).toBe(false);
+  });
+
+  it("readReserveSchedule は間隔・月・年と約数の整合を確かめる", () => {
+    const annual = readReserveSchedule(
+      { intervalMonths: 12, renewalMonth: 11, renewalYear: null },
+      "recurring_costs",
+    );
+    expect([annual.intervalMonths, annual.renewalMonth, annual.renewalYear]).toEqual([
+      12,
+      11,
+      null,
+    ]);
+    const fiveYear = readReserveSchedule(
+      { intervalMonths: 60, renewalMonth: 1, renewalYear: 2027 },
+      "recurring_costs",
+    );
+    expect([fiveYear.intervalMonths, fiveYear.renewalMonth, fiveYear.renewalYear]).toEqual([
+      60, 1, 2027,
+    ]);
+    expect(() =>
+      readReserveSchedule(
+        { intervalMonths: 1, renewalMonth: 1, renewalYear: null },
+        "recurring_costs",
+      ),
+    ).toThrow(/recurring_costs\.interval_months/);
+    expect(() =>
+      readReserveSchedule(
+        { intervalMonths: 12, renewalMonth: null, renewalYear: null },
+        "recurring_costs",
+      ),
+    ).toThrow(/recurring_costs\.renewal_month/);
+    expect(() =>
+      readReserveSchedule(
+        { intervalMonths: 5, renewalMonth: 1, renewalYear: 1899 },
+        "recurring_costs",
+      ),
+    ).toThrow(/recurring_costs\.renewal_year/);
+    expect(() =>
+      readReserveSchedule(
+        { intervalMonths: 2, renewalMonth: 1, renewalYear: 2027 },
+        "recurring_costs",
+      ),
+    ).toThrow(/recurring_costs\.renewal_year/);
+    expect(() =>
+      readReserveSchedule(
+        { intervalMonths: 5, renewalMonth: 1, renewalYear: null },
+        "recurring_costs",
+      ),
+    ).toThrow(/recurring_costs\.renewal_year/);
   });
 });
 

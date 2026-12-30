@@ -149,7 +149,7 @@ export const SwitchRow = ({
 type AccordionSectionProps = {
   readonly title: string;
   readonly summary?: string;
-  /** 折りたたんだ状態でも見出し直下に残す補助表示（例：年払いの更新月リマインド） */
+  /** 折りたたんだ状態でも見出し直下に残す補助表示（例：まとめ払い積立の今月引き落とし） */
   readonly subline?: ReactNode;
   readonly defaultOpen?: boolean;
   readonly children: ReactNode;

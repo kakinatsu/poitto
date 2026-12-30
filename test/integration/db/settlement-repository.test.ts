@@ -515,7 +515,12 @@ describe("精算ユースケース・リポジトリの境界と年払い積立�
     const history = (await listSettlements(deps)).unwrap();
     expect(history.settlements[0]?.input.costLines).toHaveLength(2);
     expect(history.settlements[0]?.input.costLines[0]).toMatchObject({
-      source: { id: 1, kind: "annual_reserve", annualAmount: 12_000 },
+      source: {
+        id: 1,
+        kind: "annual_reserve",
+        chargeAmount: 12_000,
+        schedule: { intervalMonths: 12, renewalMonth: 12, renewalYear: null },
+      },
     });
     const savingsTransfer = completed.transfers.find((t) => t.kind === "savings");
     if (!savingsTransfer) throw new Error("貯金の振替がありません");
@@ -559,7 +564,7 @@ describe("精算ユースケース・リポジトリの境界と年払い積立�
     expect((await completeSettlement(deps, ack)).isOk()).toBe(true);
     await env.DB.prepare("ALTER TABLE settlement_cost_lines RENAME TO saved_cost_lines").run();
     await env.DB.prepare(
-      "CREATE VIEW settlement_cost_lines AS SELECT id, settlement_id, source, recurring_cost_id, rule_kind, cost_group, name, charge_day, renewal_month, annual_amount, NULL AS amount, 0 AS confirmed, 0 AS edited, sort_order FROM saved_cost_lines",
+      "CREATE VIEW settlement_cost_lines AS SELECT id, settlement_id, source, recurring_cost_id, rule_kind, cost_group, name, charge_day, renewal_month, annual_amount, NULL AS amount, 0 AS confirmed, 0 AS edited, sort_order, interval_months, renewal_year FROM saved_cost_lines",
     ).run();
     await expect(deps.settlements.listCompleted()).rejects.toThrow("未確定の行があります");
   });

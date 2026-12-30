@@ -3,6 +3,7 @@
 // 確かめに失敗するのは、CHECK 制約をすり抜けた行か、このコードの誤りなので、例外にして 500 にする（coding-guide §4.4）。
 import type { Result } from "better-result";
 import { Instant } from "../domain/calendar/instant";
+import { IntervalMonths, Month, Year } from "../domain/calendar/month";
 import { PlainDate } from "../domain/calendar/plain-date";
 import { type Id, Id as IdOps } from "../domain/ids";
 import {
@@ -13,6 +14,7 @@ import {
   Yen,
 } from "../domain/money/yen";
 import { NonEmptyText } from "../domain/non-empty-text";
+import { ReserveSchedule } from "../domain/recurring-cost/reserve-schedule";
 
 /** 確かめに失敗したら、列の名前と値を添えて例外にする */
 export const valid = <T, E>(result: Result<T, E>, column: string): T => {
@@ -85,4 +87,26 @@ export const readFlag = (n: number, column: string): boolean => {
     throw new Error(`DB の値が不正です（${column}）: ${n}`);
   }
   return n === 1;
+};
+
+/** まとめ払い積立の間隔・基準月・基準年を検証して ReserveSchedule を作る */
+export const readReserveSchedule = (
+  row: {
+    readonly intervalMonths: number;
+    readonly renewalMonth: number | null;
+    readonly renewalYear: number | null;
+  },
+  table: string,
+): ReserveSchedule => {
+  const intervalMonths = valid(IntervalMonths.of(row.intervalMonths), `${table}.interval_months`);
+  const renewalMonth = valid(Month.of(row.renewalMonth ?? Number.NaN), `${table}.renewal_month`);
+  const renewalYear =
+    row.renewalYear === null ? null : valid(Year.of(row.renewalYear), `${table}.renewal_year`);
+  if (IntervalMonths.dividesYear(intervalMonths) && renewalYear !== null) {
+    throw new Error(`DB の値が不正です（${table}.renewal_year）: ${renewalYear}`);
+  }
+  return valid(
+    ReserveSchedule.of({ intervalMonths, renewalMonth, renewalYear }),
+    `${table}.renewal_year`,
+  );
 };

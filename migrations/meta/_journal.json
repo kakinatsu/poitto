@@ -29,6 +29,13 @@
       "when": 1798434345766,
       "tag": "0003_expense_from_savings",
       "breakpoints": true
+    },
+    {
+      "idx": 4,
+      "version": "6",
+      "when": 1798657529185,
+      "tag": "0004_recurring_cost_interval",
+      "breakpoints": true
     }
   ]
 }

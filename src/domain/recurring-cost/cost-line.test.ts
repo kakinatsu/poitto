@@ -1,6 +1,6 @@
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
-import { Month, PlainMonth } from "../calendar/month";
+import { IntervalMonths, Month, PlainMonth, Year } from "../calendar/month";
 import { DayOfMonth } from "../calendar/payday";
 import { Id, type RecurringCostId } from "../ids";
 import { type BoundedYen, Yen } from "../money/yen";
@@ -17,13 +17,22 @@ import {
   renewalReminders,
   sourceKind,
 } from "./cost-line";
-import { annualReserveInstallment, type RecurringCost } from "./recurring-cost";
+import { type RecurringCost, reserveInstallment } from "./recurring-cost";
+import { ReserveSchedule } from "./reserve-schedule";
 
 const yen = (n: number): BoundedYen => Yen.bounded(n).unwrap();
 const text = (s: string): NonEmptyText => NonEmptyText.of(s).unwrap();
 const id = (n: number): RecurringCostId => Id.of<"RecurringCost">(n).unwrap();
 const month = (m: number): Month => Month.of(m).unwrap();
+const year = (y: number): Year => Year.of(y).unwrap();
+const interval = (n: number): IntervalMonths => IntervalMonths.of(n).unwrap();
 const day = (d: number): DayOfMonth => DayOfMonth.of(d).unwrap();
+const schedule = (n: number, m: number, y: number | null = null): ReserveSchedule =>
+  ReserveSchedule.of({
+    intervalMonths: interval(n),
+    renewalMonth: month(m),
+    renewalYear: y === null ? null : year(y),
+  }).unwrap();
 
 const rent: RecurringCost = {
   kind: "fixed",
@@ -39,8 +48,8 @@ const serviceA: RecurringCost = {
   name: text("サービスA"),
   costGroup: "subscription",
   chargeDay: day(15),
-  annualAmount: Yen.input.positive(5_000).unwrap(),
-  renewalMonth: month(11),
+  chargeAmount: Yen.input.positive(5_000).unwrap(),
+  schedule: schedule(12, 11),
 };
 const electricity: RecurringCost = {
   referenceAmount: null,
@@ -70,26 +79,31 @@ const variableLine = (
   amount: yen(amount),
 });
 
-describe("annualReserveInstallment（ceil(年額 ÷ 12)。要件 §6 端数処理ルール）", () => {
-  it("例：年額 5,000 円の月割りは 417 円、12 で割り切れるならそのまま", () => {
-    expect(annualReserveInstallment(Yen.input.positive(5_000).unwrap())).toBe(417);
-    expect(annualReserveInstallment(Yen.input.positive(12_000).unwrap())).toBe(1_000);
-    expect(annualReserveInstallment(Yen.input.positive(1).unwrap())).toBe(1);
+describe("reserveInstallment（ceil(1 回の額 ÷ N)。要件 §6 端数処理ルール）", () => {
+  it("例：年額 5,000 円の月割りは 417 円、N で割り切れるならそのまま", () => {
+    expect(reserveInstallment(Yen.input.positive(5_000).unwrap(), interval(12))).toBe(417);
+    expect(reserveInstallment(Yen.input.positive(12_000).unwrap(), interval(12))).toBe(1_000);
+    expect(reserveInstallment(Yen.input.positive(8_401).unwrap(), interval(2))).toBe(4_201);
+    expect(reserveInstallment(Yen.input.positive(1).unwrap(), interval(12))).toBe(1);
   });
 
-  it("年額 ≦ m × 12 < 年額 ＋ 12（更新月に積立が足りなくならず、余りは年 11 円まで）", () => {
+  it("1 回の額 ≦ m × N < 1 回の額 ＋ N", () => {
     fc.assert(
-      fc.property(fc.integer({ min: 1, max: 100_000_000 }), (annual) => {
-        const m = annualReserveInstallment(Yen.input.positive(annual).unwrap());
-        expect(annual).toBeLessThanOrEqual(m * 12);
-        expect(m * 12).toBeLessThan(annual + 12);
-      }),
+      fc.property(
+        fc.integer({ min: 1, max: 100_000_000 }),
+        fc.integer({ min: 2, max: 60 }),
+        (charge, n) => {
+          const m = reserveInstallment(Yen.input.positive(charge).unwrap(), interval(n));
+          expect(charge).toBeLessThanOrEqual(m * n);
+          expect(m * n).toBeLessThan(charge + n);
+        },
+      ),
     );
   });
 });
 
 describe("initialCostLine（下書きの行の初期状態。要件 §5.3-2、schema §5.2）", () => {
-  it("毎月定額は既定額、年払い積立は月割り、不定期は 0 円で確定。毎月変動だけが未確定", () => {
+  it("毎月定額は既定額、まとめ払い積立は月割り、不定期は 0 円で確定。毎月変動だけが未確定", () => {
     expect(initialCostLine(rent)).toEqual({
       state: "confirmed",
       edited: false,
@@ -105,11 +119,22 @@ describe("initialCostLine（下書きの行の初期状態。要件 §5.3-2、sc
         kind: "annual_reserve",
         costGroup: "subscription",
         chargeDay: 15,
-        renewalMonth: 11,
-        annualAmount: 5_000,
+        chargeAmount: 5_000,
+        schedule: serviceA.schedule,
       },
       name: "サービスA",
       amount: 417,
+    });
+    const biMonthly: RecurringCost = {
+      ...serviceA,
+      id: id(8),
+      chargeAmount: Yen.input.positive(8_401).unwrap(),
+      schedule: schedule(2, 1),
+    };
+    expect(initialCostLine(biMonthly)).toMatchObject({
+      state: "confirmed",
+      amount: 4_201,
+      source: { chargeAmount: 8_401, schedule: biMonthly.schedule },
     });
     expect(initialCostLine(electricity)).toEqual({
       state: "unconfirmed",
@@ -237,20 +262,30 @@ describe("occasionalHints（今月請求の可能性あり。要件 §5.3-2）",
   });
 });
 
-describe("renewalReminders（更新月のリマインド。要件 §5.3-2）", () => {
-  const payMonth = (m: number): PlainMonth => PlainMonth.from(2026, month(m)).unwrap();
+describe("renewalReminders（引き落とし月のリマインド。要件 §5.3-2）", () => {
+  const payMonth = (y: number, m: number): PlainMonth => PlainMonth.from(y, month(m)).unwrap();
 
-  it("給料月が更新月と一致する年払いの項目だけを返す", () => {
-    const costs = [rent, serviceA, { ...serviceA, id: id(7), renewalMonth: month(12) }];
-    expect(renewalReminders(costs, payMonth(11))).toEqual([2]);
-    expect(renewalReminders(costs, payMonth(12))).toEqual([7]);
-    expect(renewalReminders(costs, payMonth(1))).toEqual([]);
+  it("給料月が引き落とし月と一致するまとめ払い積立の項目だけを返す", () => {
+    const costs = [
+      rent,
+      serviceA,
+      { ...serviceA, id: id(7), schedule: schedule(12, 12) },
+      { ...serviceA, id: id(8), schedule: schedule(2, 1) },
+      { ...serviceA, id: id(9), schedule: schedule(24, 3, 2027) },
+    ];
+    expect(renewalReminders(costs, payMonth(2026, 11))).toEqual([2, 8]);
+    expect(renewalReminders(costs, payMonth(2026, 12))).toEqual([7]);
+    expect(renewalReminders(costs, payMonth(2027, 1))).toEqual([8]);
+    expect(renewalReminders(costs, payMonth(2027, 2))).toEqual([]);
+    expect(renewalReminders(costs, payMonth(2027, 3))).toEqual([8, 9]);
+    expect(renewalReminders(costs, payMonth(2028, 3))).toEqual([8]);
+    expect(renewalReminders(costs, payMonth(2029, 3))).toEqual([8, 9]);
   });
 
-  it("年払いかどうかは kind で判定する（余分な renewalMonth を持つ毎月定額は返さない）", () => {
-    const withStrayMonth = { ...rent, renewalMonth: month(11) };
-    const costs: readonly RecurringCost[] = [withStrayMonth, serviceA];
-    expect(renewalReminders(costs, payMonth(11))).toEqual([2]);
+  it("まとめ払い積立かどうかは kind で判定する（余分な schedule を持つ毎月定額は返さない）", () => {
+    const withStraySchedule = { ...rent, schedule: schedule(12, 11) };
+    const costs: readonly RecurringCost[] = [withStraySchedule, serviceA];
+    expect(renewalReminders(costs, payMonth(2026, 11))).toEqual([2]);
   });
 });
 

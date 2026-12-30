@@ -76,6 +76,20 @@ export const formatSettlementTitle = (
     : `${payMonth.year}年${payMonth.month}月分（${month}月${day}日確定）`;
 };
 
+/** `YYYY-MM-DD` の暦日を `2027年1月20日` の形（先頭 0 なし）にする */
+export const formatFullDate = (isoDate: string): string => {
+  const { year, month, day } = parseIsoParts(isoDate);
+  return `${year}年${month}月${day}日`;
+};
+
+/** `YYYY-MM-DD` の暦日から年と月を取り出す */
+export const isoDateYearMonth = (
+  isoDate: string,
+): { readonly year: number; readonly month: number } => {
+  const { year, month } = parseIsoParts(isoDate);
+  return { year, month };
+};
+
 /**
  * 給料日の入力を、毎月の日（1〜31）に読む。前後の空白・全角数字・末尾の「日」を受け付ける（例：`"25日"` → 25）。
  * 読めないか範囲の外なら null
@@ -90,4 +104,22 @@ export const parseDayOfMonth = (text: string): number | null => {
   }
   const day = Number(digits);
   return day >= 1 && day <= 31 ? day : null;
+};
+
+/**
+ * まとめ払い積立の間隔の入力を、月数（2〜60）に読む。
+ * 前後の空白・全角数字・末尾の「か月ごと」「ヶ月ごと」「か月」「ヶ月」を受け付ける。
+ * 読めないか範囲の外なら null
+ */
+export const parseIntervalMonths = (text: string): number | null => {
+  const digits = text
+    .trim()
+    .replace(/(?:か|ヶ)月(?:ごと)?$/u, "")
+    .trim()
+    .replace(/[０-９]/gu, (c) => String(c.charCodeAt(0) - "０".charCodeAt(0)));
+  if (!/^\d{1,2}$/u.test(digits)) {
+    return null;
+  }
+  const months = Number(digits);
+  return months >= 2 && months <= 60 ? months : null;
 };

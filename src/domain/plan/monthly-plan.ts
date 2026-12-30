@@ -8,10 +8,7 @@ import type { BudgetBoxId, RecurringCostId } from "../ids";
 import { type BoundedYen, type LinearYen, Yen } from "../money/yen";
 import type { NonEmptyText } from "../non-empty-text";
 import type { ConfirmedCostLine } from "../recurring-cost/cost-line";
-import {
-  annualReserveInstallment,
-  type RecurringCostEntry,
-} from "../recurring-cost/recurring-cost";
+import { type RecurringCostEntry, reserveInstallment } from "../recurring-cost/recurring-cost";
 
 /** 平日数を数えた次のサイクルの期間と日数（Issue #192） */
 export type PlanPeriod = {
@@ -91,7 +88,7 @@ const plannedRecurringAmounts = (cost: RecurringCostEntry): readonly BoundedYen[
     case "fixed":
       return [cost.amount];
     case "annual_reserve":
-      return [annualReserveInstallment(cost.annualAmount)];
+      return [reserveInstallment(cost.chargeAmount, cost.schedule.intervalMonths)];
     case "variable":
       return [cost.referenceAmount ?? Yen.zero];
     case "occasional":

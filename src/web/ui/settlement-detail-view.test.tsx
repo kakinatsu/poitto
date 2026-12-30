@@ -143,7 +143,7 @@ describe("SettlementDetailView（ui-design §6.7 精算詳細 UI）", () => {
     expect(screen.getByText("あ".repeat(50))).toBeDefined();
     expect(screen.getByText("5 件")).toBeDefined();
     expect(screen.getByText("毎月定額")).toBeDefined();
-    expect(screen.getByText("年払い積立")).toBeDefined();
+    expect(screen.getByText("まとめ払い積立")).toBeDefined();
     expect(screen.getByText("毎月変動")).toBeDefined();
     expect(screen.getByText("不定期")).toBeDefined();
     expect(screen.getByText("臨時固定費")).toBeDefined();

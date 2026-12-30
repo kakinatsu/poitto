@@ -99,18 +99,18 @@ describe("controls（ChipGroup / SegmentedToggle / SwitchRow / AccordionSection�
   it("AccordionSection は閉じた状態でも subline を表示し、押下で中身を開閉する", () => {
     render(
       <AccordionSection
-        title="毎月定額・年払い積立"
+        title="毎月定額・まとめ払い積立"
         summary="4件"
-        subline={<p>更新月リマインド：車検</p>}
+        subline={<p>今月引き落とし：車検</p>}
       >
         <p>定額一覧の中身</p>
       </AccordionSection>,
     );
 
-    const header = screen.getByRole("button", { name: /毎月定額・年払い積立/ });
+    const header = screen.getByRole("button", { name: /毎月定額・まとめ払い積立/ });
     expect(header.getAttribute("aria-expanded")).toBe("false");
     expect(screen.getByText("4件")).toBeDefined();
-    expect(screen.getByText("更新月リマインド：車検")).toBeDefined();
+    expect(screen.getByText("今月引き落とし：車検")).toBeDefined();
     expect(screen.queryByText("定額一覧の中身")).toBeNull();
 
     fireEvent.click(header);

@@ -1,14 +1,15 @@
-import type { Month, PlainMonth } from "../calendar/month";
+import type { PlainMonth } from "../calendar/month";
 import type { DayOfMonth } from "../calendar/payday";
 import type { RecurringCostId } from "../ids";
 import { type BoundedYen, type NonNegativeYen, type PositiveBoundedYen, Yen } from "../money/yen";
 import type { NonEmptyText } from "../non-empty-text";
 import {
-  annualReserveInstallment,
   type CostGroup,
   type RecurringCost,
   type RecurringCostKind,
+  reserveInstallment,
 } from "./recurring-cost";
+import { isChargeMonth, type ReserveSchedule } from "./reserve-schedule";
 
 /** 精算の行が写す定期支出の値（domain-design §3.3、schema §5.2）。引き落としの判定に使う値も写す */
 export type RecurringCostRef =
@@ -23,8 +24,8 @@ export type RecurringCostRef =
       readonly kind: "annual_reserve";
       readonly costGroup: CostGroup;
       readonly chargeDay: DayOfMonth;
-      readonly renewalMonth: Month;
-      readonly annualAmount: PositiveBoundedYen;
+      readonly chargeAmount: PositiveBoundedYen;
+      readonly schedule: ReserveSchedule;
     };
 
 /** 確定した行。臨時固定費（adhoc）も、ここに入る */
@@ -68,8 +69,8 @@ export const costRef = (cost: RecurringCost): RecurringCostRef => {
         kind: cost.kind,
         costGroup: cost.costGroup,
         chargeDay: cost.chargeDay,
-        renewalMonth: cost.renewalMonth,
-        annualAmount: cost.annualAmount,
+        chargeAmount: cost.chargeAmount,
+        schedule: cost.schedule,
       };
   }
 };
@@ -77,7 +78,7 @@ export const costRef = (cost: RecurringCost): RecurringCostRef => {
 /**
  * 下書きを作るときの各行の初期状態（要件 §5.3-2、schema §5.2）。
  * - 毎月定額：既定額で確定
- * - 年払い積立：ceil(年額 ÷ 12) で確定
+ * - まとめ払い積立：ceil(1 回の額 ÷ N) で確定
  * - 毎月変動：未確定
  * - 不定期：0 円で確定（今月なし）
  */
@@ -86,7 +87,7 @@ export const initialCostLine = (cost: RecurringCost): CostLine => {
     case "fixed":
       return confirmed(cost, cost.amount);
     case "annual_reserve":
-      return confirmed(cost, annualReserveInstallment(cost.annualAmount));
+      return confirmed(cost, reserveInstallment(cost.chargeAmount, cost.schedule.intervalMonths));
     case "variable":
       return {
         state: "unconfirmed",
@@ -181,12 +182,12 @@ export const occasionalHints = (
 ): readonly RecurringCostId[] =>
   costs.filter((c) => c.kind === "occasional" && previous.get(c.id) === 0).map((c) => c.id);
 
-/** 給料月が更新月と一致する年払いの項目（要件 §5.3-2・§4 用語） */
+/** 給料月が引き落とし月と一致するまとめ払い積立の項目（要件 §5.3-2・§4 用語） */
 export const renewalReminders = (
   costs: readonly RecurringCost[],
   payMonth: PlainMonth,
 ): readonly RecurringCostId[] => costs.filter((c) => renewsIn(c, payMonth)).map((c) => c.id);
 
-/** 年払いかどうかは kind で判定する（余分な renewalMonth を持つ値が来ても、年払い以外は返さない） */
+/** まとめ払い積立かどうかは kind で判定する（余分な値を持つ項目は返さない） */
 const renewsIn = (cost: RecurringCost, payMonth: PlainMonth): boolean =>
-  cost.kind === "annual_reserve" && cost.renewalMonth === payMonth.month;
+  cost.kind === "annual_reserve" && isChargeMonth(cost.schedule, payMonth);

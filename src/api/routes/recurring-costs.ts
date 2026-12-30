@@ -6,6 +6,7 @@ import {
   UpdateRecurringCostsRequest,
   UpdateRecurringCostsResponse,
 } from "../../contract/recurring-cost";
+import { PlainDate } from "../../domain/calendar/plain-date";
 import {
   exportRecurringCosts,
   listRecurringCosts,
@@ -29,9 +30,17 @@ export const recurringCostRoutes = (deps: RecurringCostDeps) =>
       }),
       async (c) => {
         const result = await listRecurringCosts(deps);
-        return result.isOk()
-          ? c.json({ recurringCosts: result.value.map(recurringCostResponse) }, 200)
-          : fail(c, toFailure(result.error));
+        if (result.isErr()) {
+          return fail(c, toFailure(result.error));
+        }
+        const { today, costs } = result.value;
+        return c.json(
+          {
+            today: PlainDate.toIsoString(today),
+            recurringCosts: costs.map((cost) => recurringCostResponse(cost, today)),
+          },
+          200,
+        );
       },
     )
     .get(
@@ -59,8 +68,16 @@ export const recurringCostRoutes = (deps: RecurringCostDeps) =>
       async (c) => {
         const inputs = c.req.valid("json").recurringCosts.map(toRecurringCostInput);
         const result = await updateRecurringCosts(deps, inputs);
-        return result.isOk()
-          ? c.json({ recurringCosts: result.value.map(recurringCostResponse) }, 200)
-          : fail(c, toFailure(result.error));
+        if (result.isErr()) {
+          return fail(c, toFailure(result.error));
+        }
+        const { today, costs } = result.value;
+        return c.json(
+          {
+            today: PlainDate.toIsoString(today),
+            recurringCosts: costs.map((cost) => recurringCostResponse(cost, today)),
+          },
+          200,
+        );
       },
     );

@@ -1,6 +1,6 @@
 // 定期支出の引き落とし日当日の判定（Issue #122）。DB を使わない純粋な関数だが、usecase のテストの置き場にそろえる
 import { describe, expect, it } from "vitest";
-import { Month } from "../../../src/domain/calendar/month";
+import { IntervalMonths, Month, Year } from "../../../src/domain/calendar/month";
 import { DayOfMonth } from "../../../src/domain/calendar/payday";
 import { PlainDate } from "../../../src/domain/calendar/plain-date";
 import { Id } from "../../../src/domain/ids";
@@ -8,16 +8,27 @@ import { Yen } from "../../../src/domain/money/yen";
 import { NonEmptyText } from "../../../src/domain/non-empty-text";
 import { type CostLine, initialCostLines } from "../../../src/domain/recurring-cost/cost-line";
 import type { RecurringCost } from "../../../src/domain/recurring-cost/recurring-cost";
+import { ReserveSchedule } from "../../../src/domain/recurring-cost/reserve-schedule";
 import { chargesToday } from "../../../src/usecase/settlement/settlement-draft";
 
-const annual = (id: number, chargeDay: number, renewalMonth: number): RecurringCost => ({
+const reserve = (
+  id: number,
+  chargeDay: number,
+  renewalMonth: number,
+  intervalMonths = 12,
+  renewalYear: number | null = null,
+): RecurringCost => ({
   kind: "annual_reserve",
   id: Id.of<"RecurringCost">(id).unwrap(),
-  name: NonEmptyText.of(`年払い${id}`).unwrap(),
+  name: NonEmptyText.of(`まとめ払い${id}`).unwrap(),
   costGroup: "subscription",
   chargeDay: DayOfMonth.of(chargeDay).unwrap(),
-  annualAmount: Yen.input.positive(12_000).unwrap(),
-  renewalMonth: Month.of(renewalMonth).unwrap(),
+  chargeAmount: Yen.input.positive(12_000).unwrap(),
+  schedule: ReserveSchedule.of({
+    intervalMonths: IntervalMonths.of(intervalMonths).unwrap(),
+    renewalMonth: Month.of(renewalMonth).unwrap(),
+    renewalYear: renewalYear === null ? null : Year.of(renewalYear).unwrap(),
+  }).unwrap(),
 });
 
 const fixedOn = (id: number, chargeDay: number): RecurringCost => ({
@@ -52,9 +63,14 @@ const ids = (
 ): readonly number[] =>
   chargesToday(lines, lastSettledOn, today, []).map((item) => item.recurringCostId);
 
-describe("chargesToday（定期支出の引き落とし日当日。Issue #122）", () => {
+describe("chargesToday（定期支出の引き落とし日当日。Issue #122・#196）", () => {
   const lines: readonly CostLine[] = [
-    ...initialCostLines([annual(1, 25, 11), annual(2, 31, 11), annual(3, 25, 12), fixedOn(4, 25)]),
+    ...initialCostLines([
+      reserve(1, 25, 11),
+      reserve(2, 31, 11),
+      reserve(3, 25, 12),
+      fixedOn(4, 25),
+    ]),
     {
       state: "confirmed",
       source: "adhoc",
@@ -67,13 +83,22 @@ describe("chargesToday（定期支出の引き落とし日当日。Issue #122）
   it("年払いは更新月の、毎月定額は毎月の、引き落とし日の当日だけ返す（前日・翌日は返さない）", () => {
     expect(ids(lines, date(2026, 11, 25))).toEqual([1, 4]);
     expect(chargesToday(lines, longAgo, date(2026, 11, 25), [])).toEqual([
-      { recurringCostId: 1, name: "年払い1" },
+      { recurringCostId: 1, name: "まとめ払い1" },
       { recurringCostId: 4, name: "定額4" },
     ]);
     expect(ids(lines, date(2026, 11, 24))).toEqual([]);
     expect(ids(lines, date(2026, 11, 26))).toEqual([]);
     expect(ids(lines, date(2026, 12, 25))).toEqual([3, 4]);
     expect(ids(lines, date(2026, 10, 25))).toEqual([4]);
+  });
+
+  it("N か月ごとのまとめ払い積立は、引き落とし月の引き落とし日当日だけ返す", () => {
+    const multi = initialCostLines([reserve(10, 20, 1, 2), reserve(11, 20, 3, 24, 2027)]);
+    expect(ids(multi, date(2027, 1, 20))).toEqual([10]);
+    expect(ids(multi, date(2027, 2, 20))).toEqual([]);
+    expect(ids(multi, date(2027, 3, 20))).toEqual([10, 11]);
+    expect(ids(multi, date(2028, 3, 20))).toEqual([10]);
+    expect(ids(multi, date(2029, 3, 20))).toEqual([10, 11]);
   });
 
   it("その月にない引き落とし日（31 日）は月末日とする", () => {

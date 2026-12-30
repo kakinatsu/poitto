@@ -22,15 +22,22 @@ import {
   year,
 } from "../../src/contract/calendar";
 import { entityId } from "../../src/contract/id";
+import {
+  INTERVAL_MONTHS_MAX,
+  INTERVAL_MONTHS_MIN,
+  intervalMonths,
+  UpdateRecurringCostsRequest,
+} from "../../src/contract/recurring-cost";
 import { ratioBp } from "../../src/contract/settings";
 import { name } from "../../src/contract/text";
-import { Month, PlainMonth, Year } from "../../src/domain/calendar/month";
+import { IntervalMonths, Month, PlainMonth, Year } from "../../src/domain/calendar/month";
 import { DayOfMonth, OffsetDays } from "../../src/domain/calendar/payday";
 import { PlainDate } from "../../src/domain/calendar/plain-date";
 import { Id } from "../../src/domain/ids";
 import { RatioBp } from "../../src/domain/money/ratio-bp";
 import { Yen } from "../../src/domain/money/yen";
 import { NonEmptyText } from "../../src/domain/non-empty-text";
+import { ReserveSchedule } from "../../src/domain/recurring-cost/reserve-schedule";
 
 // 境界の前後を多めに出す整数
 const integers = fc.oneof(
@@ -91,14 +98,54 @@ describe("暦", () => {
       ),
     );
   });
-  it("dayOfMonth ⇔ DayOfMonth.of、offsetDays ⇔ OffsetDays.of、month ⇔ Month.of、year ⇔ Year.of", () => {
+  it("dayOfMonth ⇔ DayOfMonth.of、offsetDays ⇔ OffsetDays.of、month ⇔ Month.of、year ⇔ Year.of、intervalMonths ⇔ IntervalMonths.of", () => {
+    expect(INTERVAL_MONTHS_MIN).toBe(IntervalMonths.min);
+    expect(INTERVAL_MONTHS_MAX).toBe(IntervalMonths.max);
     fc.assert(
       fc.property(numbers, (n) => {
         expect(dayOfMonth.safeParse(n).success).toBe(DayOfMonth.of(n).isOk());
         expect(offsetDays.safeParse(n).success).toBe(OffsetDays.of(n).isOk());
         expect(month.safeParse(n).success).toBe(Month.of(n).isOk());
         expect(year.safeParse(n).success).toBe(Year.of(n).isOk());
+        expect(intervalMonths.safeParse(n).success).toBe(IntervalMonths.of(n).isOk());
       }),
+    );
+  });
+  it("まとめ払い積立の間隔・年 ⇔ ReserveSchedule.of", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 0, max: 62 }),
+        fc.integer({ min: 1, max: 12 }),
+        fc.oneof(fc.constant(null), fc.integer({ min: 1898, max: 10001 })),
+        (n, m, y) => {
+          const contractOk = UpdateRecurringCostsRequest.safeParse({
+            recurringCosts: [
+              {
+                id: null,
+                name: "テスト",
+                costGroup: "other",
+                chargeDay: 15,
+                archived: false,
+                kind: "annual_reserve",
+                chargeAmount: 1000,
+                intervalMonths: n,
+                renewalMonth: m,
+                renewalYear: y,
+              },
+            ],
+          }).success;
+          const domainOk = IntervalMonths.of(n)
+            .andThen((im) =>
+              Month.of(m).andThen((rm) =>
+                (y === null ? Month.of(m).map(() => null) : Year.of(y)).andThen((ry) =>
+                  ReserveSchedule.of({ intervalMonths: im, renewalMonth: rm, renewalYear: ry }),
+                ),
+              ),
+            )
+            .isOk();
+          expect(contractOk).toBe(domainOk);
+        },
+      ),
     );
   });
   it("plainMonth ⇔ PlainMonth.from", () => {

@@ -1357,15 +1357,21 @@ no additional properties
     - **`kind` (required)**: `string`, const: `"fixed"`
     - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
   - `object`, no additional properties
-    - **`annualAmount` (required)**: `integer`, minimum: `1`, maximum: `100000000`
     - **`archived` (required)**: `boolean`
+    - **`chargeAmount` (required)**: `integer`, minimum: `1`, maximum: `100000000`
     - **`chargeDay` (required)**: `integer`, minimum: `1`, maximum: `31`
     - **`costGroup` (required)**: `string`, possible values: `"living", "subscription", "debt_minimum", "other"`
     - **`id` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
     - **`installment` (required)**: `integer`, minimum: `1`, maximum: `100000000`
+    - **`intervalMonths` (required)**: `integer`, minimum: `2`, maximum: `60`
     - **`kind` (required)**: `string`, const: `"annual_reserve"`
     - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+    - **`nextChargeDate` (required)**: `string | null`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
+    - **`nextChargeMonth` (required)**: `object | null`, no additional properties
+      - **`month` (required)**: `integer`, minimum: `1`, maximum: `12`
+      - **`year` (required)**: `integer`, minimum: `1900`, maximum: `9999`
     - **`renewalMonth` (required)**: `integer`, minimum: `1`, maximum: `12`
+    - **`renewalYear` (required)**: `integer | null`, minimum: `1900`, maximum: `9999`
   - `object`, no additional properties
     - **`archived` (required)**: `boolean`
     - **`chargeDay` (required)**: `integer`, minimum: `1`, maximum: `31`
@@ -1382,6 +1388,7 @@ no additional properties
     - **`kind` (required)**: `string`, const: `"occasional"`
     - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
     - **`referenceAmount` (required)**: `integer | null`, minimum: `0`, maximum: `100000000`
+- **`today` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
 
 ##### 500 想定外の失敗（type は InternalError）
 
@@ -1429,14 +1436,16 @@ no additional properties
     - **`kind` (required)**: `string`, const: `"fixed"`
     - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
   - `object`, no additional properties
-    - **`annualAmount` (required)**: `integer`, minimum: `1`, maximum: `100000000`
     - **`archived` (required)**: `boolean`
+    - **`chargeAmount` (required)**: `integer`, minimum: `1`, maximum: `100000000`
     - **`chargeDay` (required)**: `integer`, minimum: `1`, maximum: `31`
     - **`costGroup` (required)**: `string`, possible values: `"living", "subscription", "debt_minimum", "other"`
     - **`id` (required)**: `integer | null`, minimum: `1`, maximum: `9007199254740991`
+    - **`intervalMonths` (required)**: `integer`, minimum: `2`, maximum: `60`
     - **`kind` (required)**: `string`, const: `"annual_reserve"`
     - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
     - **`renewalMonth` (required)**: `integer`, minimum: `1`, maximum: `12`
+    - **`renewalYear` (required)**: `integer | null`, minimum: `1900`, maximum: `9999`
   - `object`, no additional properties
     - **`archived` (required)**: `boolean`
     - **`chargeDay` (required)**: `integer`, minimum: `1`, maximum: `31`
@@ -1476,15 +1485,21 @@ no additional properties
     - **`kind` (required)**: `string`, const: `"fixed"`
     - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
   - `object`, no additional properties
-    - **`annualAmount` (required)**: `integer`, minimum: `1`, maximum: `100000000`
     - **`archived` (required)**: `boolean`
+    - **`chargeAmount` (required)**: `integer`, minimum: `1`, maximum: `100000000`
     - **`chargeDay` (required)**: `integer`, minimum: `1`, maximum: `31`
     - **`costGroup` (required)**: `string`, possible values: `"living", "subscription", "debt_minimum", "other"`
     - **`id` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
     - **`installment` (required)**: `integer`, minimum: `1`, maximum: `100000000`
+    - **`intervalMonths` (required)**: `integer`, minimum: `2`, maximum: `60`
     - **`kind` (required)**: `string`, const: `"annual_reserve"`
     - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+    - **`nextChargeDate` (required)**: `string | null`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
+    - **`nextChargeMonth` (required)**: `object | null`, no additional properties
+      - **`month` (required)**: `integer`, minimum: `1`, maximum: `12`
+      - **`year` (required)**: `integer`, minimum: `1900`, maximum: `9999`
     - **`renewalMonth` (required)**: `integer`, minimum: `1`, maximum: `12`
+    - **`renewalYear` (required)**: `integer | null`, minimum: `1900`, maximum: `9999`
   - `object`, no additional properties
     - **`archived` (required)**: `boolean`
     - **`chargeDay` (required)**: `integer`, minimum: `1`, maximum: `31`
@@ -1501,6 +1516,7 @@ no additional properties
     - **`kind` (required)**: `string`, const: `"occasional"`
     - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
     - **`referenceAmount` (required)**: `integer | null`, minimum: `0`, maximum: `100000000`
+- **`today` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
 
 ##### 500 想定外の失敗（type は InternalError）
 

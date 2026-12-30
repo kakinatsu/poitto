@@ -4,7 +4,7 @@
 import type { Result } from "better-result";
 import type { UpdateRecurringCostsRequest } from "../contract/recurring-cost";
 import type { UpdateSettingsRequest } from "../contract/settings";
-import { Month } from "../domain/calendar/month";
+import { IntervalMonths, Month, Year } from "../domain/calendar/month";
 import { DayOfMonth, OffsetDays } from "../domain/calendar/payday";
 import { PlainDate } from "../domain/calendar/plain-date";
 import { type SpentAmount, spentAmount } from "../domain/expense/spent-amount";
@@ -16,6 +16,7 @@ import type {
   RecurringCostDetails,
   RecurringCostInput,
 } from "../domain/recurring-cost/recurring-cost";
+import { ReserveSchedule } from "../domain/recurring-cost/reserve-schedule";
 import type { Settings } from "../domain/settings/settings";
 import type { SweepRule } from "../domain/settlement/sweep-rule";
 
@@ -64,8 +65,16 @@ const costDetails = (input: CostInput): RecurringCostDetails => {
       return {
         ...common,
         kind: input.kind,
-        annualAmount: toPositiveAmount(input.annualAmount),
-        renewalMonth: converted(Month.of(input.renewalMonth), "month"),
+        chargeAmount: toPositiveAmount(input.chargeAmount),
+        schedule: converted(
+          ReserveSchedule.of({
+            intervalMonths: converted(IntervalMonths.of(input.intervalMonths), "intervalMonths"),
+            renewalMonth: converted(Month.of(input.renewalMonth), "month"),
+            renewalYear:
+              input.renewalYear === null ? null : converted(Year.of(input.renewalYear), "year"),
+          }),
+          "reserveSchedule",
+        ),
       };
     case "variable":
     case "occasional":

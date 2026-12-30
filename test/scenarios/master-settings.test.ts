@@ -50,8 +50,10 @@ const annual = {
   chargeDay: 25,
   archived: false,
   kind: "annual_reserve",
-  annualAmount: 13,
+  chargeAmount: 13,
+  intervalMonths: 12,
   renewalMonth: 6,
+  renewalYear: null,
 };
 const variable = {
   id: null,
@@ -120,22 +122,34 @@ describe("定期支出・枠・カード・設定の HTTP API", () => {
 
   it("4 種を保存して読み直し、並べ替え、アーカイブ、アーカイブの取り消しができる", async () => {
     const call = await start();
-    expect(await call("GET", recurring)).toEqual({ status: 200, body: { recurringCosts: [] } });
+    expect(await call("GET", recurring)).toEqual({
+      status: 200,
+      body: { today: "2026-12-10", recurringCosts: [] },
+    });
     expect(await call("PUT", recurring, { recurringCosts: [] })).toEqual({
       status: 200,
-      body: { recurringCosts: [] },
+      body: { today: "2026-12-10", recurringCosts: [] },
     });
     const saved = await call("PUT", recurring, {
       recurringCosts: [fixed, annual, variable, occasional],
     });
     const expected = [
       { ...fixed, id: 1 },
-      { ...annual, id: 2, installment: 2 },
+      {
+        ...annual,
+        id: 2,
+        installment: 2,
+        nextChargeMonth: { year: 2027, month: 6 },
+        nextChargeDate: "2027-06-25",
+      },
       { ...variable, id: 3 },
       { ...occasional, id: 4 },
     ];
     expect(saved.status).toBe(200);
-    expect(ListRecurringCostsResponse.parse(saved.body).recurringCosts).toEqual(expected);
+    expect(ListRecurringCostsResponse.parse(saved.body)).toEqual({
+      today: "2026-12-10",
+      recurringCosts: expected,
+    });
     expect(await call("GET", recurring)).toEqual(saved);
     expect(
       (
@@ -171,6 +185,158 @@ describe("定期支出・枠・カード・設定の HTTP API", () => {
       ],
     });
     expect(restored).toEqual(saved);
+  });
+
+  it("間隔が 12 の約数でないときの年なし、および範囲外の間隔を API が 400 で拒む", async () => {
+    const call = await start();
+    for (const invalid of [
+      { ...annual, intervalMonths: 5, renewalYear: null },
+      { ...annual, intervalMonths: 24, renewalYear: null },
+      { ...annual, intervalMonths: 1, renewalYear: null },
+      { ...annual, intervalMonths: 61, renewalYear: 2027 },
+    ]) {
+      const response = await call("PUT", recurring, { recurringCosts: [invalid] });
+      expect(response.status).toBe(400);
+      expect(ErrorResponse.parse(response.body).error.type).toBe("InvalidRequest");
+    }
+    expect(await call("GET", recurring)).toEqual({
+      status: 200,
+      body: { today: "2026-12-10", recurringCosts: [] },
+    });
+  });
+
+  it("応答の nextChargeMonth を基準年月として保存し直しても引き落とし月が変わらない", async () => {
+    const call = await start();
+    const initial = await call("PUT", recurring, {
+      recurringCosts: [
+        {
+          ...annual,
+          name: "2か月ごと",
+          chargeAmount: 10_000,
+          intervalMonths: 2,
+          renewalMonth: 1,
+          renewalYear: null,
+        },
+        {
+          ...annual,
+          name: "5か月ごと",
+          chargeAmount: 20_000,
+          intervalMonths: 5,
+          renewalMonth: 1,
+          renewalYear: 2026,
+          chargeDay: 20,
+        },
+        {
+          ...annual,
+          name: "年払い",
+          chargeAmount: 12_000,
+          intervalMonths: 12,
+          renewalMonth: 6,
+          renewalYear: 2020,
+          chargeDay: 15,
+        },
+        {
+          ...annual,
+          name: "隔年",
+          chargeAmount: 48_000,
+          intervalMonths: 24,
+          renewalMonth: 1,
+          renewalYear: 2025,
+        },
+      ],
+    });
+    expect(initial.status).toBe(200);
+    const first = ListRecurringCostsResponse.parse(initial.body).recurringCosts;
+    expect(
+      first.map((c) =>
+        c.kind === "annual_reserve"
+          ? {
+              name: c.name,
+              renewalYear: c.renewalYear,
+              nextChargeMonth: c.nextChargeMonth,
+              nextChargeDate: c.nextChargeDate,
+            }
+          : null,
+      ),
+    ).toEqual([
+      {
+        name: "2か月ごと",
+        renewalYear: null,
+        nextChargeMonth: { year: 2027, month: 1 },
+        nextChargeDate: "2027-01-25",
+      },
+      {
+        name: "5か月ごと",
+        renewalYear: 2026,
+        nextChargeMonth: { year: 2027, month: 4 },
+        nextChargeDate: "2027-04-20",
+      },
+      {
+        name: "年払い",
+        renewalYear: null,
+        nextChargeMonth: { year: 2027, month: 6 },
+        nextChargeDate: "2027-06-15",
+      },
+      {
+        name: "隔年",
+        renewalYear: 2025,
+        nextChargeMonth: { year: 2027, month: 1 },
+        nextChargeDate: "2027-01-25",
+      },
+    ]);
+
+    const resaved = await call("PUT", recurring, {
+      recurringCosts: first.map((c) => {
+        if (c.kind !== "annual_reserve" || c.nextChargeMonth === null) {
+          throw new Error("まとめ払い積立の nextChargeMonth がありません");
+        }
+        const { installment: _, nextChargeMonth, nextChargeDate: __, ...fields } = c;
+        return {
+          ...fields,
+          renewalYear: nextChargeMonth.year,
+          renewalMonth: nextChargeMonth.month,
+        };
+      }),
+    });
+    expect(resaved.status).toBe(200);
+    const second = ListRecurringCostsResponse.parse(resaved.body).recurringCosts;
+    expect(
+      second.map((c) =>
+        c.kind === "annual_reserve"
+          ? {
+              name: c.name,
+              renewalYear: c.renewalYear,
+              nextChargeMonth: c.nextChargeMonth,
+              nextChargeDate: c.nextChargeDate,
+            }
+          : null,
+      ),
+    ).toEqual([
+      {
+        name: "2か月ごと",
+        renewalYear: null,
+        nextChargeMonth: { year: 2027, month: 1 },
+        nextChargeDate: "2027-01-25",
+      },
+      {
+        name: "5か月ごと",
+        renewalYear: 2027,
+        nextChargeMonth: { year: 2027, month: 4 },
+        nextChargeDate: "2027-04-20",
+      },
+      {
+        name: "年払い",
+        renewalYear: null,
+        nextChargeMonth: { year: 2027, month: 6 },
+        nextChargeDate: "2027-06-15",
+      },
+      {
+        name: "隔年",
+        renewalYear: 2027,
+        nextChargeMonth: { year: 2027, month: 1 },
+        nextChargeDate: "2027-01-25",
+      },
+    ]);
   });
 
   it("送り忘れ・不明な ID・重複 ID を拒み、保存済みの一覧に手を加えない", async () => {
@@ -211,7 +377,7 @@ describe("定期支出・枠・カード・設定の HTTP API", () => {
     const changed = costs.toReversed().map((cost) => ({ ...cost, name: `${cost.name} 更新` }));
     expect(await call("PUT", recurring, { recurringCosts: changed })).toEqual({
       status: 200,
-      body: { recurringCosts: changed },
+      body: { today: "2026-12-10", recurringCosts: changed },
     });
   });
 

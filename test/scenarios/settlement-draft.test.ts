@@ -304,11 +304,19 @@ describe("精算下書きの API（ローカル D1）", () => {
 
   it("今日が引き落とし日に当たる定期支出の行を、見込みの chargesToday に並べる（Issue #122）", async () => {
     const { call, clock } = await setup();
-    const annual = (name: string, chargeDay: number, renewalMonth: number) => ({
+    const annual = (
+      name: string,
+      chargeDay: number,
+      renewalMonth: number,
+      intervalMonths = 12,
+      renewalYear: number | null = null,
+    ) => ({
       id: null,
       name,
-      annualAmount: 12_000,
+      chargeAmount: 12_000,
+      intervalMonths,
       renewalMonth,
+      renewalYear,
       archived: false,
       costGroup: "subscription",
       kind: "annual_reserve",
@@ -320,14 +328,18 @@ describe("精算下書きの API（ローカル D1）", () => {
           annual("11日の年払い", 11, 12),
           annual("31日の年払い", 31, 12),
           annual("1月更新の年払い", 11, 1),
+          annual("2か月ごとの11日", 11, 12, 2),
+          annual("隔年12月の11日", 11, 12, 24, 2026),
+          annual("来年12月の隔年", 11, 12, 24, 2025),
           { ...fixed(null, "10日の定額", 3_000), chargeDay: 10 },
           { ...fixed(null, "11日の定額", 3_000), chargeDay: 11 },
           { ...fixed(null, "12日の定額", 3_000), chargeDay: 12 },
         ],
       }),
     );
-    const [onEleventh, onLastDay, , , fixedEleventh, fixedTwelfth] = masters.recurringCosts;
-    if (!onEleventh || !onLastDay || !fixedEleventh || !fixedTwelfth)
+    const [onEleventh, onLastDay, , biMonthly, biennialNow, , , fixedEleventh, fixedTwelfth] =
+      masters.recurringCosts;
+    if (!onEleventh || !onLastDay || !biMonthly || !biennialNow || !fixedEleventh || !fixedTwelfth)
       throw new Error("マスタがありません");
     view(await call("POST", root, {}));
     view(
@@ -342,15 +354,54 @@ describe("精算下書きの API（ローカル D1）", () => {
 
     // 12 月 10 日はセットアップの日（前回の精算日に当たる）。今日の分は計算に入らないので並べない
     expect(charges(view(await call("PUT", `${root}/steps/3`, balances())))).toEqual([]);
-    // 12 月 11 日：11 日指定の 12 月更新の年払いと、11 日指定の毎月定額（1 月更新は月が違う）
+    // 12 月 11 日：12 月が引き落とし月の年払い・2か月ごと・今年の隔年と、毎月定額（1 月更新・前年基準の隔年は対象外）
     clock.set(jst("2026-12-11T08:00"));
     expect(charges(view(await call("GET", root)))).toEqual([
       { recurringCostId: onEleventh.id, name: "11日の年払い" },
+      { recurringCostId: biMonthly.id, name: "2か月ごとの11日" },
+      { recurringCostId: biennialNow.id, name: "隔年12月の11日" },
       { recurringCostId: fixedEleventh.id, name: "11日の定額" },
     ]);
     clock.set(jst("2026-12-12T08:00"));
-    expect(charges(view(await call("GET", root)))).toEqual([
-      { recurringCostId: fixedTwelfth.id, name: "12日の定額" },
+    const onTwelfth = view(await call("GET", root));
+    expect(charges(onTwelfth)).toEqual([{ recurringCostId: fixedTwelfth.id, name: "12日の定額" }]);
+    // 12月が引き落とし月のまとめ払い積立だけ recentCharges に入り、1月更新・前年基準の隔年は入らない
+    expect(onTwelfth.step3.recentCharges).toEqual([
+      {
+        recurringCostId: onEleventh.id,
+        name: "11日の年払い",
+        chargedOn: "2026-12-11",
+        amount: 12_000,
+        unreflected: false,
+      },
+      {
+        recurringCostId: biMonthly.id,
+        name: "2か月ごとの11日",
+        chargedOn: "2026-12-11",
+        amount: 12_000,
+        unreflected: false,
+      },
+      {
+        recurringCostId: biennialNow.id,
+        name: "隔年12月の11日",
+        chargedOn: "2026-12-11",
+        amount: 12_000,
+        unreflected: false,
+      },
+      {
+        recurringCostId: fixedEleventh.id,
+        name: "11日の定額",
+        chargedOn: "2026-12-11",
+        amount: 3_000,
+        unreflected: false,
+      },
+      {
+        recurringCostId: fixedTwelfth.id,
+        name: "12日の定額",
+        chargedOn: "2026-12-12",
+        amount: 3_000,
+        unreflected: false,
+      },
     ]);
     // 31 日指定は、その月の月末日（12 月は 31 日）
     clock.set(jst("2026-12-31T23:59"));

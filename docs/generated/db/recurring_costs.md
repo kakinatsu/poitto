@@ -17,7 +17,7 @@ CREATE TABLE `recurring_costs` (
 	`renewal_month` integer,
 	`charge_day` integer NOT NULL,
 	`sort_order` integer NOT NULL,
-	`archived_at` text,
+	`archived_at` text, `interval_months` integer DEFAULT 12 NOT NULL CONSTRAINT "recurring_costs_interval_months_check" CHECK(typeof("interval_months") = 'integer' AND "interval_months" BETWEEN 2 AND 60 AND ("kind" = 'annual_reserve' OR "interval_months" = 12)), `renewal_year` integer CONSTRAINT "recurring_costs_renewal_year_check" CHECK(("renewal_year" IS NULL AND "interval_months" IN (2, 3, 4, 6, 12)) OR ("renewal_year" IS NOT NULL AND "kind" = 'annual_reserve' AND "interval_months" NOT IN (2, 3, 4, 6, 12) AND typeof("renewal_year") = 'integer' AND "renewal_year" BETWEEN 1900 AND 9999)),
 	CONSTRAINT "recurring_costs_name_check" CHECK(length(CAST(trim("recurring_costs"."name") AS BLOB)) > 0),
 	CONSTRAINT "recurring_costs_group_check" CHECK("recurring_costs"."cost_group" IN ('living','subscription','debt_minimum','other')),
 	CONSTRAINT "recurring_costs_kind_check" CHECK("recurring_costs"."kind" IN ('fixed','annual_reserve','variable','occasional')),
@@ -39,18 +39,22 @@ CREATE TABLE `recurring_costs` (
 | id | INTEGER |  | false | [settlement_cost_lines](settlement_cost_lines.md) [settlement_unreflected_costs](settlement_unreflected_costs.md) |  |  |
 | name | TEXT |  | false |  |  | 名称（例：家賃・電気代・借入最低返済） |
 | cost_group | TEXT |  | false |  |  | 区分（生活費／サブスク／最低返済／その他）［要件 §5.4、仮定 A3］ |
-| kind | TEXT |  | false |  |  | 発生パターン（毎月定額／年払い積立／毎月変動／不定期）［要件 §4 用語］ |
-| amount | INTEGER |  | true |  |  | 基準額。fixed は 1 サイクルあたり、annual_reserve は年額、variable・occasional は任意の目安額 |
-| renewal_month | INTEGER |  | true |  |  | annual_reserve のときの更新月 |
-| charge_day | INTEGER |  | false |  |  | 引き落とし日（月の日）。年払いは更新月のこの日［要件 §4 用語・§5.4］ |
+| kind | TEXT |  | false |  |  | 発生パターン（毎月定額／まとめ払い積立／毎月変動／不定期）［要件 §4 用語］ |
+| amount | INTEGER |  | true |  |  | 基準額。fixed は 1 サイクルあたり、annual_reserve は 1 回の額、variable・occasional は任意の目安額 |
+| renewal_month | INTEGER |  | true |  |  | annual_reserve のときの基準となる引き落とし月 |
+| charge_day | INTEGER |  | false |  |  | 引き落とし日（月の日）。まとめ払い積立は引き落とし月のこの日［要件 §4 用語・§5.4］ |
 | sort_order | INTEGER |  | false |  |  | 表示順 |
 | archived_at | TEXT |  | true |  |  | 完済・解約したときにアーカイブした時刻［要件 §5.4］ |
+| interval_months | INTEGER | 12 | false |  |  | まとめ払い積立の引き落とし間隔（2〜60 か月ごと）。annual_reserve 以外は 12 固定 |
+| renewal_year | INTEGER |  | true |  |  | annual_reserve のときの基準となる引き落とし年。interval_months が 12 の約数なら NULL |
 
 ## Constraints
 
 | Name | Type | Definition |
 | ---- | ---- | ---------- |
 | id | PRIMARY KEY | PRIMARY KEY (id) |
+| - | CHECK | CHECK(typeof("interval_months") = 'integer' AND "interval_months" BETWEEN 2 AND 60 AND ("kind" = 'annual_reserve' OR "interval_months" = 12)) |
+| - | CHECK | CHECK(("renewal_year" IS NULL AND "interval_months" IN (2, 3, 4, 6, 12)) OR ("renewal_year" IS NOT NULL AND "kind" = 'annual_reserve' AND "interval_months" NOT IN (2, 3, 4, 6, 12) AND typeof("renewal_year") = 'integer' AND "renewal_year" BETWEEN 1900 AND 9999)) |
 | - | CHECK | CHECK(length(CAST(trim("recurring_costs"."name") AS BLOB)) > 0) |
 | - | CHECK | CHECK("recurring_costs"."cost_group" IN ('living','subscription','debt_minimum','other')) |
 | - | CHECK | CHECK("recurring_costs"."kind" IN ('fixed','annual_reserve','variable','occasional')) |
@@ -77,6 +81,8 @@ erDiagram
   INTEGER charge_day
   INTEGER sort_order
   TEXT archived_at
+  INTEGER interval_months
+  INTEGER renewal_year
 }
 "settlement_cost_lines" {
   INTEGER id
@@ -93,6 +99,8 @@ erDiagram
   INTEGER confirmed
   INTEGER edited
   INTEGER sort_order
+  INTEGER interval_months
+  INTEGER renewal_year
 }
 "settlement_unreflected_costs" {
   INTEGER settlement_id PK

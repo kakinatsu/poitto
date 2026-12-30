@@ -58,6 +58,7 @@ export const RecurringCostsScreen = ({ mode, onNavigate, onNotSetUp }: Props) =>
       bannerReload={costs.bannerReload}
       savedNotice={costs.savedNotice}
       editor={costs.editor}
+      todayYear={costs.todayYear}
       discardConfirmOpen={costs.discardConfirmOpen}
       onRequestBack={() => costs.requestExit(() => onNavigate("/settings/plan"))}
       onOpenExport={() => onNavigate("/settings/recurring-costs/export")}
@@ -72,7 +73,10 @@ export const RecurringCostsScreen = ({ mode, onNavigate, onNotSetUp }: Props) =>
       onChangeChargeDayText={costs.setEditorChargeDayText}
       onChangeKind={costs.setEditorKind}
       onChangeAmountText={costs.setEditorAmountText}
-      onChangeAnnualAmountText={costs.setEditorAnnualAmountText}
+      onChangeChargeAmountText={costs.setEditorChargeAmountText}
+      onChangeIntervalPreset={costs.setEditorIntervalPreset}
+      onChangeCustomIntervalText={costs.setEditorCustomIntervalText}
+      onChangeRenewalYear={costs.setEditorRenewalYear}
       onChangeRenewalMonth={costs.setEditorRenewalMonth}
       onChangeReferenceAmountText={costs.setEditorReferenceAmountText}
       onApplyEditor={() => {

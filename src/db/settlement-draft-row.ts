@@ -1,4 +1,3 @@
-import { Month } from "../domain/calendar/month";
 import { DayOfMonth } from "../domain/calendar/payday";
 import type { BoundedYen } from "../domain/money/yen";
 import type { CostLine, RecurringCostRef } from "../domain/recurring-cost/cost-line";
@@ -14,6 +13,7 @@ import {
   readOptionalText,
   readPositiveAmount,
   readPositiveInputAmount,
+  readReserveSchedule,
   readText,
   valid,
 } from "./column-codec";
@@ -173,14 +173,11 @@ const readCostRef = (row: LineRow): RecurringCostRef => {
       kind: "annual_reserve",
       costGroup: row.costGroup,
       chargeDay,
-      renewalMonth: valid(
-        Month.of(row.renewalMonth ?? Number.NaN),
-        "settlement_cost_lines.renewal_month",
-      ),
-      annualAmount: readPositiveInputAmount(
+      chargeAmount: readPositiveInputAmount(
         row.annualAmount ?? Number.NaN,
         "settlement_cost_lines.annual_amount",
       ),
+      schedule: readReserveSchedule(row, "settlement_cost_lines"),
     };
   }
   return {
@@ -204,6 +201,8 @@ export const writeCostLines = (lines: readonly CostLine[]): string =>
           chargeDay: line.source.chargeDay,
           renewalMonth: null,
           annualAmount: null,
+          intervalMonths: 12,
+          renewalYear: null,
           name: line.name,
           amount: null,
           confirmed: 0,
@@ -219,6 +218,8 @@ export const writeCostLines = (lines: readonly CostLine[]): string =>
           chargeDay: null,
           renewalMonth: null,
           annualAmount: null,
+          intervalMonths: 12,
+          renewalYear: null,
           name: line.name,
           amount: line.amount,
           confirmed: 1,
@@ -232,8 +233,10 @@ export const writeCostLines = (lines: readonly CostLine[]): string =>
         ruleKind: s.kind,
         costGroup: s.costGroup,
         chargeDay: s.chargeDay,
-        renewalMonth: s.kind === "annual_reserve" ? s.renewalMonth : null,
-        annualAmount: s.kind === "annual_reserve" ? s.annualAmount : null,
+        renewalMonth: s.kind === "annual_reserve" ? s.schedule.renewalMonth : null,
+        annualAmount: s.kind === "annual_reserve" ? s.chargeAmount : null,
+        intervalMonths: s.kind === "annual_reserve" ? s.schedule.intervalMonths : 12,
+        renewalYear: s.kind === "annual_reserve" ? s.schedule.renewalYear : null,
         name: line.name,
         amount: line.amount,
         confirmed: 1,

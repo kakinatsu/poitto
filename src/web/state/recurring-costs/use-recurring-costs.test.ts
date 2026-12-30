@@ -11,6 +11,8 @@ afterEach(() => {
 const requestUrl = (input: RequestInfo | URL): string =>
   typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
 
+const TODAY = "2026-12-10";
+
 const sampleCosts = [
   {
     id: 1,
@@ -28,9 +30,13 @@ const sampleCosts = [
     chargeDay: 25,
     archived: false,
     kind: "annual_reserve" as const,
-    annualAmount: 5000,
+    chargeAmount: 5000,
+    intervalMonths: 12,
     renewalMonth: 11,
+    renewalYear: null,
     installment: 417,
+    nextChargeMonth: { year: 2027, month: 11 },
+    nextChargeDate: "2027-11-25",
   },
   {
     id: 3,
@@ -53,12 +59,13 @@ const sampleCosts = [
 ];
 
 describe("useRecurringCosts（定期支出マスタの状態管理）", () => {
-  it("一覧を読み込み、4 種類の追加・検証・年額変更時の積立額リセット・並び替え・アーカイブ/復元・保存を行う", async () => {
+  it("一覧を読み込み、4 種類の追加・検証・間隔/金額/予定変更時のリセット・並び替え・アーカイブ/復元・保存を行う", async () => {
     const fetchMock = vi.fn<typeof fetch>((input, init) => {
       const url = requestUrl(input);
       if (url.endsWith("/api/recurring-costs") && init?.method === "PUT") {
         return Promise.resolve(
           Response.json({
+            today: TODAY,
             recurringCosts: [
               sampleCosts[1],
               {
@@ -77,9 +84,13 @@ describe("useRecurringCosts（定期支出マスタの状態管理）", () => {
                 chargeDay: 25,
                 archived: false,
                 kind: "annual_reserve",
-                annualAmount: 12_000,
+                chargeAmount: 12_000,
+                intervalMonths: 5,
                 renewalMonth: 4,
-                installment: 1000,
+                renewalYear: 2027,
+                installment: 2400,
+                nextChargeMonth: { year: 2027, month: 4 },
+                nextChargeDate: "2027-04-25",
               },
               { ...sampleCosts[0], archived: true },
               sampleCosts[3],
@@ -87,7 +98,7 @@ describe("useRecurringCosts（定期支出マスタの状態管理）", () => {
           }),
         );
       }
-      return Promise.resolve(Response.json({ recurringCosts: sampleCosts }));
+      return Promise.resolve(Response.json({ today: TODAY, recurringCosts: sampleCosts }));
     });
     vi.stubGlobal("fetch", fetchMock);
     const onSaved = vi.fn();
@@ -96,43 +107,67 @@ describe("useRecurringCosts（定期支出マスタの状態管理）", () => {
       useRecurringCosts({ onNotSetUp: () => Promise.resolve(), onSaved }),
     );
     await waitFor(() => expect(result.current.phase).toBe("ready"));
+    expect(result.current.todayYear).toBe(2026);
     expect(result.current.activeItems).toHaveLength(3);
     expect(result.current.archivedItems).toHaveLength(1);
     expect(result.current.dirty).toBe(false);
 
-    // 年払いの項目名と引き落とし日だけ変更しても年額を変えなければサーバーの installment を維持
+    // 初期値はサーバーが返した nextChargeMonth（2027年11月）
+    expect(result.current.activeItems[1]?.renewalYear).toBe(2027);
+    expect(result.current.activeItems[1]?.renewalMonth).toBe(11);
+    expect(result.current.activeItems[1]?.nextChargeDate).toBe("2027-11-25");
+
+    // 項目名と引き落とし日だけ変更しても金額・間隔を変えなければ installment を維持、引き落とし日変更で nextChargeDate はリセット
     act(() => result.current.openEdit("existing-2"));
     act(() => result.current.setEditorName("年払いクラウド改"));
     act(() => result.current.setEditorChargeDayText("27日"));
     act(() => expect(result.current.applyEditor()).toBe(true));
     expect(result.current.activeItems[1]?.installment).toBe(417);
+    expect(result.current.activeItems[1]?.nextChargeDate).toBeNull();
     expect(result.current.activeItems[1]?.chargeDay).toBe(27);
 
-    // 年額を変更すると installment は未計算（null）に戻す
+    // 間隔を変更すると installment と nextChargeDate をリセット
     act(() => result.current.openEdit("existing-2"));
-    act(() => result.current.setEditorAnnualAmountText("6000"));
+    act(() => result.current.setEditorIntervalPreset(6));
     act(() => expect(result.current.applyEditor()).toBe(true));
+    expect(result.current.activeItems[1]?.intervalMonths).toBe(6);
+    expect(result.current.activeItems[1]?.installment).toBeNull();
+    expect(result.current.activeItems[1]?.nextChargeDate).toBeNull();
+
+    // 金額を変更しても installment を未計算に戻す
+    act(() => result.current.openEdit("existing-2"));
+    act(() => result.current.setEditorIntervalPreset(12));
+    act(() => result.current.setEditorChargeAmountText("6000"));
+    act(() => expect(result.current.applyEditor()).toBe(true));
+    expect(result.current.activeItems[1]?.chargeAmount).toBe(6000);
     expect(result.current.activeItems[1]?.installment).toBeNull();
 
-    // 追加検証：51 文字拒否・年額 0 円拒否・引き落とし日未入力/範囲外拒否
+    // 追加検証：51 文字拒否・1 回の額 0 円拒否・任意間隔 1/61 拒否・引き落とし日未入力/範囲外拒否
     act(() => result.current.openAdd());
+    expect(result.current.editor?.renewalYear).toBe(2026);
+    expect(result.current.editor?.renewalMonth).toBe(12);
     act(() => result.current.setEditorName("あ".repeat(51)));
     act(() => result.current.setEditorKind("annual_reserve"));
-    act(() => result.current.setEditorAnnualAmountText("0"));
+    act(() => result.current.setEditorChargeAmountText("0"));
+    act(() => result.current.setEditorIntervalPreset("custom"));
+    act(() => result.current.setEditorCustomIntervalText("1"));
     act(() => expect(result.current.applyEditor()).toBe(false));
     expect(result.current.editor?.nameError).toContain("1〜50 文字");
-    expect(result.current.editor?.annualAmountError).toContain("1 円以上");
+    expect(result.current.editor?.chargeAmountError).toContain("1 円以上");
+    expect(result.current.editor?.intervalMonthsError).toContain("2〜60");
     expect(result.current.editor?.chargeDayError).toContain("1〜31");
 
+    act(() => result.current.setEditorCustomIntervalText("61"));
     act(() => result.current.setEditorChargeDayText("0"));
     act(() => expect(result.current.applyEditor()).toBe(false));
+    expect(result.current.editor?.intervalMonthsError).toContain("2〜60");
     expect(result.current.editor?.chargeDayError).toContain("1〜31");
 
     act(() => result.current.setEditorChargeDayText("32"));
     act(() => expect(result.current.applyEditor()).toBe(false));
     expect(result.current.editor?.chargeDayError).toContain("1〜31");
 
-    // 不定期（目安なし）と 50 文字の年払いを追加
+    // 不定期（目安なし）と 50 文字の 5 か月ごとまとめ払い積立を追加
     act(() => result.current.setEditorKind("occasional"));
     act(() => result.current.setEditorName("水道代"));
     act(() => result.current.setEditorCostGroup("other"));
@@ -145,7 +180,10 @@ describe("useRecurringCosts（定期支出マスタの状態管理）", () => {
     act(() => result.current.setEditorCostGroup("debt_minimum"));
     act(() => result.current.setEditorChargeDayText("15"));
     act(() => result.current.setEditorKind("annual_reserve"));
-    act(() => result.current.setEditorAnnualAmountText("12,000"));
+    act(() => result.current.setEditorChargeAmountText("12,000"));
+    act(() => result.current.setEditorIntervalPreset("custom"));
+    act(() => result.current.setEditorCustomIntervalText("5か月ごと"));
+    act(() => result.current.setEditorRenewalYear(2027));
     act(() => result.current.setEditorRenewalMonth(4));
     act(() => expect(result.current.applyEditor()).toBe(true));
 
@@ -178,10 +216,23 @@ describe("useRecurringCosts（定期支出マスタの状態管理）", () => {
     expect(sent.recurringCosts.find((item) => item.id === 1)?.archived).toBe(true);
     expect(sent.recurringCosts.find((item) => item.id === 2)?.chargeDay).toBe(27);
     expect(sent.recurringCosts.find((item) => item.name === "水道代")?.chargeDay).toBe(27);
-    expect(sent.recurringCosts.find((item) => item.name === "あ".repeat(50))?.chargeDay).toBe(15);
+    expect(sent.recurringCosts.find((item) => item.name === "あ".repeat(50))).toMatchObject({
+      kind: "annual_reserve",
+      chargeAmount: 12_000,
+      intervalMonths: 5,
+      renewalYear: 2027,
+      renewalMonth: 4,
+      chargeDay: 15,
+    });
     expect(result.current.dirty).toBe(false);
     expect(result.current.savedNotice).toBe("定期支出を保存しました");
     expect(onSaved).toHaveBeenCalledTimes(1);
+
+    // 任意間隔（5か月ごと）を編集で開いたときもカスタム入力に 5 が入る
+    act(() => result.current.openEdit("existing-6"));
+    expect(result.current.editor?.intervalPreset).toBe("custom");
+    expect(result.current.editor?.customIntervalText).toBe("5");
+    expect(result.current.editor?.originalNextChargeDate).toBe("2027-04-25");
   });
 
   it("AboveTotalLimit・409 競合・NotSetUp・通信不可・未保存破棄ダイアログを正しく扱う", async () => {
@@ -208,7 +259,7 @@ describe("useRecurringCosts（定期支出マスタの状態管理）", () => {
           }
           return Promise.reject(new Error("offline"));
         }
-        return Promise.resolve(Response.json({ recurringCosts: sampleCosts }));
+        return Promise.resolve(Response.json({ today: TODAY, recurringCosts: sampleCosts }));
       }),
     );
 

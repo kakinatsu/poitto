@@ -22,7 +22,7 @@ CREATE TABLE `settlement_cost_lines` (
 	`amount` integer,
 	`confirmed` integer NOT NULL,
 	`edited` integer DEFAULT 0 NOT NULL,
-	`sort_order` integer NOT NULL,
+	`sort_order` integer NOT NULL, `interval_months` integer DEFAULT 12 NOT NULL CONSTRAINT "settlement_cost_lines_interval_months_check" CHECK(typeof("interval_months") = 'integer' AND "interval_months" BETWEEN 2 AND 60 AND ("rule_kind" IS 'annual_reserve' OR "interval_months" = 12)), `renewal_year` integer CONSTRAINT "settlement_cost_lines_renewal_year_check" CHECK(("renewal_year" IS NULL AND "interval_months" IN (2, 3, 4, 6, 12)) OR ("renewal_year" IS NOT NULL AND "rule_kind" IS 'annual_reserve' AND "interval_months" NOT IN (2, 3, 4, 6, 12) AND typeof("renewal_year") = 'integer' AND "renewal_year" BETWEEN 1900 AND 9999)),
 	FOREIGN KEY (`settlement_id`) REFERENCES `settlements`(`id`) ON UPDATE no action ON DELETE restrict,
 	FOREIGN KEY (`recurring_cost_id`) REFERENCES `recurring_costs`(`id`) ON UPDATE no action ON DELETE restrict,
 	CONSTRAINT "settlement_cost_lines_source_check" CHECK("settlement_cost_lines"."source" IN ('recurring_cost','adhoc')),
@@ -63,12 +63,14 @@ CREATE TABLE `settlement_cost_lines` (
 | cost_group | TEXT |  | true |  |  | 区分の写し |
 | name | TEXT |  | false |  |  | 名称の写し |
 | charge_day | INTEGER |  | true |  |  | 引き落とし日の写し。adhoc は NULL |
-| renewal_month | INTEGER |  | true |  |  | 更新月の写し。annual_reserve のときだけ非 NULL |
-| annual_amount | INTEGER |  | true |  |  | 年額の写し。annual_reserve のときだけ非 NULL |
+| renewal_month | INTEGER |  | true |  |  | 基準となる引き落とし月の写し。annual_reserve のときだけ非 NULL |
+| annual_amount | INTEGER |  | true |  |  | 1 回の額の写し。annual_reserve のときだけ非 NULL |
 | amount | INTEGER |  | true |  |  | このサイクルの実績額。未確定の variable は NULL |
 | confirmed | INTEGER |  | false |  |  | 確定済みか（0／1）［要件 §5.3-2］ |
 | edited | INTEGER | 0 | false |  |  | 利用者が金額を手で上書き・入力したか（0／1）。下書きの再開時にマスタの変更を反映するかの判定に使う［要件 §5.3］ |
 | sort_order | INTEGER |  | false |  |  | 表示順 |
+| interval_months | INTEGER | 12 | false |  |  | 引き落とし間隔（2〜60 か月ごと）の写し。annual_reserve 以外は 12 固定 |
+| renewal_year | INTEGER |  | true |  |  | 基準となる引き落とし年の写し。interval_months が 12 の約数なら NULL |
 
 ## Constraints
 
@@ -77,6 +79,8 @@ CREATE TABLE `settlement_cost_lines` (
 | id | PRIMARY KEY | PRIMARY KEY (id) |
 | - (Foreign key ID: 0) | FOREIGN KEY | FOREIGN KEY (recurring_cost_id) REFERENCES recurring_costs (id) ON UPDATE NO ACTION ON DELETE RESTRICT MATCH NONE |
 | - (Foreign key ID: 1) | FOREIGN KEY | FOREIGN KEY (settlement_id) REFERENCES settlements (id) ON UPDATE NO ACTION ON DELETE RESTRICT MATCH NONE |
+| - | CHECK | CHECK(typeof("interval_months") = 'integer' AND "interval_months" BETWEEN 2 AND 60 AND ("rule_kind" IS 'annual_reserve' OR "interval_months" = 12)) |
+| - | CHECK | CHECK(("renewal_year" IS NULL AND "interval_months" IN (2, 3, 4, 6, 12)) OR ("renewal_year" IS NOT NULL AND "rule_kind" IS 'annual_reserve' AND "interval_months" NOT IN (2, 3, 4, 6, 12) AND typeof("renewal_year") = 'integer' AND "renewal_year" BETWEEN 1900 AND 9999)) |
 | - | CHECK | CHECK("settlement_cost_lines"."source" IN ('recurring_cost','adhoc')) |
 | - | CHECK | CHECK(("settlement_cost_lines"."source" = 'recurring_cost' AND "settlement_cost_lines"."recurring_cost_id" IS NOT NULL AND "settlement_cost_lines"."rule_kind" IS NOT NULL AND "settlement_cost_lines"."rule_kind" IN ('fixed','annual_reserve','variable','occasional') AND "settlement_cost_lines"."cost_group" IS NOT NULL AND "settlement_cost_lines"."cost_group" IN ('living','subscription','debt_minimum','other') AND "settlement_cost_lines"."charge_day" IS NOT NULL AND typeof("settlement_cost_lines"."charge_day") = 'integer' AND "settlement_cost_lines"."charge_day" BETWEEN 1 AND 31) OR ("settlement_cost_lines"."source" = 'adhoc' AND "settlement_cost_lines"."recurring_cost_id" IS NULL AND "settlement_cost_lines"."rule_kind" IS NULL AND "settlement_cost_lines"."cost_group" IS NULL AND "settlement_cost_lines"."charge_day" IS NULL)) |
 | - | CHECK | CHECK(("settlement_cost_lines"."rule_kind" IS 'annual_reserve' AND "settlement_cost_lines"."renewal_month" IS NOT NULL AND typeof("settlement_cost_lines"."renewal_month") = 'integer' AND "settlement_cost_lines"."renewal_month" BETWEEN 1 AND 12 AND "settlement_cost_lines"."annual_amount" IS NOT NULL AND typeof("settlement_cost_lines"."annual_amount") = 'integer' AND "settlement_cost_lines"."annual_amount" BETWEEN 1 AND 100000000) OR ("settlement_cost_lines"."rule_kind" IS NOT 'annual_reserve' AND "settlement_cost_lines"."renewal_month" IS NULL AND "settlement_cost_lines"."annual_amount" IS NULL)) |
@@ -115,6 +119,8 @@ erDiagram
   INTEGER confirmed
   INTEGER edited
   INTEGER sort_order
+  INTEGER interval_months
+  INTEGER renewal_year
 }
 "settlements" {
   INTEGER id
@@ -151,6 +157,8 @@ erDiagram
   INTEGER charge_day
   INTEGER sort_order
   TEXT archived_at
+  INTEGER interval_months
+  INTEGER renewal_year
 }
 ```
 

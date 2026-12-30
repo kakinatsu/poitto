@@ -11,7 +11,7 @@ import {
   UpdateRecurringCostsResponse,
 } from "../../../contract/recurring-cost";
 import { NAME_MAX_LENGTH } from "../../../contract/text";
-import { parseDayOfMonth } from "../../format/date";
+import { isoDateYearMonth, parseDayOfMonth, parseIntervalMonths } from "../../format/date";
 import { parseYen } from "../../format/yen";
 import { api } from "../api-client";
 import { call } from "../call";
@@ -22,6 +22,16 @@ import { useDiscardConfirm } from "../use-discard-confirm";
 export type CostGroupOption = CostGroup;
 export type RecurringCostKindOption = RecurringCostKind;
 
+const PRESET_INTERVALS = [2, 3, 4, 6, 12, 24] as const;
+type PresetInterval = (typeof PRESET_INTERVALS)[number];
+export type IntervalPreset = PresetInterval | "custom";
+
+const isPresetInterval = (months: number): months is PresetInterval =>
+  PRESET_INTERVALS.some((preset) => preset === months);
+
+const toIntervalPreset = (months: number): IntervalPreset =>
+  isPresetInterval(months) ? months : "custom";
+
 export type RecurringCostDraftItem = {
   readonly key: string;
   readonly id: number | null;
@@ -31,10 +41,14 @@ export type RecurringCostDraftItem = {
   readonly chargeDay: number;
   readonly kind: RecurringCostKindOption;
   readonly amount: number;
-  readonly annualAmount: number;
+  readonly chargeAmount: number;
+  readonly intervalMonths: number;
+  readonly renewalYear: number;
   readonly renewalMonth: number;
-  /** サーバーから受け取った年払い月割り積立額。新規追加や年額変更後は null（画面で計算しない：ui-design §7.2） */
+  /** サーバーから受け取ったまとめ払い積立の月割り積立額。新規追加や金額・間隔変更後は null（画面で確定計算しない：ui-design §7.2） */
   readonly installment: number | null;
+  /** サーバーから受け取った次回引き落とし日（YYYY-MM-DD）。新規追加や予定変更後は null */
+  readonly nextChargeDate: string | null;
   readonly referenceAmount: number | null;
 };
 
@@ -46,20 +60,32 @@ export type RecurringCostEditorState = {
   readonly chargeDayText: string;
   readonly kind: RecurringCostKindOption;
   readonly amountText: string;
-  readonly annualAmountText: string;
+  readonly chargeAmountText: string;
+  readonly intervalPreset: IntervalPreset;
+  readonly customIntervalText: string;
+  readonly renewalYear: number;
   readonly renewalMonth: number;
   readonly referenceAmountText: string;
-  readonly originalAnnualAmount: number | null;
+  readonly originalChargeAmount: number | null;
+  readonly originalIntervalMonths: number | null;
   readonly originalInstallment: number | null;
+  readonly originalRenewalYear: number | null;
+  readonly originalRenewalMonth: number | null;
+  readonly originalChargeDay: number | null;
+  readonly originalNextChargeDate: string | null;
   readonly nameError: string | null;
   readonly chargeDayError: string | null;
   readonly amountError: string | null;
-  readonly annualAmountError: string | null;
+  readonly chargeAmountError: string | null;
+  readonly intervalMonthsError: string | null;
+  readonly renewalYearError: string | null;
   readonly renewalMonthError: string | null;
   readonly referenceAmountError: string | null;
 };
 
-const toDraftItem = (cost: RecurringCost): RecurringCostDraftItem => {
+type YearMonth = { readonly year: number; readonly month: number };
+
+const toDraftItem = (cost: RecurringCost, todayYm: YearMonth): RecurringCostDraftItem => {
   const base = {
     key: `existing-${cost.id}`,
     id: cost.id,
@@ -74,9 +100,12 @@ const toDraftItem = (cost: RecurringCost): RecurringCostDraftItem => {
         ...base,
         kind: "fixed",
         amount: cost.amount,
-        annualAmount: 0,
-        renewalMonth: 1,
+        chargeAmount: 0,
+        intervalMonths: 12,
+        renewalYear: todayYm.year,
+        renewalMonth: todayYm.month,
         installment: null,
+        nextChargeDate: null,
         referenceAmount: null,
       };
     case "annual_reserve":
@@ -84,9 +113,12 @@ const toDraftItem = (cost: RecurringCost): RecurringCostDraftItem => {
         ...base,
         kind: "annual_reserve",
         amount: 0,
-        annualAmount: cost.annualAmount,
-        renewalMonth: cost.renewalMonth,
+        chargeAmount: cost.chargeAmount,
+        intervalMonths: cost.intervalMonths,
+        renewalYear: cost.nextChargeMonth?.year ?? cost.renewalYear ?? todayYm.year,
+        renewalMonth: cost.nextChargeMonth?.month ?? cost.renewalMonth,
         installment: cost.installment,
+        nextChargeDate: cost.nextChargeDate,
         referenceAmount: null,
       };
     case "variable":
@@ -95,9 +127,12 @@ const toDraftItem = (cost: RecurringCost): RecurringCostDraftItem => {
         ...base,
         kind: cost.kind,
         amount: 0,
-        annualAmount: 0,
-        renewalMonth: 1,
+        chargeAmount: 0,
+        intervalMonths: 12,
+        renewalYear: todayYm.year,
+        renewalMonth: todayYm.month,
         installment: null,
+        nextChargeDate: null,
         referenceAmount: cost.referenceAmount,
       };
   }
@@ -121,8 +156,10 @@ const toRequestItem = (
       return {
         ...common,
         kind: "annual_reserve",
-        annualAmount: item.annualAmount,
+        chargeAmount: item.chargeAmount,
+        intervalMonths: item.intervalMonths,
         renewalMonth: item.renewalMonth,
+        renewalYear: item.renewalYear,
       };
     case "variable":
       return { ...common, kind: "variable", referenceAmount: item.referenceAmount };
@@ -149,6 +186,7 @@ export const useRecurringCosts = ({
   const [loadError, setLoadError] = useState<string | null>(null);
   const [unavailableOverlay, setUnavailableOverlay] = useState<string | null>(null);
 
+  const [todayYearMonth, setTodayYearMonth] = useState<YearMonth>({ year: 2026, month: 1 });
   const [activeItems, setActiveItems] = useState<readonly RecurringCostDraftItem[]>([]);
   const [archivedItems, setArchivedItems] = useState<readonly RecurringCostDraftItem[]>([]);
   const [dirty, setDirty] = useState(false);
@@ -166,8 +204,10 @@ export const useRecurringCosts = ({
   const onSavedRef = useRef(onSaved);
   onSavedRef.current = onSaved;
 
-  const applyServerList = (list: readonly RecurringCost[]) => {
-    const drafts = list.map(toDraftItem);
+  const applyServerList = (response: ListRecurringCostsResponse) => {
+    const todayYm = isoDateYearMonth(response.today);
+    const drafts = response.recurringCosts.map((cost) => toDraftItem(cost, todayYm));
+    setTodayYearMonth(todayYm);
     setActiveItems(drafts.filter((item) => !item.wasArchived));
     setArchivedItems(drafts.filter((item) => item.wasArchived));
     setDirty(false);
@@ -186,7 +226,7 @@ export const useRecurringCosts = ({
       return;
     }
     if (result.kind === "ok") {
-      applyServerList(result.value.recurringCosts);
+      applyServerList(result.value);
       setPhase("ready");
       return;
     }
@@ -220,15 +260,25 @@ export const useRecurringCosts = ({
       chargeDayText: "",
       kind: "fixed",
       amountText: "",
-      annualAmountText: "",
-      renewalMonth: 1,
+      chargeAmountText: "",
+      intervalPreset: 12,
+      customIntervalText: "",
+      renewalYear: todayYearMonth.year,
+      renewalMonth: todayYearMonth.month,
       referenceAmountText: "",
-      originalAnnualAmount: null,
+      originalChargeAmount: null,
+      originalIntervalMonths: null,
       originalInstallment: null,
+      originalRenewalYear: null,
+      originalRenewalMonth: null,
+      originalChargeDay: null,
+      originalNextChargeDate: null,
       nameError: null,
       chargeDayError: null,
       amountError: null,
-      annualAmountError: null,
+      chargeAmountError: null,
+      intervalMonthsError: null,
+      renewalYearError: null,
       renewalMonthError: null,
       referenceAmountError: null,
     });
@@ -239,6 +289,8 @@ export const useRecurringCosts = ({
     if (item === undefined) {
       return;
     }
+    const isReserve = item.kind === "annual_reserve";
+    const preset = isReserve ? toIntervalPreset(item.intervalMonths) : 12;
     setSavedNotice(null);
     setEditor({
       mode: "edit",
@@ -248,18 +300,28 @@ export const useRecurringCosts = ({
       chargeDayText: String(item.chargeDay),
       kind: item.kind,
       amountText: item.kind === "fixed" ? String(item.amount) : "",
-      annualAmountText: item.kind === "annual_reserve" ? String(item.annualAmount) : "",
-      renewalMonth: item.kind === "annual_reserve" ? item.renewalMonth : 1,
+      chargeAmountText: isReserve ? String(item.chargeAmount) : "",
+      intervalPreset: preset,
+      customIntervalText: isReserve && preset === "custom" ? String(item.intervalMonths) : "",
+      renewalYear: isReserve ? item.renewalYear : todayYearMonth.year,
+      renewalMonth: isReserve ? item.renewalMonth : todayYearMonth.month,
       referenceAmountText:
         (item.kind === "variable" || item.kind === "occasional") && item.referenceAmount !== null
           ? String(item.referenceAmount)
           : "",
-      originalAnnualAmount: item.kind === "annual_reserve" ? item.annualAmount : null,
-      originalInstallment: item.kind === "annual_reserve" ? item.installment : null,
+      originalChargeAmount: isReserve ? item.chargeAmount : null,
+      originalIntervalMonths: isReserve ? item.intervalMonths : null,
+      originalInstallment: isReserve ? item.installment : null,
+      originalRenewalYear: isReserve ? item.renewalYear : null,
+      originalRenewalMonth: isReserve ? item.renewalMonth : null,
+      originalChargeDay: isReserve ? item.chargeDay : null,
+      originalNextChargeDate: isReserve ? item.nextChargeDate : null,
       nameError: null,
       chargeDayError: null,
       amountError: null,
-      annualAmountError: null,
+      chargeAmountError: null,
+      intervalMonthsError: null,
+      renewalYearError: null,
       renewalMonthError: null,
       referenceAmountError: null,
     });
@@ -285,14 +347,19 @@ export const useRecurringCosts = ({
       chargeDay === null ? "引き落とし日は 1〜31 の整数で入れてください（例：27）。" : null;
 
     let amountError: string | null = null;
-    let annualAmountError: string | null = null;
+    let chargeAmountError: string | null = null;
+    let intervalMonthsError: string | null = null;
+    let renewalYearError: string | null = null;
     let renewalMonthError: string | null = null;
     let referenceAmountError: string | null = null;
 
     let amount = 0;
-    let annualAmount = 0;
-    let renewalMonth = 1;
+    let chargeAmount = 0;
+    let intervalMonths = 12;
+    let renewalYear = todayYearMonth.year;
+    let renewalMonth = todayYearMonth.month;
     let installment: number | null = null;
+    let nextChargeDate: string | null = null;
     let referenceAmount: number | null = null;
 
     switch (editor.kind) {
@@ -306,24 +373,59 @@ export const useRecurringCosts = ({
         break;
       }
       case "annual_reserve": {
-        const parsedAnnual = readBoundedYen(editor.annualAmountText, 1);
-        if (parsedAnnual === null) {
-          annualAmountError = "年額は 1 円以上 1 億円以下の整数で入れてください（例：12,000）。";
+        const parsedCharge = readBoundedYen(editor.chargeAmountText, 1);
+        if (parsedCharge === null) {
+          chargeAmountError = "1回の額は 1 円以上 1 億円以下の整数で入れてください（例：12,000）。";
         } else {
-          annualAmount = parsedAnnual;
-          installment =
-            editor.originalAnnualAmount !== null && editor.originalAnnualAmount === annualAmount
-              ? editor.originalInstallment
-              : null;
+          chargeAmount = parsedCharge;
+        }
+        const parsedInterval =
+          editor.intervalPreset === "custom"
+            ? parseIntervalMonths(editor.customIntervalText)
+            : editor.intervalPreset;
+        if (parsedInterval === null) {
+          intervalMonthsError = "間隔は 2〜60 の整数で入れてください（例：5）。";
+        } else {
+          intervalMonths = parsedInterval;
+        }
+        if (
+          !Number.isInteger(editor.renewalYear) ||
+          editor.renewalYear < 1900 ||
+          editor.renewalYear > 9999
+        ) {
+          renewalYearError = "年は 1900〜9999 年から選んでください。";
+        } else {
+          renewalYear = editor.renewalYear;
         }
         if (
           !Number.isInteger(editor.renewalMonth) ||
           editor.renewalMonth < 1 ||
           editor.renewalMonth > 12
         ) {
-          renewalMonthError = "更新月は 1〜12 月から選んでください。";
+          renewalMonthError = "月は 1〜12 月から選んでください。";
         } else {
           renewalMonth = editor.renewalMonth;
+        }
+        if (parsedCharge !== null && parsedInterval !== null) {
+          installment =
+            editor.originalChargeAmount === chargeAmount &&
+            editor.originalIntervalMonths === intervalMonths
+              ? editor.originalInstallment
+              : null;
+        }
+        if (
+          parsedInterval !== null &&
+          renewalYearError === null &&
+          renewalMonthError === null &&
+          chargeDay !== null
+        ) {
+          nextChargeDate =
+            editor.originalIntervalMonths === intervalMonths &&
+            editor.originalRenewalYear === renewalYear &&
+            editor.originalRenewalMonth === renewalMonth &&
+            editor.originalChargeDay === chargeDay
+              ? editor.originalNextChargeDate
+              : null;
         }
         break;
       }
@@ -347,7 +449,9 @@ export const useRecurringCosts = ({
       nameError !== null ||
       chargeDay === null ||
       amountError !== null ||
-      annualAmountError !== null ||
+      chargeAmountError !== null ||
+      intervalMonthsError !== null ||
+      renewalYearError !== null ||
       renewalMonthError !== null ||
       referenceAmountError !== null
     ) {
@@ -355,7 +459,9 @@ export const useRecurringCosts = ({
         nameError,
         chargeDayError,
         amountError,
-        annualAmountError,
+        chargeAmountError,
+        intervalMonthsError,
+        renewalYearError,
         renewalMonthError,
         referenceAmountError,
       });
@@ -373,9 +479,12 @@ export const useRecurringCosts = ({
                 chargeDay,
                 kind: editor.kind,
                 amount,
-                annualAmount,
+                chargeAmount,
+                intervalMonths,
+                renewalYear,
                 renewalMonth,
                 installment,
+                nextChargeDate,
                 referenceAmount,
               }
             : item,
@@ -395,9 +504,12 @@ export const useRecurringCosts = ({
           chargeDay,
           kind: editor.kind,
           amount,
-          annualAmount,
+          chargeAmount,
+          intervalMonths,
+          renewalYear,
           renewalMonth,
           installment,
+          nextChargeDate,
           referenceAmount,
         },
       ]);
@@ -481,7 +593,7 @@ export const useRecurringCosts = ({
       UpdateRecurringCostsResponse,
     );
     if (result.kind === "ok") {
-      applyServerList(result.value.recurringCosts);
+      applyServerList(result.value);
       setSaving(false);
       setSavedNotice("定期支出を保存しました");
       onSavedRef.current?.();
@@ -522,6 +634,7 @@ export const useRecurringCosts = ({
     phase,
     loadError,
     unavailableOverlay,
+    todayYear: todayYearMonth.year,
     activeItems,
     archivedItems,
     dirty,
@@ -544,13 +657,21 @@ export const useRecurringCosts = ({
       updateEditor({
         kind,
         amountError: null,
-        annualAmountError: null,
+        chargeAmountError: null,
+        intervalMonthsError: null,
+        renewalYearError: null,
         renewalMonthError: null,
         referenceAmountError: null,
       }),
     setEditorAmountText: (amountText: string) => updateEditor({ amountText, amountError: null }),
-    setEditorAnnualAmountText: (annualAmountText: string) =>
-      updateEditor({ annualAmountText, annualAmountError: null }),
+    setEditorChargeAmountText: (chargeAmountText: string) =>
+      updateEditor({ chargeAmountText, chargeAmountError: null }),
+    setEditorIntervalPreset: (intervalPreset: IntervalPreset) =>
+      updateEditor({ intervalPreset, intervalMonthsError: null }),
+    setEditorCustomIntervalText: (customIntervalText: string) =>
+      updateEditor({ customIntervalText, intervalMonthsError: null }),
+    setEditorRenewalYear: (renewalYear: number) =>
+      updateEditor({ renewalYear, renewalYearError: null }),
     setEditorRenewalMonth: (renewalMonth: number) =>
       updateEditor({ renewalMonth, renewalMonthError: null }),
     setEditorReferenceAmountText: (referenceAmountText: string) =>

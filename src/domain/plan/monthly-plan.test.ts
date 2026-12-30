@@ -3,7 +3,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { BudgetBox } from "../budget/budget-box";
 import { Instant } from "../calendar/instant";
-import { Month } from "../calendar/month";
+import { IntervalMonths, Month, Year } from "../calendar/month";
 import { DayOfMonth, OffsetDays } from "../calendar/payday";
 import { PlainDate } from "../calendar/plain-date";
 import { Id } from "../ids";
@@ -11,6 +11,7 @@ import { Yen } from "../money/yen";
 import { NonEmptyText } from "../non-empty-text";
 import type { ConfirmedCostLine } from "../recurring-cost/cost-line";
 import type { RecurringCostEntry } from "../recurring-cost/recurring-cost";
+import { ReserveSchedule } from "../recurring-cost/reserve-schedule";
 import {
   applyPlanBudgetBoxAmounts,
   computeMonthlyPlan,
@@ -22,6 +23,13 @@ const date = (y: number, m: number, d: number) => PlainDate.of(y, m, d).unwrap()
 const day = (n: number) => DayOfMonth.of(n).unwrap();
 const offset = (n: number) => OffsetDays.of(n).unwrap();
 const month = (n: number) => Month.of(n).unwrap();
+const year = (n: number) => Year.of(n).unwrap();
+const schedule = (n: number, m: number, y: number | null = null) =>
+  ReserveSchedule.of({
+    intervalMonths: IntervalMonths.of(n).unwrap(),
+    renewalMonth: month(m),
+    renewalYear: y === null ? null : year(y),
+  }).unwrap();
 const yen = (n: number) => Yen.input.nonNegative(n).unwrap();
 const posYen = (n: number) => Yen.input.positive(n).unwrap();
 const bounded = (n: number) => Yen.bounded(n).unwrap();
@@ -47,8 +55,8 @@ const baseCosts = (): readonly RecurringCostEntry[] => [
     costGroup: "subscription",
     chargeDay: day(10),
     kind: "annual_reserve",
-    annualAmount: posYen(60_000),
-    renewalMonth: month(2),
+    chargeAmount: posYen(60_000),
+    schedule: schedule(12, 2),
     archivedAt: null,
   },
   {
@@ -224,8 +232,8 @@ describe("computeMonthlyPlan（アーカイブ済み・境界・エラー）", (
         costGroup: "subscription",
         chargeDay: day(1),
         kind: "annual_reserve",
-        annualAmount: posYen(12_000),
-        renewalMonth: month(4),
+        chargeAmount: posYen(12_000),
+        schedule: schedule(12, 4),
         archivedAt,
       },
       {
@@ -260,7 +268,7 @@ describe("computeMonthlyPlan（アーカイブ済み・境界・エラー）", (
     expect(plan.surplus).toBe(50_000);
   });
 
-  it("年払い積立は ceil(年額 ÷ 12) で切り上げ、更新月でも年額では数えない", () => {
+  it("まとめ払い積立は ceil(1 回の額 ÷ N) で切り上げ、引き落とし月でも 1 回の額では数えない", () => {
     const plan = computeMonthlyPlan(
       baseInput({
         recurringCosts: [
@@ -270,8 +278,8 @@ describe("computeMonthlyPlan（アーカイブ済み・境界・エラー）", (
             costGroup: "subscription",
             chargeDay: day(10),
             kind: "annual_reserve",
-            annualAmount: posYen(10_000),
-            renewalMonth: month(2),
+            chargeAmount: posYen(10_000),
+            schedule: schedule(12, 2),
             archivedAt: null,
           },
         ],
@@ -281,6 +289,26 @@ describe("computeMonthlyPlan（アーカイブ済み・境界・エラー）", (
 
     expect(plan.recurringCosts.total).toBe(834);
     expect(plan.surplus).toBe(250_000 - 834);
+  });
+
+  it("Issue #196 例4：例1 に 1回8,000円・2か月ごとの項目を足すと定期支出154,000円・余る額46,000円", () => {
+    const biMonthly: RecurringCostEntry = {
+      id: costId(4),
+      name: text("定期配送"),
+      costGroup: "living",
+      chargeDay: day(20),
+      kind: "annual_reserve",
+      chargeAmount: posYen(8_000),
+      schedule: schedule(2, 1),
+      archivedAt: null,
+    };
+    const plan = computeMonthlyPlan(
+      baseInput({ recurringCosts: [...baseCosts(), biMonthly] }),
+    ).unwrap();
+
+    expect(plan.recurringCosts.total).toBe(154_000);
+    expect(plan.recurringCosts.includedCount).toBe(4);
+    expect(plan.surplus).toBe(46_000);
   });
 
   it("精算目安日が暦の範囲（9999-12-31）を超えるときは CalendarOutOfRange", () => {
@@ -417,8 +445,8 @@ describe("computePreviousPlanActual（前回の実績）", () => {
           kind: "annual_reserve",
           costGroup: "subscription",
           chargeDay: day(10),
-          renewalMonth: month(2),
-          annualAmount: posYen(60_000),
+          chargeAmount: posYen(60_000),
+          schedule: schedule(12, 2),
         },
         name: text("年払い"),
         amount: yen(5_000),

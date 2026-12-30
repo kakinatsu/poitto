@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { nonNegativeInputAmount, positiveInputAmount } from "./amount";
-import { dayOfMonth, month } from "./calendar";
+import { dayOfMonth, month, plainDate, plainMonth, year } from "./calendar";
 import { entityId } from "./id";
 import { name } from "./text";
 
@@ -9,6 +9,16 @@ import { name } from "./text";
  * アーカイブ済みの定期支出は送らなくてよいので、アーカイブが増えてもこの枠は埋まらない
  */
 export const RECURRING_COSTS_MAX = 100;
+
+/** まとめ払い積立の間隔（か月）。毎月は毎月定額／毎月変動を使うため 2 以上 */
+export const INTERVAL_MONTHS_MIN = 2;
+export const INTERVAL_MONTHS_MAX = 60;
+export const intervalMonths = z.number().int().min(INTERVAL_MONTHS_MIN).max(INTERVAL_MONTHS_MAX);
+
+const hasRequiredRenewalYear = (value: {
+  readonly intervalMonths: number;
+  readonly renewalYear: number | null;
+}): boolean => 12 % value.intervalMonths === 0 || value.renewalYear !== null;
 
 /** 定期支出の区分（schema §3.4、仮定 A3） */
 export const CostGroup = z.enum(["living", "subscription", "debt_minimum", "other"]);
@@ -22,7 +32,7 @@ export type RecurringCostKind = z.infer<typeof RecurringCostKind>;
 const commonShape = {
   name,
   costGroup: CostGroup,
-  /** 引き落とし日（毎月の日 1〜31。年払いは更新月のこの日。schema §3.4） */
+  /** 引き落とし日（毎月の日 1〜31。まとめ払い積立は引き落とし月のこの日。schema §3.4） */
   chargeDay: dayOfMonth,
   /** アーカイブ済み（完済・解約。schema §3.4） */
   archived: z.boolean(),
@@ -36,8 +46,14 @@ const fixedShape = {
 
 const annualReserveShape = {
   kind: z.literal("annual_reserve"),
-  annualAmount: positiveInputAmount,
+  /** 1 回の引き落とし額 */
+  chargeAmount: positiveInputAmount,
+  /** 引き落としの間隔（2〜60 か月ごと） */
+  intervalMonths,
+  /** 基準となる引き落とし月（1〜12） */
   renewalMonth: month,
+  /** 基準となる引き落とし年。intervalMonths が 12 の約数でないときは必須 */
+  renewalYear: year.nullable(),
 };
 
 // 毎月変動・不定期の基準額は任意の目安額（schema §3.3）。null は目安なし
@@ -51,16 +67,22 @@ const occasionalShape = {
   referenceAmount: nonNegativeInputAmount.nullable(),
 };
 
-/** 応答の定期支出。年払いには、計算した 1 サイクルあたりの積立額を付ける（要件 §5.4） */
+/** 応答の定期支出。まとめ払い積立には、月割り積立額と次の引き落とし年月・日付を付ける（要件 §5.4） */
 export const RecurringCost = z.discriminatedUnion("kind", [
   z.strictObject({ id: entityId, ...commonShape, ...fixedShape }),
-  z.strictObject({
-    id: entityId,
-    ...commonShape,
-    ...annualReserveShape,
-    /** ceil(年額 ÷ 12)（要件 §6 端数処理ルール） */
-    installment: positiveInputAmount,
-  }),
+  z
+    .strictObject({
+      id: entityId,
+      ...commonShape,
+      ...annualReserveShape,
+      /** ceil(1 回の額 ÷ intervalMonths)（要件 §6 端数処理ルール） */
+      installment: positiveInputAmount,
+      /** 今日以降で最初の引き落とし年月（暦の範囲外なら null） */
+      nextChargeMonth: plainMonth.nullable(),
+      /** 今日以降で最初の引き落とし日（暦の範囲外なら null） */
+      nextChargeDate: plainDate.nullable(),
+    })
+    .refine(hasRequiredRenewalYear),
   z.strictObject({ id: entityId, ...commonShape, ...variableShape }),
   z.strictObject({ id: entityId, ...commonShape, ...occasionalShape }),
 ]);
@@ -68,6 +90,8 @@ export type RecurringCost = z.infer<typeof RecurringCost>;
 
 /** GET /api/recurring-costs。配列の順が並び順。アーカイブ済みも含む（件数の上限は無い） */
 export const ListRecurringCostsResponse = z.strictObject({
+  /** サーバー基準の今日（JST） */
+  today: plainDate,
   recurringCosts: z.array(RecurringCost),
 });
 export type ListRecurringCostsResponse = z.infer<typeof ListRecurringCostsResponse>;
@@ -88,7 +112,9 @@ export const UpdateRecurringCostsRequest = z.strictObject({
     .array(
       z.discriminatedUnion("kind", [
         z.strictObject({ ...requestId, ...commonShape, ...fixedShape }),
-        z.strictObject({ ...requestId, ...commonShape, ...annualReserveShape }),
+        z
+          .strictObject({ ...requestId, ...commonShape, ...annualReserveShape })
+          .refine(hasRequiredRenewalYear),
         z.strictObject({ ...requestId, ...commonShape, ...variableShape }),
         z.strictObject({ ...requestId, ...commonShape, ...occasionalShape }),
       ]),

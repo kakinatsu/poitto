@@ -1,4 +1,5 @@
 import { Result } from "better-result";
+import type { IntervalMonths } from "../calendar/month";
 import type { DayCount } from "../calendar/plain-date";
 import { RatioBp } from "./ratio-bp";
 
@@ -259,11 +260,11 @@ export const Yen = {
   },
 
   /**
-   * ceil(a ÷ 12)。年払いの月割り積立に使う（要件 §6 端数処理ルール）。
-   * 1 以上の円の 12 分の 1 は、切り上げると 1 以上で、a を超えない
+   * ceil(a ÷ divisor)。まとめ払い積立の月割り積立に使う（要件 §6 端数処理ルール）。
+   * 1 以上の円を 2〜60 で割って切り上げると、必ず 1 以上で a を超えない整数になる
    */
-  ceilDivBy12: (a: PositiveBoundedYen): PositiveBoundedYen =>
-    Math.ceil(a / 12) as PositiveBoundedYen,
+  ceilDiv: (a: PositiveBoundedYen, divisor: IntervalMonths): PositiveBoundedYen =>
+    Math.ceil(a / divisor) as PositiveBoundedYen,
 
   /**
    * floor(a × ratio ÷ 10000)。要件 §6 の比率配分（1 円未満切り捨て）に使う。

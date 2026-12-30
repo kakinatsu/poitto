@@ -2,7 +2,7 @@ import { Result } from "better-result";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { DateRange } from "../calendar/date-range";
-import { Month, PlainMonth } from "../calendar/month";
+import { IntervalMonths, Month, PlainMonth, Year } from "../calendar/month";
 import { DayOfMonth, dayIn } from "../calendar/payday";
 import { PlainDate } from "../calendar/plain-date";
 import { Id, type RecurringCostId } from "../ids";
@@ -17,11 +17,18 @@ import {
   unreflectedCostTotal,
 } from "./charged-cost";
 import type { ConfirmedCostLine, CostLine } from "./cost-line";
+import { ReserveSchedule } from "./reserve-schedule";
 
 const date = (y: number, m: number, d: number): PlainDate => PlainDate.of(y, m, d).unwrap();
 const bounded = (n: number) => Yen.bounded(n).unwrap();
 const name = NonEmptyText.of("項目").unwrap();
 const costId = (n: number): RecurringCostId => Id.of<"RecurringCost">(n).unwrap();
+const schedule = (n: number, m: number, y: number | null = null): ReserveSchedule =>
+  ReserveSchedule.of({
+    intervalMonths: IntervalMonths.of(n).unwrap(),
+    renewalMonth: Month.of(m).unwrap(),
+    renewalYear: y === null ? null : Year.of(y).unwrap(),
+  }).unwrap();
 
 const monthly = (
   id: number,
@@ -43,8 +50,13 @@ const monthly = (
 
 const annual = (
   id: number,
-  renewal: { readonly month: number; readonly day: number },
-  annualAmount: number,
+  renewal: {
+    readonly year?: number | null;
+    readonly month: number;
+    readonly day: number;
+    readonly intervalMonths?: number;
+  },
+  chargeAmount: number,
   installment: number,
 ): ConfirmedCostLine => ({
   state: "confirmed",
@@ -53,8 +65,8 @@ const annual = (
     kind: "annual_reserve",
     costGroup: "subscription",
     chargeDay: DayOfMonth.of(renewal.day).unwrap(),
-    renewalMonth: Month.of(renewal.month).unwrap(),
-    annualAmount: Yen.input.positive(annualAmount).unwrap(),
+    chargeAmount: Yen.input.positive(chargeAmount).unwrap(),
+    schedule: schedule(renewal.intervalMonths ?? 12, renewal.month, renewal.year ?? null),
   },
   name,
   amount: bounded(installment),
@@ -85,11 +97,15 @@ const arbMonthly = fc
   .map(([id, day, amount, kind]) => monthly(id, day, amount, kind));
 const arbAnnual = fc
   .tuple(
+    fc.integer({ min: 2, max: 60 }),
+    fc.integer({ min: 2020, max: 2030 }),
     fc.integer({ min: 1, max: 12 }),
     fc.integer({ min: 1, max: 31 }),
     fc.integer({ min: 1, max: 1_000_000 }),
   )
-  .map(([month, day, amount]) => annual(9, { month, day }, amount, Math.ceil(amount / 12)));
+  .map(([n, year, month, day, amount]) =>
+    annual(9, { intervalMonths: n, year, month, day }, amount, Math.ceil(amount / n)),
+  );
 const arbLines = fc.array(fc.oneof(arbMonthly, arbAnnual), { maxLength: 6 });
 
 describe("chargedCostTotal（期間中に引き落とされた定期支出。要件 §6）", () => {
@@ -436,5 +452,96 @@ describe("unreflectedCostTotal（引き落とし済みと数えたうち、残�
         );
       }),
     );
+  });
+});
+
+describe("まとめ払い積立（Issue #196）", () => {
+  it("例1：1回8,000円・2か月ごと・2027年1月・20日（毎月28日精算）", () => {
+    const biMonthly = annual(1, { intervalMonths: 2, month: 1, day: 20 }, 8_000, 4_000);
+    const steps: readonly {
+      readonly prev: PlainDate;
+      readonly settledOn: PlainDate;
+      readonly charged: number;
+      readonly reserve: number;
+    }[] = [
+      { prev: date(2026, 12, 28), settledOn: date(2027, 1, 28), charged: 8_000, reserve: 4_000 },
+      { prev: date(2027, 1, 28), settledOn: date(2027, 2, 28), charged: 0, reserve: 8_000 },
+      { prev: date(2027, 2, 28), settledOn: date(2027, 3, 28), charged: 8_000, reserve: 4_000 },
+      { prev: date(2027, 3, 28), settledOn: date(2027, 4, 28), charged: 0, reserve: 8_000 },
+    ];
+    const history: {
+      readonly settledOn: PlainDate;
+      readonly amount: ReturnType<typeof bounded>;
+    }[] = [];
+    for (const step of steps) {
+      const period = DateRange.afterThrough(step.prev, step.settledOn);
+      expect(chargedCostTotal([biMonthly], period)).toEqual(Result.ok(step.charged));
+      expect(
+        annualReserveBalance([biMonthly], new Map([[costId(1), history]]), step.settledOn),
+      ).toEqual(Result.ok(step.reserve));
+      history.push({ settledOn: step.settledOn, amount: bounded(4_000) });
+    }
+  });
+
+  it("N=60 で前回の引き落とし日より前の積立が積立残高に入らない", () => {
+    const fiveYear = annual(
+      1,
+      { intervalMonths: 60, year: 2027, month: 1, day: 20 },
+      60_000,
+      1_000,
+    );
+    // 2027-01-19 の前回の引き落とし日は 2022-01-20（366 日よりはるかに前）
+    const h: ReserveHistory = new Map([
+      [
+        costId(1),
+        [
+          { settledOn: date(2022, 1, 19), amount: bounded(1_000) },
+          { settledOn: date(2022, 1, 20), amount: bounded(1_000) },
+          { settledOn: date(2022, 1, 21), amount: bounded(1_000) },
+          { settledOn: date(2026, 12, 28), amount: bounded(1_000) },
+        ],
+      ],
+    ]);
+    // 2022-01-21 と 2026-12-28 の 2 件 + 今回分 1,000 = 3,000
+    expect(annualReserveBalance([fiveYear], h, date(2027, 1, 19))).toEqual(Result.ok(3_000));
+    // 引き落とし当日（2027-01-20）は 0
+    expect(annualReserveBalance([fiveYear], h, date(2027, 1, 20))).toEqual(Result.ok(0));
+    // 翌日（2027-01-21）は今回分のみ
+    expect(annualReserveBalance([fiveYear], h, date(2027, 1, 21))).toEqual(Result.ok(1_000));
+  });
+
+  it("まだ引かれていない定期支出（recentCharges / unreflectedCostTotal）は N か月ごとの引き落とし月だけ出る", () => {
+    const biMonthly = annual(1, { intervalMonths: 2, month: 1, day: 20 }, 8_000, 4_000);
+    const twoYear = annual(2, { intervalMonths: 24, year: 2027, month: 3, day: 20 }, 24_000, 1_000);
+    const lines = [biMonthly, twoYear];
+
+    // 2027-01-25：2 か月ごとの 1/20 のみ
+    const jan = DateRange.afterThrough(date(2026, 12, 25), date(2027, 1, 25));
+    expect(recentCharges(lines, jan, date(2027, 1, 25), []).map((c) => c.recurringCostId)).toEqual([
+      1,
+    ]);
+    expect(unreflectedCostTotal(lines, jan, [costId(1), costId(2)])).toEqual(Result.ok(8_000));
+
+    // 2027-02-25：どちらも引き落とし月ではない
+    const feb = DateRange.afterThrough(date(2027, 1, 25), date(2027, 2, 25));
+    expect(recentCharges(lines, feb, date(2027, 2, 25), [])).toEqual([]);
+    expect(unreflectedCostTotal(lines, feb, [costId(1), costId(2)])).toEqual(Result.ok(0));
+
+    // 2027-03-25：両方とも引き落とし月
+    const mar27 = DateRange.afterThrough(date(2027, 2, 25), date(2027, 3, 25));
+    expect(
+      recentCharges(lines, mar27, date(2027, 3, 25), []).map((c) => [c.recurringCostId, c.amount]),
+    ).toEqual([
+      [1, 8_000],
+      [2, 24_000],
+    ]);
+    expect(unreflectedCostTotal(lines, mar27, [costId(1), costId(2)])).toEqual(Result.ok(32_000));
+
+    // 2028-03-25：24 か月ごとの項目は引き落としなし
+    const mar28 = DateRange.afterThrough(date(2028, 2, 25), date(2028, 3, 25));
+    expect(
+      recentCharges(lines, mar28, date(2028, 3, 25), []).map((c) => c.recurringCostId),
+    ).toEqual([1]);
+    expect(unreflectedCostTotal(lines, mar28, [costId(1), costId(2)])).toEqual(Result.ok(8_000));
   });
 });

@@ -1,6 +1,6 @@
 import { Result } from "better-result";
 import { asc, eq } from "drizzle-orm";
-import { Month } from "../../domain/calendar/month";
+import { IntervalMonths } from "../../domain/calendar/month";
 import { DayOfMonth } from "../../domain/calendar/payday";
 import type {
   RecurringCostDetails,
@@ -14,6 +14,7 @@ import {
   readInputAmount,
   readInstant,
   readPositiveInputAmount,
+  readReserveSchedule,
   readText,
   valid,
   writeInstant,
@@ -39,11 +40,8 @@ const readDetails = (row: Row): RecurringCostDetails => {
       return {
         ...common,
         kind: row.kind,
-        annualAmount: readPositiveInputAmount(row.amount ?? Number.NaN, "recurring_costs.amount"),
-        renewalMonth: valid(
-          Month.of(row.renewalMonth ?? Number.NaN),
-          "recurring_costs.renewal_month",
-        ),
+        chargeAmount: readPositiveInputAmount(row.amount ?? Number.NaN, "recurring_costs.amount"),
+        schedule: readReserveSchedule(row, "recurring_costs"),
       };
     case "variable":
     case "occasional":
@@ -68,7 +66,7 @@ const amountOf = (cost: RecurringCostDetails): Row["amount"] => {
     case "fixed":
       return cost.amount;
     case "annual_reserve":
-      return cost.annualAmount;
+      return cost.chargeAmount;
     case "variable":
     case "occasional":
       return cost.referenceAmount;
@@ -80,7 +78,10 @@ const columns = ({ details, archivedAt, sortOrder }: RecurringCostWrite) => ({
   costGroup: details.costGroup,
   kind: details.kind,
   amount: amountOf(details),
-  renewalMonth: details.kind === "annual_reserve" ? details.renewalMonth : null,
+  renewalMonth: details.kind === "annual_reserve" ? details.schedule.renewalMonth : null,
+  intervalMonths:
+    details.kind === "annual_reserve" ? details.schedule.intervalMonths : IntervalMonths.annual,
+  renewalYear: details.kind === "annual_reserve" ? details.schedule.renewalYear : null,
   chargeDay: details.chargeDay,
   sortOrder,
   archivedAt: archivedAt === null ? null : writeInstant(archivedAt),
