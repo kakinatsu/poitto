@@ -211,4 +211,133 @@ describe("useMonthlyPlan（1か月の計画の状態管理）", () => {
     expect(result.current.savedNotice).toBe("1か月の計画を保存しました");
     expect(onAppStateChanged).toHaveBeenCalledTimes(1);
   });
+
+  it("試算の応答前に保存が 409 で失敗しても試算を捨てず、今の入力の結果または「—」と再計算を出す", async () => {
+    const firstPreview = deferred<Response>();
+    const secondPreview = deferred<Response>();
+    let previewCall = 0;
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>((input, init) => {
+        const url = requestUrl(input);
+        if (url.endsWith("/api/plan/preview") && init?.method === "POST") {
+          previewCall += 1;
+          return previewCall === 1 ? firstPreview.promise : secondPreview.promise;
+        }
+        if (url.endsWith("/api/plan") && init?.method === "PUT") {
+          return Promise.resolve(
+            Response.json({ error: { type: "BudgetBoxesChanged" } }, { status: 409 }),
+          );
+        }
+        return Promise.resolve(Response.json(samplePlan()));
+      }),
+    );
+
+    const { result } = renderHook(() =>
+      useMonthlyPlan({
+        onAppStateChanged: () => Promise.resolve(),
+        onNotSetUp: () => Promise.resolve(),
+      }),
+    );
+    await waitFor(() => expect(result.current.phase).toBe("ready"));
+    expect(result.current.surplus).toBe(50_000);
+
+    // 38,000 → 90,000 に打ち替え、試算の応答前に保存して 409 で失敗する
+    act(() => result.current.setBoxAmount(2, "90000"));
+    expect(result.current.previewing).toBe(true);
+    await act(async () => {
+      expect(await result.current.save()).toBe(false);
+    });
+    expect(result.current.bannerError).toContain("予算の枠が古くなっています");
+    expect(result.current.previewing).toBe(true);
+
+    // 進行中の試算が返ると今の入力の結果（-2,000）が反映される
+    await act(async () => {
+      firstPreview.resolve(
+        Response.json(
+          samplePlan({
+            budgetBoxes: [
+              { kind: "weekday", id: 1, name: "昼ごはん", dailyAmount: 600, cycleAmount: 12_000 },
+              { kind: "period", id: 2, name: "それ以外", cycleAmount: 90_000 },
+            ],
+            budgetBoxTotal: 102_000,
+            surplus: -2_000,
+          }),
+        ),
+      );
+      await Promise.resolve();
+    });
+    expect(result.current.surplus).toBe(-2_000);
+    expect(result.current.previewing).toBe(false);
+
+    // 試算が失敗した場合は「—」（null）になり再計算できる
+    act(() => result.current.setBoxAmount(2, "95000"));
+    await act(async () => {
+      expect(await result.current.save()).toBe(false);
+    });
+    await act(async () => {
+      secondPreview.reject(new Error("offline"));
+      await Promise.resolve();
+    });
+    expect(result.current.surplus).toBeNull();
+    expect(result.current.previewError).not.toBeNull();
+  });
+
+  it("試算の応答前に保存が成功した場合、後から返った古い試算応答で上書きしない", async () => {
+    const slowPreview = deferred<Response>();
+
+    vi.stubGlobal(
+      "fetch",
+      vi.fn<typeof fetch>((input, init) => {
+        const url = requestUrl(input);
+        if (url.endsWith("/api/plan/preview") && init?.method === "POST") {
+          return slowPreview.promise;
+        }
+        if (url.endsWith("/api/plan") && init?.method === "PUT") {
+          return Promise.resolve(
+            Response.json(
+              samplePlan({
+                budgetBoxes: [
+                  {
+                    kind: "weekday",
+                    id: 1,
+                    name: "昼ごはん",
+                    dailyAmount: 600,
+                    cycleAmount: 12_000,
+                  },
+                  { kind: "period", id: 2, name: "それ以外", cycleAmount: 90_000 },
+                ],
+                budgetBoxTotal: 102_000,
+                surplus: -2_000,
+              }),
+            ),
+          );
+        }
+        return Promise.resolve(Response.json(samplePlan()));
+      }),
+    );
+
+    const { result } = renderHook(() =>
+      useMonthlyPlan({
+        onAppStateChanged: () => Promise.resolve(),
+        onNotSetUp: () => Promise.resolve(),
+      }),
+    );
+    await waitFor(() => expect(result.current.phase).toBe("ready"));
+
+    act(() => result.current.setBoxAmount(2, "90000"));
+    await act(async () => {
+      expect(await result.current.save()).toBe(true);
+    });
+    expect(result.current.surplus).toBe(-2_000);
+    expect(result.current.previewing).toBe(false);
+
+    // 保存成功後に遅れて返った試算は無視される
+    await act(async () => {
+      slowPreview.resolve(Response.json(samplePlan({ surplus: 99_999 })));
+      await Promise.resolve();
+    });
+    expect(result.current.surplus).toBe(-2_000);
+  });
 });

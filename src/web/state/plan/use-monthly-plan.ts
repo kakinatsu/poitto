@@ -131,6 +131,7 @@ export const useMonthlyPlan = ({
   onNotSetUpRef.current = onNotSetUp;
 
   const applyServerPlan = (plan: PlanResponse) => {
+    previewSeqRef.current += 1;
     const nextSalaryText = String(plan.salary);
     const nextItems = plan.budgetBoxes.map(toDraftItem);
     salaryTextRef.current = nextSalaryText;
@@ -305,8 +306,6 @@ export const useMonthlyPlan = ({
       return false;
     }
 
-    previewSeqRef.current += 1;
-    setPreviewing(false);
     setSaving(true);
     const payload = validated.payload;
     const result = await call(

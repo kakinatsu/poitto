@@ -183,8 +183,8 @@ export const MonthlyPlanView = (props: Props) => {
         >
           <fieldset disabled={props.saving} className="flex min-w-0 flex-col gap-4">
             <Card>
-              <div className="flex min-w-0 flex-col gap-4 divide-y divide-border">
-                <div className="flex min-w-0 flex-col gap-1.5">
+              <div className="flex min-w-0 flex-col divide-y divide-border">
+                <div className="flex min-w-0 flex-col gap-1.5 py-4 first:pt-0 last:pb-0">
                   <YenField
                     label="給料の見込み"
                     placeholder="例：250,000"
@@ -200,7 +200,7 @@ export const MonthlyPlanView = (props: Props) => {
                   )}
                 </div>
 
-                <div className="flex min-w-0 flex-col gap-1.5 pt-4">
+                <div className="flex min-w-0 flex-col gap-1.5 py-4 first:pt-0 last:pb-0">
                   <button
                     type="button"
                     onClick={props.onOpenRecurringCosts}
@@ -239,7 +239,10 @@ export const MonthlyPlanView = (props: Props) => {
                 </div>
 
                 {props.boxItems.map((box) => (
-                  <div key={box.id} className="flex min-w-0 flex-col gap-1.5 pt-4">
+                  <div
+                    key={box.id}
+                    className="flex min-w-0 flex-col gap-1.5 py-4 first:pt-0 last:pb-0"
+                  >
                     <YenField
                       label={boxLabel(box)}
                       placeholder={box.kind === "weekday" ? "例：600" : "例：38,000"}
@@ -257,7 +260,7 @@ export const MonthlyPlanView = (props: Props) => {
                 ))}
 
                 {props.previousActual === null ? null : (
-                  <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2 pt-4">
+                  <div className="flex min-w-0 flex-wrap items-baseline justify-between gap-2 py-4 first:pt-0 last:pb-0">
                     <span className="text-muted text-xs">
                       {variableActualLabel(props.boxItems)}
                     </span>
