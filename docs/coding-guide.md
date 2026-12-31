@@ -571,8 +571,9 @@ DB から読んだ行も、信用せずに検証してからドメインの型�
 | 定期支出 ／ 臨時固定費 | `RecurringCost` ／ `AdhocCost` |
 | 発生パターン（毎月定額・まとめ払い積立・毎月変動・不定期） | `RecurringCostKind`（`"fixed"`・`"annual_reserve"`・`"variable"`・`"occasional"`。`"annual_reserve"` はまとめ払い積立を表す） |
 | 定期支出の区分 | `CostGroup`（フィールド名は列名どおり `costGroup`） |
-| まとめ払い積立の 1 回の額 | `chargeAmount` など（列は `recurring_costs.amount` を発生パターンで共用するが、型では意味ごとに名前を分ける。具体的な名前は実装 PR で確定する） |
-| まとめ払い積立の間隔（N か月ごと） | `intervalMonths` |
+| まとめ払い積立の 1 回の額 | `chargeAmount`（列は `recurring_costs.amount`・`settlement_cost_lines.annual_amount` を使うが、型と API では意味に合う名前にする） |
+| まとめ払い積立の間隔（N か月ごと） | `IntervalMonths`（フィールド名は `intervalMonths`） |
+| まとめ払い積立の引き落とし予定（間隔・基準月・基準年） | `ReserveSchedule`（API 応答の次回引き落とし年月・日付は `nextChargeMonth`・`nextChargeDate`） |
 | 変動費の枠 | `variableBudget` |
 | 引き落とし日 | `chargeDay` |
 | 残高を写す場所 ／ 写した残高 | `BalancePlace` ／ `Balances` |

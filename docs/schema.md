@@ -9,7 +9,7 @@
 改訂：2026-12-11（マイグレーション 0006 の `cycles.reflection_started`・`reflection_deliveries` と、振り返り通知の配信記録を反映）
 改訂：2026-12-28（マイグレーション 0002 の `settlement_unreflected_costs` と、ステップ 3・直近精算取り消しでの扱いを反映）
 改訂：2026-12-29（マイグレーション 0003 の `expenses.from_savings` と、貯金口座との振替の扱いを反映）
-改訂：2026-12-30（まとめ払い積立の間隔・引き落とし月の年の列追加と CHECK 制約を反映）
+改訂：2026-12-31（マイグレーション 0004 のまとめ払い積立の間隔・引き落とし月の年の列追加と CHECK 制約を反映）
 
 本ドキュメントは、Cloudflare D1（SQLite）上のテーブル定義と、それぞれが要件のどこに対応するかを定める。業務要件と計算式の正本は [要件定義書](requirements.md)、技術構成と型規約の正本は [アーキテクチャ・開発ガイドライン](architecture.md) であり、ここでは転記せず節番号で参照する。前提とする要件は、2026-12-30 時点の要件定義書である。
 
@@ -174,7 +174,7 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 | `kind` | TEXT | `IN ('fixed','annual_reserve','variable','occasional')` | 発生パターン［要件 §4 用語］。`annual_reserve` はまとめ払い積立（N か月に 1 回の支払い。年払いは `interval_months = 12`）を表す |
 | `amount` | INTEGER | NULL 可, `>= 0` | 基準額。`fixed` は 1 サイクルあたりの額、`annual_reserve` は 1 回の額、`variable`・`occasional` は任意の目安額 |
 | `interval_months` | INTEGER | NOT NULL, 既定 12, `BETWEEN 2 AND 60` | 支払い間隔（N か月ごと）。`annual_reserve` 以外の行では 12 に固定する［要件 §4 用語］ |
-| `renewal_year` | INTEGER | NULL 可 | `annual_reserve` の引き落とし月の年。`interval_months` が 12 の約数（2・3・4・6・12）のときは月だけで引き落とし月が決まるため NULL、約数でないときは必須 |
+| `renewal_year` | INTEGER | NULL 可, `BETWEEN 1900 AND 9999` | `annual_reserve` の引き落とし月の年。`interval_months` が 12 の約数（2・3・4・6・12）のときは月だけで引き落とし月が決まるため NULL、約数でないときは必須 |
 | `renewal_month` | INTEGER | NULL 可, `BETWEEN 1 AND 12` | `annual_reserve` のときの引き落とし月（1〜12） |
 | `charge_day` | INTEGER | `BETWEEN 1 AND 31` | 引き落とし日（月の日）。まとめ払い積立は引き落とし月のこの日［要件 §4 用語・§5.4］ |
 | `sort_order` | INTEGER | NOT NULL | |
@@ -183,7 +183,7 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 表全体に `CHECK` を付け、`kind` ごとに `amount`・`interval_months`・`renewal_year`・`renewal_month` の組み合わせを強制する。
 
 - `fixed`：`amount` が非 NULL、`interval_months = 12`、`renewal_year`・`renewal_month` は NULL
-- `annual_reserve`：`amount >= 1`、`interval_months` は 2〜60 の整数、`renewal_month` が非 NULL［要件 §6 金額の制約］。`interval_months` が 12 の約数（2・3・4・6・12）なら `renewal_year` は NULL、約数でなければ `renewal_year` は非 NULL
+- `annual_reserve`：`amount >= 1`、`interval_months` は 2〜60 の整数、`renewal_month` が非 NULL［要件 §6 金額の制約］。`interval_months` が 12 の約数（2・3・4・6・12）なら `renewal_year` は NULL、約数でなければ `renewal_year` は 1900〜9999 の整数
 - `variable`・`occasional`：`interval_months = 12`、`renewal_year`・`renewal_month` は NULL
 
 `annual_reserve` の 1 サイクルあたりの積立額 `ceil(amount ÷ interval_months)` は計算で求まるため、列として持たない［要件 §6 端数処理ルール］。N で割ってよいのは、精算が給料 1 回につき 1 回で、N か月が N サイクルになるためである。年払いは `interval_months = 12`・`renewal_year = NULL` として同じ列構造で扱う。
@@ -345,9 +345,9 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 | `name` | TEXT | NOT NULL, 空文字不可 | 名称の写し |
 | `charge_day` | INTEGER | NULL 可, `BETWEEN 1 AND 31` | 引き落とし日の写し。`adhoc` は NULL |
 | `interval_months` | INTEGER | NOT NULL, 既定 12, `BETWEEN 2 AND 60` | 支払い間隔の写し（N か月ごと）。`rule_kind = 'annual_reserve'` 以外の行では 12 に固定する |
-| `renewal_year` | INTEGER | NULL 可 | 引き落とし月の年の写し。`rule_kind = 'annual_reserve'` かつ `interval_months` が 12 の約数でないときだけ非 NULL |
+| `renewal_year` | INTEGER | NULL 可, `BETWEEN 1900 AND 9999` | 引き落とし月の年の写し。`rule_kind = 'annual_reserve'` かつ `interval_months` が 12 の約数でないときだけ非 NULL |
 | `renewal_month` | INTEGER | NULL 可, `BETWEEN 1 AND 12` | 引き落とし月の写し。`annual_reserve` のときだけ非 NULL |
-| `annual_amount` | INTEGER | NULL 可, `>= 1` | 1 回の額の写し。`annual_reserve` のときだけ非 NULL（列名は維持） |
+| `annual_amount` | INTEGER | NULL 可, `>= 1` | 1 回の額の写し。`annual_reserve` のときだけ非 NULL |
 | `amount` | INTEGER | NULL 可, `BETWEEN 0 AND 100000000` | このサイクルの実績額。未確定の `variable` は NULL |
 | `confirmed` | INTEGER | `IN (0,1)` | 確定済みか［要件 §5.3-2］ |
 | `edited` | INTEGER | `IN (0,1)`, 既定 0 | 利用者が手動で金額を上書き・入力したか。下書き再開時にマスタ変更を反映するかの判定に使う［要件 §5.3］ |
@@ -356,7 +356,7 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 表全体の `CHECK` で、次の 3 点を強制する。
 
 - `source = 'recurring_cost'` なら `recurring_cost_id`・`rule_kind`・`cost_group`・`charge_day` が非 NULL、`adhoc` ならすべて NULL
-- `rule_kind = 'annual_reserve'` なら `interval_months` が 2〜60 の整数、`renewal_month`・`annual_amount` が非 NULL で、`interval_months` が 12 の約数（2・3・4・6・12）なら `renewal_year` は NULL、約数でなければ `renewal_year` は非 NULL。それ以外（`adhoc` を含む）なら `interval_months = 12`、`renewal_year`・`renewal_month`・`annual_amount` はすべて NULL
+- `rule_kind IS 'annual_reserve'`（臨時固定費は `rule_kind` が NULL のため `=` ではなく `IS` で判定する）なら `interval_months` が 2〜60 の整数、`renewal_month`・`annual_amount` が非 NULL で、`interval_months` が 12 の約数（2・3・4・6・12）なら `renewal_year` は NULL、約数でなければ `renewal_year` は 1900〜9999 の整数。それ以外（`adhoc` を含む）なら `interval_months = 12`、`renewal_year`・`renewal_month`・`annual_amount` はすべて NULL
 - `confirmed = 1` なら `amount` が 0〜1億円の整数（`BETWEEN 0 AND 100000000`）、`confirmed = 0` なら `amount IS NULL` かつ `edited = 0` かつ `rule_kind = 'variable'`
 
 あわせて `UNIQUE (settlement_id, recurring_cost_id)` を張り、同じ精算に同じ定期支出の行が 2 つできるのを防ぐ。SQLite の `UNIQUE` は NULL どうしを重複とみなさないので、`recurring_cost_id` が NULL の臨時固定費は何行でも作れる。

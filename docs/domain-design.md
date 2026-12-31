@@ -56,7 +56,7 @@
 - **日付・時刻の範囲**：`PlainDate` は 1900-01-01（月曜日）〜9999-12-31、`PlainMonth` は 1900 年 1 月〜9999 年 12 月、`Instant` は JST でその範囲に入る時刻だけを表す。作る関数（`of`・`addDays`・前後の月など）は、範囲の外なら `OutOfRange` で失敗する。年月日の取り出しや ISO 形式の文字列が、どの値でも正しく動くようにするためである。下限を月曜日にしたので、週の始まりは範囲の外に出ない。`addDays` は整数の日数だけを受け取る。`PlainMonth` の年は検証済みの `Year`（1900〜9999 の整数）なので、スプレッドで年だけを書き換えて範囲の外の月を作ることはできない。
 - **`PlainMonth`**：年と月の組（例：2026 年 12 月）。給料月とまとめ払い積立の引き落とし月の判定に使う。
 - **`Month`**：1〜12 の整数。まとめ払い積立の引き落とし月に使う。
-- **支払い間隔**（例：`IntervalMonths`）：2〜60 の整数。まとめ払い積立の支払い間隔（N か月ごと）に使う。具体的な型名は実装 PR で確定する。
+- **`IntervalMonths`**：2〜60 の整数。まとめ払い積立の支払い間隔（N か月ごと）に使う（`src/domain/calendar/month.ts`）。`IntervalMonths.dividesYear` で 12 の約数（2・3・4・6・12）かを判定する。
 - **`DayOfMonth`**：1〜31 の整数。給料日と引き落とし日に使う。
 - **`OffsetDays`**：0〜27 の整数。給料日から精算目安日までの日数 N に使う［要件 §5.4］。
 - **`NonEmptyText`**：前後の空白を除いて 1 文字以上の文字列。カテゴリ名・予算の枠の名前・カード名・返済先の名称などに使う［schema §1.7］。置き場所は `src/domain/non-empty-text.ts` とする。
@@ -189,14 +189,23 @@ type ShortcutError =
 ```ts
 type RecurringCost =
   | { readonly kind: "fixed";          readonly id: RecurringCostId; readonly name: NonEmptyText; readonly costGroup: CostGroup; readonly chargeDay: DayOfMonth; readonly amount: BoundedYen }
-  | { readonly kind: "annual_reserve"; readonly id: RecurringCostId; readonly name: NonEmptyText; readonly costGroup: CostGroup; readonly chargeDay: DayOfMonth; readonly chargeAmount: PositiveBoundedYen; readonly intervalMonths: IntervalMonths; readonly renewalMonth: Month; readonly renewalYear: Year | null }
+  | { readonly kind: "annual_reserve"; readonly id: RecurringCostId; readonly name: NonEmptyText; readonly costGroup: CostGroup; readonly chargeDay: DayOfMonth; readonly chargeAmount: PositiveBoundedYen; readonly schedule: ReserveSchedule }
   | { readonly kind: "variable";       readonly id: RecurringCostId; readonly name: NonEmptyText; readonly costGroup: CostGroup; readonly chargeDay: DayOfMonth; readonly referenceAmount: BoundedYen | null }
   | { readonly kind: "occasional";     readonly id: RecurringCostId; readonly name: NonEmptyText; readonly costGroup: CostGroup; readonly chargeDay: DayOfMonth; readonly referenceAmount: BoundedYen | null };
 
 type CostGroup = "living" | "subscription" | "debt_minimum" | "other";
+
+// 引き落とし間隔と基準の年月（src/domain/recurring-cost/reserve-schedule.ts）
+// 12 の約数（2・3・4・6・12）は renewalYear を null にそろえ、約数でなければ必須にする
+class ReserveSchedule {
+  readonly intervalMonths: IntervalMonths;
+  readonly renewalMonth: Month;
+  readonly renewalYear: Year | null;
+  static of(fields: ReserveScheduleFields): Result<ReserveSchedule, { readonly type: "RenewalYearRequired" }>;
+}
 ```
 
-- DB の `kind` の値 `annual_reserve` はそのまま維持し、まとめ払い積立（年払いは間隔 12）を表す。上の `chargeAmount`・`intervalMonths`・`renewalYear` は表現の例であり、具体的なフィールド名や型分割（N が 12 の約数でない場合に `renewalYear` を非 `null` に絞る判別共用体とするか等）は実装 PR で確定する。
+- `kind` の値 `"annual_reserve"` はまとめ払い積立（年払いは `intervalMonths = 12`）を表す。間隔・基準月・基準年は `ReserveSchedule` にまとめ、`private` コンストラクターと `#validated` フィールドにより `ReserveSchedule.of` の検証を通った組だけを作れるようにする。12 の約数（2・3・4・6・12）のときは年付き入力も受け入れて `renewalYear` を `null` にそろえ、約数でないときに `renewalYear` が `null` なら `RenewalYearRequired` で拒む。
 - `planRecurringCostUpdate` の合計上限判定（`AboveTotalLimit`、`scope: "master"`）も、`annual_reserve` の額として `ceil(1 回の額 ÷ N)` を足す。
 - `variable` と `occasional` の `referenceAmount` はマスタ上の任意の目安額であり、精算の自動確定額や合計上限（`AboveTotalLimit` の `master`）には含めない［schema §3.4、要件 §6 合計の上限］。
 
@@ -206,7 +215,7 @@ type CostGroup = "living" | "subscription" | "debt_minimum" | "other";
 // 行が写す定期支出の値［schema §5.2］。引き落としの判定に使う値も写す
 type RecurringCostRef =
   | { readonly id: RecurringCostId; readonly kind: "fixed" | "variable" | "occasional"; readonly costGroup: CostGroup; readonly chargeDay: DayOfMonth }
-  | { readonly id: RecurringCostId; readonly kind: "annual_reserve"; readonly costGroup: CostGroup; readonly chargeDay: DayOfMonth; readonly intervalMonths: IntervalMonths; readonly renewalMonth: Month; readonly renewalYear: Year | null; readonly chargeAmount: PositiveBoundedYen };
+  | { readonly id: RecurringCostId; readonly kind: "annual_reserve"; readonly costGroup: CostGroup; readonly chargeDay: DayOfMonth; readonly chargeAmount: PositiveBoundedYen; readonly schedule: ReserveSchedule };
 
 type CostLine =
   | { readonly state: "confirmed";   readonly source: RecurringCostRef | "adhoc"; readonly name: NonEmptyText; readonly amount: BoundedYen; readonly edited: boolean }
@@ -254,7 +263,7 @@ function renewalReminders(costs: readonly RecurringCost[], payMonth: PlainMonth)
 
 #### 引き落としの判定
 
-まとめ払い積立の引き落とし月（登録した年月から N か月おきの月。登録した年月より前にも同じ間隔でさかのぼる）の判定は、`src/domain/` の 1 つの共通関数にまとめる。`chargedCostTotal`・`recentCharges`・`unreflectedCostTotal`・`annualReserveBalance`・`renewalReminders`・`chargesToday` のすべてが、この同じ判定を使う。
+まとめ払い積立の引き落とし月・直前引き落とし日・次回引き落とし日の判定は、`src/domain/recurring-cost/reserve-schedule.ts` の `isChargeMonth`・`lastChargeOnOrBefore`・`nextChargeOnOrAfter` にまとめる。`chargedCostTotal`・`recentCharges`・`unreflectedCostTotal`・`annualReserveBalance`・`renewalReminders`・`chargesToday`・`renderRecurringCosts`・定期支出 API の応答は、すべてこれらの関数を使う。
 
 精算の計算は、行の引き落とし日から、次の 4 つの額と「まだ反映されていないかを選ばせる一覧」を求める［要件 §5.3-3・§6］。どれも、行に写した値（`RecurringCostRef`）だけを使い、今のマスタは見ない。
 
@@ -309,8 +318,8 @@ type ReserveHistory = ReadonlyMap<RecurringCostId, readonly { readonly settledOn
 ```
 
 - 月の引き落とし日は、`dayIn(月, chargeDay)` で求める。その月にない日は月末日とする［要件 §4 用語］。
-- `annualReserveBalance` が前回の引き落とし日を探すときは、最大間隔 N＝60（5 年）をまたぐ前回の引き落とし日までさかのぼる。366 日固定では N＞12 の前回の引き落とし日に届かないためである。
-- 期間が間隔を超えれば、同じ項目の引き落とし日が 2 回以上来る。`chargedCostTotal` は回数分を数えるが、`unreflectedCostTotal` が未反映とみなすのは最後の 1 回分だけである［要件 §6］。
+- `annualReserveBalance` は `lastChargeOnOrBefore(schedule, chargeDay, settledOn)` で前回の引き落とし日を直接求める。最大間隔 N＝60（5 年）を含め、前回の引き落とし日より後の精算だけを積立残高に数える（暦の下限より前にしか引き落とし日がない場合は `null` となり、すべての精算を数える）。
+- 期間が長いと、同じ項目の引き落とし日が 2 回以上来ることがある。`chargedCostTotal` は回数分を数えるが、`unreflectedCostTotal` が未反映とみなすのは最後の 1 回分だけである［要件 §6］。
 - `recentCharges` の 7 日という範囲は、年末年始などの休みで引き落としが後ろへずれる日数（6 日ほど）と、銀行アプリの反映の遅れを見込んで定めている。すでにオンにした項目を 7 日経過後も出し続けるのは、下書きを何日か置いても、写した残高が選んだときのままだからである。
 - 4 つの額は、どれも合計の上限（1兆円）を超えたら `AboveTotalLimit` を返す。精算の期間の長さ・積立の履歴の件数・行の数は型で抑えられず、合計は 1兆円を超えうるからである［要件 §6 合計の上限］。
 - 4 つの額は、確定時の検証（§3.5）で求める。どれかが上限を超えたら、`CostTotalOutOfRange` で拒む。`computeSettlement` は求めた額を受け取るだけなので、失敗しないままである（§1.2）。
@@ -672,6 +681,8 @@ function weekAllowance(remainingAtWeekStart: Yen, weekStart: PlainDate, target: 
 | `nextPaydayAfter(date: PlainDate, payday)`・`samePayPeriod(start, today, payday)` | 要件 §5.3・§5.4 | `nextPaydayAfter` は `date` より後で最初の給料日を返す（9999 年 12 月の給料日以後は失敗）。`samePayPeriod` は開始日より後・当日以前に給料日が無いときだけ `true`（開始日当日は数えず、次の給料日当日は含む） |
 | `settlementTargetDate(cycleStart: PlainDate, payday, offset: OffsetDays): Result<PlainDate, _>` | 要件 §5.4、schema §3.1.1 | 結果は `cycleStart` より後で、次の給料日を追い越さない。9999-12-31 を超えるときだけ失敗する |
 | `payMonth(date: PlainDate, payday): Result<PlainMonth, _>` | 要件 §4 用語（給料月） | 結果の月の給料日は `date` 以前で、その次の給料日は `date` より後。1900 年 1 月の給料日より前の日付だけ失敗する |
+| `IntervalMonths.of(n)`・`IntervalMonths.dividesYear(n)` | 要件 §4 用語・§6 | 2〜60 の整数だけを受け入れ、12 の約数（2・3・4・6・12）のときだけ `dividesYear` が `true` |
+| `PlainMonth.monthsBetween(a, b)`・`PlainMonth.addMonths(m, months)` | 要件 §4 用語 | `addMonths(a, monthsBetween(a, b)) = b`（`monthsBetween(a, addMonths(a, n)) = n`）。整数でない月数と 1900 年 1 月〜9999 年 12 月の範囲外は `OutOfRange` で失敗する |
 
 祝日の表は `src/domain/calendar/holidays.ts` に、国民の祝日と振替休日の日付の一覧として持つ。毎年、内閣府が翌年の祝日を公表したら更新する［要件 §4 用語］。表にない年の日は、土日でなければ平日とみなす。
 
@@ -693,8 +704,8 @@ function weekAllowance(remainingAtWeekStart: Yen, weekStart: PlainDate, target: 
 
 | 関数 | 要件 | 性質 |
 | :--- | :--- | :--- |
-| `annualReserveInstallment(chargeAmount, intervalMonths): PositiveBoundedYen` | 要件 §6 端数処理（`ceil(1 回の額 ÷ N)`） | `1 回の額 ≦ m × N < 1 回の額 ＋ N`（N は 2〜60） |
-| 引き落とし月の共通判定・次の引き落とし月算出（関数名は実装 PR で確定） | 要件 §4 用語・§5.3-2・§5.4 | 連続する引き落とし月の間隔が常に N か月で、登録した年月より前にも N か月おきにさかのぼる。今日以降で最初の引き落とし日の年月を「次の引き落とし月」としてそのまま保存し直しても、引き落とし月の並びが変わらない |
+| `reserveInstallment(chargeAmount, intervalMonths): PositiveBoundedYen` | 要件 §6 端数処理（`ceil(1 回の額 ÷ N)`） | `1 回の額 ≦ m × N < 1 回の額 ＋ N`（N は 2〜60） |
+| `ReserveSchedule.of`・`isChargeMonth`・`lastChargeOnOrBefore`・`nextChargeOnOrAfter` | 要件 §4 用語・§5.3-2・§5.4 | 12 の約数は `renewalYear` を `null` にそろえ、約数でなければ必須。連続する引き落とし月の間隔が常に N か月で、登録した年月より前にも N か月おきにさかのぼる。`lastChargeOnOrBefore ≦ 基準日 ≦ nextChargeOnOrAfter` で間に別の引き落とし日がなく、`nextChargeOnOrAfter` の年月で保存し直しても引き落とし月の並びが変わらない |
 | `initialCostLine(cost): CostLine`・`initialCostLines(costs)` | 要件 §5.3-2、schema §5.2 | `variable` だけが `unconfirmed` になる |
 | `refreshCostLines(lines, costs)` | 要件 §5.3 | `edited` な行・`adhoc` は変化しない。同じマスタで再度適用しても結果が変わらない（冪等性） |
 | `chargedCostTotal(lines, period)` | 要件 §6 | 期間を 2 つに分けて求めた和と一致する（`adhoc` は片方にだけ入れる）。`annual_reserve` の月割り積立額は結果に影響しない |
@@ -704,7 +715,7 @@ function weekAllowance(remainingAtWeekStart: Yen, weekStart: PlainDate, target: 
 | `annualReserveBalance(lines, history, settledOn)` | 要件 §6 | 引き落とし月の引き落とし日の直後の精算では、その精算の月割り積立額だけになる。N＝60 を含め、前回の引き落とし日より前の精算で差し引いた積立は残高に入らない |
 | `lowVariableWarnings(...)` | 要件 §5.3-2 | 前回実績が無ければ空。`amount × 2 < previous` または `amount = 0` のときだけ警告がある |
 | `occasionalHints(...)`・`renewalReminders(...)` | 要件 §5.3-2 | `renewalReminders` は給料月が引き落とし月に当たる項目だけを返す（例のテストで確かめる） |
-| `renderRecurringCosts(costs, today): string` | 要件 §4 用語・§5.4 | 使用中の項目だけを出力する。まとめ払い積立は、N＝12 なら年払い表記（`年払い \| 年額 …円 \| 引き落とし日：毎年M月D日`）、N≠12 なら `まとめ払い \| Nか月ごとに …円 \| 引き落とし日：次はYYYY年M月D日` の形にする。「読み方」にまとめ払いの説明を載せる。合計の「年払いの合計（1年分）」は N＝12 だけを足し、N≠12 があるときだけ月割り積立額を足した「まとめ払いの積立の合計（1か月分）」を別行で出す |
+| `renderRecurringCosts(costs, today): string` | 要件 §4 用語・§5.4 | 使用中の項目だけを出力する。まとめ払い積立は、N＝12 なら年払い表記（`年払い \| 年額 …円 \| 引き落とし日：毎年M月D日`）、N≠12 なら `まとめ払い \| Nか月ごとに …円 \| 引き落とし日：次はYYYY年M月D日` の形にする（次の引き落とし日が暦の上限を超えるときは `引き落とし日：範囲外`）。「読み方」にまとめ払いの説明を載せる。合計の「年払いの合計（1年分）」は N＝12 だけを足し、N≠12 があるときだけ月割り積立額を足した「まとめ払いの積立の合計（1か月分）」を別行で出す |
 
 ### 4.4 予算の枠とダッシュボード（`domain/budget/`）
 
@@ -769,7 +780,7 @@ function weekAllowance(remainingAtWeekStart: Yen, weekStart: PlainDate, target: 
 - **`computeMonthlyPlan`**：
   - **平日を数える期間**：今のサイクルの次回精算目安日と今日の遅い方（`PlainDate.later`）を開始日とし、その開始日から `settlementTargetDate` で求めた次の目安日の前日を終了日とする。日付が暦の範囲を超えると `CalendarOutOfRange` を返す。
   - **枠のサイクルの額**：求めた期間と枠の一覧を `buildCycleBudgetBoxes`（`domain/budget/budget-box.ts`）へ渡し、各枠のサイクルの額と合計を求める。
-  - **定期支出の合計**：使用中の定期支出だけを対象とする。毎月定額は登録額、まとめ払い積立は `annualReserveInstallment`（`domain/recurring-cost/recurring-cost.ts`、`ceil(1 回の額 ÷ N)`）、毎月変動は目安額（なければ 0 円とし、`unestimatedVariables` に項目名を入れる）を数える。不定期は合計に入れず、`occasional` に別で集める。合計に数えた件数は `includedCount` として返す（まとめ払い積立も 1 件に数える）。
+  - **定期支出の合計**：使用中の定期支出だけを対象とする。毎月定額は登録額、まとめ払い積立は `reserveInstallment`（`domain/recurring-cost/recurring-cost.ts`、`ceil(1 回の額 ÷ N)`）、毎月変動は目安額（なければ 0 円とし、`unestimatedVariables` に項目名を入れる）を数える。不定期は合計に入れず、`occasional` に別で集める。合計に数えた件数は `includedCount` として返す（まとめ払い積立も 1 件に数える）。
   - **金額の足し引き**：`Yen.linear` には項の数の上限があるため、定期支出の合計は `Yen.sumBounded` で先に求める。定期支出または枠の合計が 1兆円を超えると `AboveTotalLimit`（`scope: "plan"`）を返す。最後に、給料の見込みから定期支出の合計と枠の合計を `Yen.linear` で引く。
 - **`computePreviousPlanActual`**：直近の確定済み精算の行から `adhoc` を除いた合計を `Yen.sumBounded` で求め、変動費の実績合計を `expenseTotal − fromSavingsTotal ＋ unrecordedAmount` で求める。合計や加算が範囲を超えると `PreviousActualOutOfRange` を返す。
 - **`applyPlanBudgetBoxAmounts`**：送られた `{ id, amount }` の一覧を検証し、既存の枠にない ID は `UnknownBudgetBoxId`、同じ ID の重複は `BudgetBoxIdDuplicated`、既存枠の不足は `BudgetBoxMissing` で拒む。
@@ -785,6 +796,7 @@ function weekAllowance(remainingAtWeekStart: Yen, weekStart: PlainDate, target: 
 | 比率は 0〜10000 | ○ | ○ | ○ | 性質 |
 | 配分ルールごとの必須項目 | ○（§3.4） | ― | ○ | 例 |
 | 予算の枠の型ごとの必須項目 | ○（§3.1） | ― | ○ | 例 |
+| まとめ払い積立の間隔（2〜60）と基準年（12 の約数は NULL、約数でなければ 1900〜9999） | ○（`IntervalMonths`・`ReserveSchedule`） | ○（`IntervalMonths.of`・`ReserveSchedule.of`） | ○ | 性質・例 |
 | 閉じたサイクルの支出を編集しない | ○（§3.1） | ― | トリガー［schema §4.5］ | 結合 |
 | 発生日は現サイクルの開始日〜当日 | ― | ○（`checkOccurredOn`） | ― | 性質 |
 | 0 円の振替を作らない | ○（§1.3） | ― | ○（`amount >= 1`） | 性質 |
@@ -881,9 +893,9 @@ D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラクティブな
 - **マスタの更新（`PUT /api/budget-boxes`・`PUT /api/categories`・`PUT /api/recurring-costs`・`PUT /api/cards`・`PUT /api/settings`）**：
   - `PUT /api/budget-boxes` は、すべての枠を `{ id, name, amount }` の一覧で送る（`amount` は、平日型なら 1 日の目安額、期間型ならサイクルあたりの額）。枠の追加・削除と型の変更は受け付けない［要件 §5.4］。新規の `id: null`、知らない ID、枠の送り忘れは **400**（`InvalidRequest`）で拒む。
   - `PUT /api/categories` は、各カテゴリに属する枠（`budgetBoxId`、必須）を送る。存在しない枠は **404**（`NotFound`、`budget_box`）で拒む。
-  - `PUT /api/recurring-costs` は、各項目に引き落とし日（`chargeDay`、1〜31、必須）を送る。`annual_reserve` では、1 回の額（例：`chargeAmount`、1円〜1億円）、間隔（例：`intervalMonths`、2〜60 の整数）、引き落とし月（例：`renewalMonth` 1〜12。間隔が 12 の約数でないときは年も必須）を送る。範囲外の間隔や、12 の約数でないのに年がない入力は **400**（`InvalidRequest`）で拒む。具体的な項目名は実装 PR で確定する。
+  - `PUT /api/recurring-costs` は、各項目に引き落とし日（`chargeDay`、1〜31、必須）を送る。`annual_reserve` では、1 回の額（`chargeAmount`、1円〜1億円）、間隔（`intervalMonths`、2〜60 の整数）、基準の引き落とし月（`renewalMonth`、1〜12 の整数）、基準の引き落とし年（`renewalYear`、1900〜9999 の整数または `null`）を送る。`intervalMonths` が 12 の約数（2・3・4・6・12）のときは、`renewalYear` に `null` だけでなく年を入れて送っても契約で拒まず、`ReserveSchedule.of` が `null` にそろえて保存する（応答の `nextChargeMonth` をそのまま送り返す操作や、画面から年付きで送る操作を単純にするため）。範囲外の `intervalMonths`・`renewalYear` や、12 の約数でないのに `renewalYear` が `null` の入力は **400**（`InvalidRequest`）で拒む。
   - `PUT /api/categories`・`PUT /api/recurring-costs`・`PUT /api/cards` は、使っている（アーカイブしていない）項目の一覧を送る。配列の順が並び順になる。新規は `id: null`、アーカイブするときは `archived: true`、アーカイブ済みを戻すときは `archived: false` で送る。送らなかったアーカイブ済みの項目は変えない（物理削除はしない［schema §1.6］）。一方、使っている項目を送り忘れた場合は並び順が決まらないため 409 で拒み、同じ既存 ID を 2 回送った場合は 400（`InvalidRequest`）で拒む。1 回の送信上限は **100 件**（アーカイブ済みは送らなくてよいため、この枠を使わない）。カードは、`archived: true` でない項目を **10 件**までとし、超えたら **400**（`InvalidRequest`）で拒む［要件 §5.4、schema §7 A7］。
-  - `GET` および `PUT` の応答はアーカイブ済みを含めて全件を並び順で返し、件数の上限は設けない。`GET`・`PUT /api/recurring-costs` の応答では、`annual_reserve` に計算済みの 1 サイクルあたり積立額 `installment`（`ceil(1 回の額 ÷ N)`）と、サーバーが求めた「次の引き落とし月」（今日以降で最初の引き落とし日の年月。項目名は実装 PR で確定）を含める。この「次の引き落とし月」をそのまま送り返して保存しても、引き落とし月の並びは変わらない。あわせて、`GET /api/recurring-costs/markdown` は §4.3 の `renderRecurringCosts` で Markdown を返す。
+  - `GET` および `PUT` の応答はアーカイブ済みを含めて全件を並び順で返し、件数の上限は設けない。`GET`・`PUT /api/recurring-costs` の応答はサーバー基準の今日（`today`、`YYYY-MM-DD`、JST）と `recurringCosts` を返し、`annual_reserve` の各項目に計算済みの月割り積立額 `installment`（`ceil(1 回の額 ÷ N)`）、今日以降で最初の引き落とし日の年月 `nextChargeMonth`（`{ year, month } | null`）、およびその日付 `nextChargeDate`（`YYYY-MM-DD | null`。暦の上限を超える場合はどちらも `null`）を含める。`nextChargeMonth` の年と月をそのまま `renewalYear`・`renewalMonth` に送り返して保存しても、引き落とし月の並びは変わらない。あわせて、`GET /api/recurring-costs/markdown` は §4.3 の `renderRecurringCosts` で Markdown を返す。
   - `PUT /api/settings` はすべての項目を送る（部分更新はしない）。基本設定画面には給料の見込みの入力欄を置かないため、読み込んだ `defaultSalary` をそのまま含めて送る。
   - 同時更新の扱い、設定変更が反映されるタイミング、およびショートカット既定カテゴリとアーカイブの競合対策は、次の **§7.2** にまとめる。
 - **ダッシュボードの取得（`GET /api/dashboard`）**：`buildDashboard`（§3.6）の結果に、サイクル ID・今日・サイクル開始日・次回精算目安日、各枠のマスタ上の現在の名前、および今のサイクルの「貯金から出した額」の合計（`fromSavingsTotal`、`boundedAmount`）を添えて返す。平日型の枠は、今日の残り（`today`、平日の `remaining` は 0 以上、平日でない日は `not_weekday`）・貯めた分（`carriedOver`、0 以上）・今日の超過（`overflowToday`、`{ fromBoxName, amount }` または `null`。引き先の枠名をサーバーが返すことで、引き先の規則を画面に重複させない）を返す。期間型の枠は、今週の枠（`weekAllowance`）・今週の残り（`weekRemaining`）・サイクルの残り（`cycleRemaining`）に加え、平日型の超過で引いた合計（`overflowReceived`、0 以上）と 1日の目安（`dailyGuide`、0 以上、精算目安日の当日からは `null`）を返す。
@@ -1241,4 +1253,4 @@ Worker の Cron（`scheduled`）が 1 日に 1 回 `sendReminders` を呼ぶ。�
 | 祝日の表にない年 | 土日でなければ平日とみなす | 表の更新を忘れても計算が止まらないようにするため。平日型の枠が祝日の分だけ多めになるが、表を更新すれば次のサイクルから直る |
 | 精算の再開位置 | ステップ 3 の保存でステップ 4 へ進む。確定で 5、取り消しで 4 に戻す | ステップ 4・5 には保存する入力がないため |
 
-円の演算（`classify`・`splitAt`・月割り積立の切り上げ除算・`floorDivByDays`）および `PlainDate.daysUntil` については、`src/domain/money/yen.ts`・`src/domain/calendar/plain-date.ts` の実装を正とする。
+円の演算（`classify`・`splitAt`・`ceilDiv`・`floorDivByDays`）および `PlainDate.daysUntil` については、`src/domain/money/yen.ts`・`src/domain/calendar/plain-date.ts` の実装を正とする。
