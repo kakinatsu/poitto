@@ -8,6 +8,7 @@
 改訂：2026-12-10（PR #64 で決めた画面のライブラリ（wouter・swr・Testing Library・jsdom）、`web` のテストの書き方、`web` の lint と CSS の検査を反映）
 改訂：2026-12-11（CI で実行する項目に画面のビルドを追加（§6））
 改訂：2026-12-11（`runtime` で使える外部ライブラリに Web Push 用のライブラリを追加（§2.1・§2.3・§3.1））
+改訂：2026-12-30（まとめ払い積立の用語対応表と月割り積立の性質テストを更新）
 
 本書は、アプリのコードを書き始める前に、次の 4 点を決める。
 
@@ -378,7 +379,7 @@ React 19 と TS 7.0.2 で、`wouter`（`Route`・`Switch`・`useLocation`）と 
 | :--- | :--- | :--- | :--- |
 | `Yen` | 符号付きの円 | 安全な整数（`Number.isSafeInteger`）。総スイープ額・未記録分・来月補充額など | `domain/money/` |
 | `NonNegativeYen` | 0 以上の円 | 給料・実残高・変動費枠など［要件 §6 金額の制約］ | 同上 |
-| `PositiveYen` | 1 以上の円 | ショートカットの支出額・年額など［要件 §6 金額の制約］ | 同上 |
+| `PositiveYen` | 1 以上の円 | ショートカットの支出額・まとめ払い積立の 1 回の額など［要件 §6 金額の制約］ | 同上 |
 | `BoundedYen` | 合計の上限（1兆円）以下の、0 以上の円 | 入力の値と 1 サイクルの合計。精算・ダッシュボードの入力［要件 §6 合計の上限、domain-design §1.2］ | 同上 |
 | `RatioBp` | 比率（ベーシスポイント） | 0〜10000 の整数。10000 が 100%［schema §1.3］ | 同上 |
 | `PlainDate` | JST の暦日 | 実在する日付だけ（2 月 30 日は作れない） | `domain/calendar/` |
@@ -568,9 +569,11 @@ DB から読んだ行も、信用せずに検証してからドメインの型�
 | 予算の枠（平日型・期間型） | `BudgetBox`（`"weekday"`・`"period"`） |
 | クレジットカード | `Card` |
 | 定期支出 ／ 臨時固定費 | `RecurringCost` ／ `AdhocCost` |
-| 発生パターン（毎月定額・年払い積立・毎月変動・不定期） | `RecurringCostKind`（`"fixed"`・`"annual_reserve"`・`"variable"`・`"occasional"`） |
+| 発生パターン（毎月定額・まとめ払い積立・毎月変動・不定期） | `RecurringCostKind`（`"fixed"`・`"annual_reserve"`・`"variable"`・`"occasional"`。`"annual_reserve"` はまとめ払い積立を表す） |
 | 定期支出の区分 | `CostGroup`（フィールド名は列名どおり `costGroup`） |
-| 年払いの年額 | `annualAmount`（列は `recurring_costs.amount` を発生パターンで共用するが、型では意味ごとに名前を分ける） |
+| まとめ払い積立の 1 回の額 | `chargeAmount`（列は `recurring_costs.amount`・`settlement_cost_lines.annual_amount` を使うが、型と API では意味に合う名前にする） |
+| まとめ払い積立の間隔（N か月ごと） | `IntervalMonths`（フィールド名は `intervalMonths`） |
+| まとめ払い積立の引き落とし予定（間隔・基準月・基準年） | `ReserveSchedule`（API 応答の次回引き落とし年月・日付は `nextChargeMonth`・`nextChargeDate`） |
 | 変動費の枠 | `variableBudget` |
 | 引き落とし日 | `chargeDay` |
 | 残高を写す場所 ／ 写した残高 | `BalancePlace` ／ `Balances` |
@@ -655,7 +658,8 @@ architecture §5.1 の主要シナリオ 1〜7 も、同じように 1 シナリ
 | :--- | :--- |
 | 比率配分で、`追加返済額 ＋ 貯金額 ＝ 総スイープ額`、かつ `0 ≦ 追加返済額 ≦ 総スイープ額` | 端数処理で 1 円消える・増える［要件 §6 端数処理ルール］ |
 | 固定額配分で、追加返済額が総スイープ額を超えない | 固定額のキャップ漏れ |
-| 年払いの月割り `m = ceil(年額 ÷ 12)` について、`年額 ≦ m × 12 < 年額 ＋ 12` | 更新月の積立不足 |
+| まとめ払い積立の月割り `m = ceil(1 回の額 ÷ N)` について、`1 回の額 ≦ m × N < 1 回の額 ＋ N`（N は 2〜60） | 引き落とし月の積立不足 |
+| まとめ払い積立の連続する引き落とし月の間隔が常に N か月である | 引き落とし月の判定ずれ |
 | `PlainDate` の月の日数・曜日・加算が、`Date.UTC` で計算した結果と一致する | 自作の日付計算の誤り（テストでは `Date` を使ってよい） |
 | どの日付で精算しても、精算目安日は前回精算日より後で、次の給料日を追い越さない（N は 0〜27） | 目安日の計算の誤り［schema §3.1.1］ |
 | `Yen.of` が、安全な整数を必ず受け入れ、それ以外（小数・`NaN`・範囲外）を必ず拒む | Branded Type の生成の誤り（本書 §4.1 の `as` の例外の検証） |

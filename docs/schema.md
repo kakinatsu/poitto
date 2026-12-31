@@ -9,8 +9,9 @@
 改訂：2026-12-11（マイグレーション 0006 の `cycles.reflection_started`・`reflection_deliveries` と、振り返り通知の配信記録を反映）
 改訂：2026-12-28（マイグレーション 0002 の `settlement_unreflected_costs` と、ステップ 3・直近精算取り消しでの扱いを反映）
 改訂：2026-12-29（マイグレーション 0003 の `expenses.from_savings` と、貯金口座との振替の扱いを反映）
+改訂：2026-12-31（マイグレーション 0004 のまとめ払い積立の間隔・引き落とし月の年の列追加と CHECK 制約を反映）
 
-本ドキュメントは、Cloudflare D1（SQLite）上のテーブル定義と、それぞれが要件のどこに対応するかを定める。業務要件と計算式の正本は [要件定義書](requirements.md)、技術構成と型規約の正本は [アーキテクチャ・開発ガイドライン](architecture.md) であり、ここでは転記せず節番号で参照する。前提とする要件は、2026-12-29 時点の要件定義書である。
+本ドキュメントは、Cloudflare D1（SQLite）上のテーブル定義と、それぞれが要件のどこに対応するかを定める。業務要件と計算式の正本は [要件定義書](requirements.md)、技術構成と型規約の正本は [アーキテクチャ・開発ガイドライン](architecture.md) であり、ここでは転記せず節番号で参照する。前提とする要件は、2026-12-30 時点の要件定義書である。
 
 ## 0. この草案の読み方
 
@@ -35,7 +36,7 @@
 ### 1.2 期間は日付ではなく「精算サイクル」の行で区切る
 要件は、期間を日付ではなく「前回精算〜今回精算」の給料1サイクルで区切ると定めている［要件 §4 設計原則］。そこで、サイクルを `cycles` テーブルの行として持ち、支出をサイクルに紐づける。精算日当日の支出でも、精算の完了前に記録したものは今のサイクルに入る［要件 §5.3］。
 
-このため、本書は暦月を区切りに使わない。要件の「今月」「来月」「月枠」は、それぞれ「今のサイクル」「次のサイクル」「1 サイクルあたりの枠」を指す［要件 §4 用語］。列名にも `monthly` を使わない。暦の月が出てくるのは、給料日、定期支出の引き落とし日、年払いの更新月の 3 か所だけである（本書 §3.1.1・§3.3）。
+このため、本書は暦月を区切りに使わない。要件の「今月」「来月」「月枠」は、それぞれ「今のサイクル」「次のサイクル」「1 サイクルあたりの枠」を指す［要件 §4 用語］。列名にも `monthly` を使わない。暦の年月が出てくるのは、給料日、定期支出の引き落とし日、まとめ払い積立の引き落とし月の 3 か所だけである（本書 §3.1.1・§3.4）。
 
 ### 1.3 金額・率はすべて整数で持つ
 - 金額は `INTEGER`（円）で持つ［要件 §6 端数処理ルール］。
@@ -131,8 +132,8 @@ erDiagram
 
 - **給料日の実日付**：ある月の給料日は `min(payday, その月の日数)` 日である。
 - **精算目安日**：今のサイクルの開始日（`cycles.started_at` の JST の日付）より後で最初に来る給料日に、`reminder_offset_days` を足した日［要件 §5.4］。例：給料日 25日・N=3 で 12月27日に精算を終えたら、次の目安日は 1月28日になる。
-- **給料月**：精算を始めた日以前で、直近の給料日が属する月［要件 §4 用語］。年払いの更新月の判定に使う（本書 §3.3）。
-- **引き落とし日の実日付**：ある月の引き落とし日は `min(charge_day, その月の日数)` 日である（本書 §3.3）。
+- **給料月**：精算を始めた日以前で、直近の給料日が属する年月［要件 §4 用語］。まとめ払い積立の引き落とし月の判定（給料月が登録した引き落とし月から N か月おきに当たるか）に使う（本書 §3.4）。
+- **引き落とし日の実日付**：ある月の引き落とし日は `min(charge_day, その月の日数)` 日である（本書 §3.4）。
 
 N の上限 27 は、給料日の間隔が最短 28 日であることから決まる。この範囲なら、目安日が次の給料日を追い越さない。
 
@@ -163,29 +164,31 @@ N の上限 27 は、給料日の間隔が最短 28 日であることから決�
 
 ### 3.4 `recurring_costs`（定期支出マスタ）
 
-家賃・光熱費・サブスク・年払い積立・最低返済額を 1 つのマスタで持つ［要件 §5.4］。ルームシェアの立替精算額も、ここに「毎月変動」の 1 項目として登録する［要件 §8］。
+家賃・光熱費・サブスク・まとめ払い積立・最低返済額を 1 つのマスタで持つ［要件 §5.4］。ルームシェアの立替精算額も、ここに「毎月変動」の 1 項目として登録する［要件 §8］。
 
 | 列 | 型 | 制約 | 意味・根拠 |
 | :--- | :--- | :--- | :--- |
 | `id` | INTEGER | PK | |
 | `name` | TEXT | NOT NULL | 例：家賃・電気代・立替精算・サービスA・借入最低返済 |
 | `cost_group` | TEXT | `IN ('living','subscription','debt_minimum','other')` | 区分（生活費／サブスク／最低返済／その他）［要件 §5.4、仮定 A3］ |
-| `kind` | TEXT | `IN ('fixed','annual_reserve','variable','occasional')` | 発生パターン［要件 §4 用語］ |
-| `amount` | INTEGER | NULL 可, `>= 0` | 基準額。`fixed` は 1 サイクルあたりの額、`annual_reserve` は年額、`variable`・`occasional` は任意の目安額 |
-| `renewal_month` | INTEGER | NULL 可, `BETWEEN 1 AND 12` | `annual_reserve` のときの更新月 |
-| `charge_day` | INTEGER | `BETWEEN 1 AND 31` | 引き落とし日（月の日）。年払いは更新月のこの日［要件 §4 用語・§5.4］ |
+| `kind` | TEXT | `IN ('fixed','annual_reserve','variable','occasional')` | 発生パターン［要件 §4 用語］。`annual_reserve` はまとめ払い積立（N か月に 1 回の支払い。年払いは `interval_months = 12`）を表す |
+| `amount` | INTEGER | NULL 可, `>= 0` | 基準額。`fixed` は 1 サイクルあたりの額、`annual_reserve` は 1 回の額、`variable`・`occasional` は任意の目安額 |
+| `interval_months` | INTEGER | NOT NULL, 既定 12, `BETWEEN 2 AND 60` | 支払い間隔（N か月ごと）。`annual_reserve` 以外の行では 12 に固定する［要件 §4 用語］ |
+| `renewal_year` | INTEGER | NULL 可, `BETWEEN 1900 AND 9999` | `annual_reserve` の引き落とし月の年。`interval_months` が 12 の約数（2・3・4・6・12）のときは月だけで引き落とし月が決まるため NULL、約数でないときは必須 |
+| `renewal_month` | INTEGER | NULL 可, `BETWEEN 1 AND 12` | `annual_reserve` のときの引き落とし月（1〜12） |
+| `charge_day` | INTEGER | `BETWEEN 1 AND 31` | 引き落とし日（月の日）。まとめ払い積立は引き落とし月のこの日［要件 §4 用語・§5.4］ |
 | `sort_order` | INTEGER | NOT NULL | |
 | `archived_at` | TEXT | NULL 可 | 完済・解約後に隠す［要件 §5.4］ |
 
-表全体に `CHECK` を付け、`kind` ごとに `amount` と `renewal_month` の組み合わせを強制する。
+表全体に `CHECK` を付け、`kind` ごとに `amount`・`interval_months`・`renewal_year`・`renewal_month` の組み合わせを強制する。
 
-- `fixed`：`amount` が非 NULL、`renewal_month` は NULL
-- `annual_reserve`：`amount >= 1`、`renewal_month` が非 NULL［要件 §6 金額の制約］
-- `variable`・`occasional`：`renewal_month` は NULL
+- `fixed`：`amount` が非 NULL、`interval_months = 12`、`renewal_year`・`renewal_month` は NULL
+- `annual_reserve`：`amount >= 1`、`interval_months` は 2〜60 の整数、`renewal_month` が非 NULL［要件 §6 金額の制約］。`interval_months` が 12 の約数（2・3・4・6・12）なら `renewal_year` は NULL、約数でなければ `renewal_year` は 1900〜9999 の整数
+- `variable`・`occasional`：`interval_months = 12`、`renewal_year`・`renewal_month` は NULL
 
-`annual_reserve` の 1 サイクルあたりの積立額 `ceil(amount ÷ 12)` は計算で求まるため、列として持たない［要件 §6 端数処理ルール］。12 で割ってよいのは、精算が給料 1 回につき 1 回で、1 年が 12 サイクルになるためである。
+`annual_reserve` の 1 サイクルあたりの積立額 `ceil(amount ÷ interval_months)` は計算で求まるため、列として持たない［要件 §6 端数処理ルール］。N で割ってよいのは、精算が給料 1 回につき 1 回で、N か月が N サイクルになるためである。年払いは `interval_months = 12`・`renewal_year = NULL` として同じ列構造で扱う。
 
-更新月のリマインドは、精算の給料月（本書 §3.1.1）が `renewal_month` と一致するときに出す［要件 §4 用語・§5.3-2］。精算日の暦月で判定しないのは、月初に精算したときに更新月の案内が 1 か月ずれるためである。
+引き落とし月のリマインドは、精算の給料月（本書 §3.1.1）が、登録した引き落とし月から `interval_months` か月おきの月に当たるときに出す［要件 §4 用語・§5.3-2］。精算日の暦月で判定しないのは、月初に精算したときに引き落とし月の案内が 1 か月ずれるためである。
 
 ### 3.5 `cards`（クレジットカード）
 
@@ -341,8 +344,10 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 | `cost_group` | TEXT | NULL 可, `IN ('living','subscription','debt_minimum','other')` | 区分の写し |
 | `name` | TEXT | NOT NULL, 空文字不可 | 名称の写し |
 | `charge_day` | INTEGER | NULL 可, `BETWEEN 1 AND 31` | 引き落とし日の写し。`adhoc` は NULL |
-| `renewal_month` | INTEGER | NULL 可, `BETWEEN 1 AND 12` | 更新月の写し。`annual_reserve` のときだけ非 NULL |
-| `annual_amount` | INTEGER | NULL 可, `>= 1` | 年額の写し。`annual_reserve` のときだけ非 NULL |
+| `interval_months` | INTEGER | NOT NULL, 既定 12, `BETWEEN 2 AND 60` | 支払い間隔の写し（N か月ごと）。`rule_kind = 'annual_reserve'` 以外の行では 12 に固定する |
+| `renewal_year` | INTEGER | NULL 可, `BETWEEN 1900 AND 9999` | 引き落とし月の年の写し。`rule_kind = 'annual_reserve'` かつ `interval_months` が 12 の約数でないときだけ非 NULL |
+| `renewal_month` | INTEGER | NULL 可, `BETWEEN 1 AND 12` | 引き落とし月の写し。`annual_reserve` のときだけ非 NULL |
+| `annual_amount` | INTEGER | NULL 可, `>= 1` | 1 回の額の写し。`annual_reserve` のときだけ非 NULL |
 | `amount` | INTEGER | NULL 可, `BETWEEN 0 AND 100000000` | このサイクルの実績額。未確定の `variable` は NULL |
 | `confirmed` | INTEGER | `IN (0,1)` | 確定済みか［要件 §5.3-2］ |
 | `edited` | INTEGER | `IN (0,1)`, 既定 0 | 利用者が手動で金額を上書き・入力したか。下書き再開時にマスタ変更を反映するかの判定に使う［要件 §5.3］ |
@@ -351,17 +356,17 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 表全体の `CHECK` で、次の 3 点を強制する。
 
 - `source = 'recurring_cost'` なら `recurring_cost_id`・`rule_kind`・`cost_group`・`charge_day` が非 NULL、`adhoc` ならすべて NULL
-- `rule_kind = 'annual_reserve'` なら `renewal_month`・`annual_amount` が非 NULL、それ以外ならどちらも NULL
+- `rule_kind IS 'annual_reserve'`（臨時固定費は `rule_kind` が NULL のため `=` ではなく `IS` で判定する）なら `interval_months` が 2〜60 の整数、`renewal_month`・`annual_amount` が非 NULL で、`interval_months` が 12 の約数（2・3・4・6・12）なら `renewal_year` は NULL、約数でなければ `renewal_year` は 1900〜9999 の整数。それ以外（`adhoc` を含む）なら `interval_months = 12`、`renewal_year`・`renewal_month`・`annual_amount` はすべて NULL
 - `confirmed = 1` なら `amount` が 0〜1億円の整数（`BETWEEN 0 AND 100000000`）、`confirmed = 0` なら `amount IS NULL` かつ `edited = 0` かつ `rule_kind = 'variable'`
 
 あわせて `UNIQUE (settlement_id, recurring_cost_id)` を張り、同じ精算に同じ定期支出の行が 2 つできるのを防ぐ。SQLite の `UNIQUE` は NULL どうしを重複とみなさないので、`recurring_cost_id` が NULL の臨時固定費は何行でも作れる。
 
-`charge_day`・`renewal_month`・`annual_amount` を写すのは、精算の計算（期間中に引き落とされた定期支出、まだ引き落とされていない今月の定期支出、年払いの積立残高）を、マスタの今の値ではなく、その精算の時点の値で行うためである［要件 §6］。
+`charge_day`・`interval_months`・`renewal_year`・`renewal_month`・`annual_amount` を写すのは、精算の計算（期間中に引き落とされた定期支出、まだ引き落とされていない今月の定期支出、まとめ払いの積立残高）を、マスタの今の値ではなく、その精算の時点の値で行うためである［要件 §6］。
 
 下書きを作るときの各行の初期状態は、次のとおりとする［要件 §5.3-2］。
 
 - `fixed`：既定額で `confirmed = 1`
-- `annual_reserve`：`ceil(年額 ÷ 12)` で `confirmed = 1`
+- `annual_reserve`：`ceil(1 回の額 ÷ interval_months)` で `confirmed = 1`
 - `variable`：`amount = NULL`、`confirmed = 0`。入力して確定すると `confirmed = 1` になる
 - `occasional`：`amount = 0` で `confirmed = 1`（既定は「今月なし」）［仮定 A5］
 - `adhoc`：追加時に金額を必須とし、`confirmed = 1` で作る
@@ -372,7 +377,7 @@ Cloudflare D1 は Workers 側から `BEGIN`〜`COMMIT` によるインタラク�
 
 - `variable` の前回実績（要件の「前月実績」。参考値と、0円・50% 未満の確認ダイアログの判定）
 - `occasional` の「今月請求の可能性あり」のヒント（前回の精算で 0円だった項目に出す）
-- 年払いの積立残高（前回の更新月の引き落とし日より後の精算で差し引いた、その項目の月割り積立額の合計）
+- まとめ払いの積立残高（前回の引き落とし月の引き落とし日より後の精算で差し引いた、その項目の月割り積立額の合計）
 
 ### 5.3 `settlement_balances`（精算で写した残高）
 
