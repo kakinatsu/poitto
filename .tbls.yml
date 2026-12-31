@@ -67,12 +67,14 @@ comments:
     columnComments:
       name: 名称（例：家賃・電気代・借入最低返済）
       cost_group: 区分（生活費／サブスク／最低返済／その他）［要件 §5.4、仮定 A3］
-      kind: 発生パターン（毎月定額／年払い積立／毎月変動／不定期）［要件 §4 用語］
-      amount: 基準額。fixed は 1 サイクルあたり、annual_reserve は年額、variable・occasional は任意の目安額
-      renewal_month: annual_reserve のときの更新月
-      charge_day: 引き落とし日（月の日）。年払いは更新月のこの日［要件 §4 用語・§5.4］
+      kind: 発生パターン（毎月定額／まとめ払い積立／毎月変動／不定期）［要件 §4 用語］
+      amount: 基準額。fixed は 1 サイクルあたり、annual_reserve は 1 回の額、variable・occasional は任意の目安額
+      renewal_month: annual_reserve のときの基準となる引き落とし月
+      charge_day: 引き落とし日（月の日）。まとめ払い積立は引き落とし月のこの日［要件 §4 用語・§5.4］
       sort_order: 表示順
       archived_at: 完済・解約したときにアーカイブした時刻［要件 §5.4］
+      interval_months: まとめ払い積立の引き落とし間隔（2〜60 か月ごと）。annual_reserve 以外は 12 固定
+      renewal_year: annual_reserve のときの基準となる引き落とし年。interval_months が 12 の約数なら NULL
 
   - table: cards
     tableComment: クレジットカード（schema §3.5）
@@ -148,12 +150,14 @@ comments:
       cost_group: 区分の写し
       name: 名称の写し
       charge_day: 引き落とし日の写し。adhoc は NULL
-      renewal_month: 更新月の写し。annual_reserve のときだけ非 NULL
-      annual_amount: 年額の写し。annual_reserve のときだけ非 NULL
+      renewal_month: 基準となる引き落とし月の写し。annual_reserve のときだけ非 NULL
+      annual_amount: 1 回の額の写し。annual_reserve のときだけ非 NULL
       amount: このサイクルの実績額。未確定の variable は NULL
       confirmed: 確定済みか（0／1）［要件 §5.3-2］
       edited: 利用者が金額を手で上書き・入力したか（0／1）。下書きの再開時にマスタの変更を反映するかの判定に使う［要件 §5.3］
       sort_order: 表示順
+      interval_months: 引き落とし間隔（2〜60 か月ごと）の写し。annual_reserve 以外は 12 固定
+      renewal_year: 基準となる引き落とし年の写し。interval_months が 12 の約数なら NULL
 
   - table: settlement_balances
     tableComment: 精算のステップ3 で写した残高。場所ごとに 1 行（schema §5.3）

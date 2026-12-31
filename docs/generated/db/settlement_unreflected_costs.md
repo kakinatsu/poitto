@@ -90,6 +90,8 @@ erDiagram
   INTEGER charge_day
   INTEGER sort_order
   TEXT archived_at
+  INTEGER interval_months
+  INTEGER renewal_year
 }
 ```
 

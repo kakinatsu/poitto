@@ -1,0 +1,7 @@
+ALTER TABLE `recurring_costs` ADD `interval_months` integer DEFAULT 12 NOT NULL CONSTRAINT "recurring_costs_interval_months_check" CHECK(typeof("interval_months") = 'integer' AND "interval_months" BETWEEN 2 AND 60 AND ("kind" = 'annual_reserve' OR "interval_months" = 12));
+--> statement-breakpoint
+ALTER TABLE `recurring_costs` ADD `renewal_year` integer CONSTRAINT "recurring_costs_renewal_year_check" CHECK(("renewal_year" IS NULL AND "interval_months" IN (2, 3, 4, 6, 12)) OR ("renewal_year" IS NOT NULL AND "kind" = 'annual_reserve' AND "interval_months" NOT IN (2, 3, 4, 6, 12) AND typeof("renewal_year") = 'integer' AND "renewal_year" BETWEEN 1900 AND 9999));
+--> statement-breakpoint
+ALTER TABLE `settlement_cost_lines` ADD `interval_months` integer DEFAULT 12 NOT NULL CONSTRAINT "settlement_cost_lines_interval_months_check" CHECK(typeof("interval_months") = 'integer' AND "interval_months" BETWEEN 2 AND 60 AND ("rule_kind" IS 'annual_reserve' OR "interval_months" = 12));
+--> statement-breakpoint
+ALTER TABLE `settlement_cost_lines` ADD `renewal_year` integer CONSTRAINT "settlement_cost_lines_renewal_year_check" CHECK(("renewal_year" IS NULL AND "interval_months" IN (2, 3, 4, 6, 12)) OR ("renewal_year" IS NOT NULL AND "rule_kind" IS 'annual_reserve' AND "interval_months" NOT IN (2, 3, 4, 6, 12) AND typeof("renewal_year") = 'integer' AND "renewal_year" BETWEEN 1900 AND 9999));

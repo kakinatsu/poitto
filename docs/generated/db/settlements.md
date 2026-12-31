@@ -158,6 +158,8 @@ erDiagram
   INTEGER confirmed
   INTEGER edited
   INTEGER sort_order
+  INTEGER interval_months
+  INTEGER renewal_year
 }
 "settlement_transfers" {
   INTEGER id

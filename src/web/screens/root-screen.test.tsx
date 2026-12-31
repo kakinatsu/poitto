@@ -104,7 +104,7 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
           return Promise.resolve(Response.json({ markdown: "# 定期支出マスタ" }));
         }
         if (url.endsWith("/api/recurring-costs")) {
-          return Promise.resolve(Response.json({ recurringCosts: [] }));
+          return Promise.resolve(Response.json({ today: "2026-12-10", recurringCosts: [] }));
         }
         return Promise.resolve(
           Response.json({
@@ -449,7 +449,7 @@ describe("RootScreen（画面遷移と残額更新の結合確認）", () => {
           return Promise.resolve(Response.json({ markdown: "# 定期支出マスタ" }));
         }
         if (url.endsWith("/api/recurring-costs")) {
-          return Promise.resolve(Response.json({ recurringCosts: [] }));
+          return Promise.resolve(Response.json({ today: "2026-12-10", recurringCosts: [] }));
         }
         if (url.includes("/api/statement?")) {
           return Promise.resolve(Response.json({ markdown: "# 明細" }));

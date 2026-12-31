@@ -118,6 +118,8 @@ export const recurringCosts = sqliteTable(
     chargeDay: integer("charge_day").notNull(),
     sortOrder: integer("sort_order").notNull(),
     archivedAt: text("archived_at"),
+    intervalMonths: integer("interval_months").notNull().default(12),
+    renewalYear: integer("renewal_year"),
   },
   (t) => [
     check("recurring_costs_name_check", sql`length(CAST(trim(${t.name}) AS BLOB)) > 0`),
@@ -146,6 +148,14 @@ export const recurringCosts = sqliteTable(
       sql`(${t.kind} = 'fixed' AND ${t.amount} IS NOT NULL AND ${t.renewalMonth} IS NULL)
         OR (${t.kind} = 'annual_reserve' AND ${t.amount} IS NOT NULL AND ${t.amount} >= 1 AND ${t.renewalMonth} IS NOT NULL)
         OR (${t.kind} IN ('variable','occasional') AND ${t.renewalMonth} IS NULL)`,
+    ),
+    check(
+      "recurring_costs_interval_months_check",
+      sql`typeof(${t.intervalMonths}) = 'integer' AND ${t.intervalMonths} BETWEEN 2 AND 60 AND (${t.kind} = 'annual_reserve' OR ${t.intervalMonths} = 12)`,
+    ),
+    check(
+      "recurring_costs_renewal_year_check",
+      sql`(${t.renewalYear} IS NULL AND ${t.intervalMonths} IN (2, 3, 4, 6, 12)) OR (${t.renewalYear} IS NOT NULL AND ${t.kind} = 'annual_reserve' AND ${t.intervalMonths} NOT IN (2, 3, 4, 6, 12) AND typeof(${t.renewalYear}) = 'integer' AND ${t.renewalYear} BETWEEN 1900 AND 9999)`,
     ),
   ],
 );
@@ -388,6 +398,8 @@ export const settlementCostLines = sqliteTable(
     confirmed: integer("confirmed").notNull(),
     edited: integer("edited").notNull().default(0),
     sortOrder: integer("sort_order").notNull(),
+    intervalMonths: integer("interval_months").notNull().default(12),
+    renewalYear: integer("renewal_year"),
   },
   (t) => [
     check("settlement_cost_lines_source_check", sql`${t.source} IN ('recurring_cost','adhoc')`),
@@ -412,6 +424,14 @@ export const settlementCostLines = sqliteTable(
       OR (${t.ruleKind} IS NOT 'annual_reserve'
         AND ${t.renewalMonth} IS NULL
         AND ${t.annualAmount} IS NULL)`,
+    ),
+    check(
+      "settlement_cost_lines_interval_months_check",
+      sql`typeof(${t.intervalMonths}) = 'integer' AND ${t.intervalMonths} BETWEEN 2 AND 60 AND (${t.ruleKind} IS 'annual_reserve' OR ${t.intervalMonths} = 12)`,
+    ),
+    check(
+      "settlement_cost_lines_renewal_year_check",
+      sql`(${t.renewalYear} IS NULL AND ${t.intervalMonths} IN (2, 3, 4, 6, 12)) OR (${t.renewalYear} IS NOT NULL AND ${t.ruleKind} IS 'annual_reserve' AND ${t.intervalMonths} NOT IN (2, 3, 4, 6, 12) AND typeof(${t.renewalYear}) = 'integer' AND ${t.renewalYear} BETWEEN 1900 AND 9999)`,
     ),
     check(
       "settlement_cost_lines_amount_columns_check",

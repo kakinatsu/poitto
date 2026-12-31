@@ -265,7 +265,8 @@ export const settlementRepository = (db: Database): SettlementRepository => {
             sql`SELECT NULL, s.id, j.value ->> '$.source', j.value ->> '$.recurringCostId', j.value ->> '$.ruleKind',
               j.value ->> '$.costGroup', j.value ->> '$.name', j.value ->> '$.chargeDay', j.value ->> '$.renewalMonth',
               j.value ->> '$.annualAmount', j.value ->> '$.amount',
-              j.value ->> '$.confirmed', j.value ->> '$.edited', j.key
+              j.value ->> '$.confirmed', j.value ->> '$.edited', j.key,
+              j.value ->> '$.intervalMonths', j.value ->> '$.renewalYear'
             FROM settlements s CROSS JOIN json_each(${writeCostLines(lines)}) j
             WHERE s.cycle_id = ${cycleId}`,
           ),
@@ -309,7 +310,8 @@ export const settlementRepository = (db: Database): SettlementRepository => {
               sql`SELECT NULL, s.id, j.value ->> '$.source', j.value ->> '$.recurringCostId', j.value ->> '$.ruleKind',
                 j.value ->> '$.costGroup', j.value ->> '$.name', j.value ->> '$.chargeDay', j.value ->> '$.renewalMonth',
                 j.value ->> '$.annualAmount', j.value ->> '$.amount',
-                j.value ->> '$.confirmed', j.value ->> '$.edited', j.key
+                j.value ->> '$.confirmed', j.value ->> '$.edited', j.key,
+                j.value ->> '$.intervalMonths', j.value ->> '$.renewalYear'
               FROM settlements s CROSS JOIN json_each(${writeCostLines(write.lines)}) j
               WHERE s.id = ${target}`,
             ),

@@ -4008,6 +4008,11 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "today": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
                     "recurringCosts": {
                       "type": "array",
                       "items": {
@@ -4097,20 +4102,76 @@
                                 "type": "string",
                                 "const": "annual_reserve"
                               },
-                              "annualAmount": {
+                              "chargeAmount": {
                                 "type": "integer",
                                 "minimum": 1,
                                 "maximum": 100000000
+                              },
+                              "intervalMonths": {
+                                "type": "integer",
+                                "minimum": 2,
+                                "maximum": 60
                               },
                               "renewalMonth": {
                                 "type": "integer",
                                 "minimum": 1,
                                 "maximum": 12
                               },
+                              "renewalYear": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 1900,
+                                    "maximum": 9999
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "installment": {
                                 "type": "integer",
                                 "minimum": 1,
                                 "maximum": 100000000
+                              },
+                              "nextChargeMonth": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "year": {
+                                        "type": "integer",
+                                        "minimum": 1900,
+                                        "maximum": 9999
+                                      },
+                                      "month": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 12
+                                      }
+                                    },
+                                    "required": [
+                                      "year",
+                                      "month"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "nextChargeDate": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "date",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               }
                             },
                             "required": [
@@ -4120,9 +4181,13 @@
                               "chargeDay",
                               "archived",
                               "kind",
-                              "annualAmount",
+                              "chargeAmount",
+                              "intervalMonths",
                               "renewalMonth",
-                              "installment"
+                              "renewalYear",
+                              "installment",
+                              "nextChargeMonth",
+                              "nextChargeDate"
                             ],
                             "additionalProperties": false
                           },
@@ -4247,6 +4312,7 @@
                     }
                   },
                   "required": [
+                    "today",
                     "recurringCosts"
                   ],
                   "additionalProperties": false
@@ -4273,6 +4339,11 @@
                 "schema": {
                   "type": "object",
                   "properties": {
+                    "today": {
+                      "type": "string",
+                      "format": "date",
+                      "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                    },
                     "recurringCosts": {
                       "type": "array",
                       "items": {
@@ -4362,20 +4433,76 @@
                                 "type": "string",
                                 "const": "annual_reserve"
                               },
-                              "annualAmount": {
+                              "chargeAmount": {
                                 "type": "integer",
                                 "minimum": 1,
                                 "maximum": 100000000
+                              },
+                              "intervalMonths": {
+                                "type": "integer",
+                                "minimum": 2,
+                                "maximum": 60
                               },
                               "renewalMonth": {
                                 "type": "integer",
                                 "minimum": 1,
                                 "maximum": 12
                               },
+                              "renewalYear": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": 1900,
+                                    "maximum": 9999
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "installment": {
                                 "type": "integer",
                                 "minimum": 1,
                                 "maximum": 100000000
+                              },
+                              "nextChargeMonth": {
+                                "anyOf": [
+                                  {
+                                    "type": "object",
+                                    "properties": {
+                                      "year": {
+                                        "type": "integer",
+                                        "minimum": 1900,
+                                        "maximum": 9999
+                                      },
+                                      "month": {
+                                        "type": "integer",
+                                        "minimum": 1,
+                                        "maximum": 12
+                                      }
+                                    },
+                                    "required": [
+                                      "year",
+                                      "month"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
+                              "nextChargeDate": {
+                                "anyOf": [
+                                  {
+                                    "type": "string",
+                                    "format": "date",
+                                    "pattern": "^(?:(?:\\d\\d[2468][048]|\\d\\d[13579][26]|\\d\\d0[48]|[02468][048]00|[13579][26]00)-02-29|\\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\\d|30)|(?:02)-(?:0[1-9]|1\\d|2[0-8])))$"
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
                               }
                             },
                             "required": [
@@ -4385,9 +4512,13 @@
                               "chargeDay",
                               "archived",
                               "kind",
-                              "annualAmount",
+                              "chargeAmount",
+                              "intervalMonths",
                               "renewalMonth",
-                              "installment"
+                              "renewalYear",
+                              "installment",
+                              "nextChargeMonth",
+                              "nextChargeDate"
                             ],
                             "additionalProperties": false
                           },
@@ -4512,6 +4643,7 @@
                     }
                   },
                   "required": [
+                    "today",
                     "recurringCosts"
                   ],
                   "additionalProperties": false
@@ -4637,15 +4769,32 @@
                               "type": "string",
                               "const": "annual_reserve"
                             },
-                            "annualAmount": {
+                            "chargeAmount": {
                               "type": "integer",
                               "minimum": 1,
                               "maximum": 100000000
+                            },
+                            "intervalMonths": {
+                              "type": "integer",
+                              "minimum": 2,
+                              "maximum": 60
                             },
                             "renewalMonth": {
                               "type": "integer",
                               "minimum": 1,
                               "maximum": 12
+                            },
+                            "renewalYear": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": 1900,
+                                  "maximum": 9999
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
                             }
                           },
                           "required": [
@@ -4655,8 +4804,10 @@
                             "chargeDay",
                             "archived",
                             "kind",
-                            "annualAmount",
-                            "renewalMonth"
+                            "chargeAmount",
+                            "intervalMonths",
+                            "renewalMonth",
+                            "renewalYear"
                           ],
                           "additionalProperties": false
                         },

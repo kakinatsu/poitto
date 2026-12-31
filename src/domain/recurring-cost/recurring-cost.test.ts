@@ -1,17 +1,20 @@
 import type { Result } from "better-result";
+import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import { Instant } from "../calendar/instant";
+import { IntervalMonths, Month, Year } from "../calendar/month";
 import { DayOfMonth } from "../calendar/payday";
 import { Id } from "../ids";
 import { Yen } from "../money/yen";
 import { NonEmptyText } from "../non-empty-text";
 import {
-  annualReserveInstallment,
   planRecurringCostUpdate,
   type RecurringCostDetails,
   type RecurringCostEntry,
   type RecurringCostInput,
+  reserveInstallment,
 } from "./recurring-cost";
+import { ReserveSchedule } from "./reserve-schedule";
 
 const errorOf = <T, E>(result: Result<T, E>): E => {
   if (result.isOk()) {
@@ -25,6 +28,15 @@ const now = Instant.of(Date.UTC(2026, 11, 8)).unwrap();
 const before = Instant.of(Date.UTC(2026, 11, 7)).unwrap();
 const amount = (n: number) => Yen.input.nonNegative(n).unwrap();
 const positive = (n: number) => Yen.input.positive(n).unwrap();
+const interval = (n: number) => IntervalMonths.of(n).unwrap();
+const month = (m: number) => Month.of(m).unwrap();
+const year = (y: number) => Year.of(y).unwrap();
+const schedule = (n: number, m: number, y: number | null = null) =>
+  ReserveSchedule.of({
+    intervalMonths: interval(n),
+    renewalMonth: month(m),
+    renewalYear: y === null ? null : year(y),
+  }).unwrap();
 const chargeDay = DayOfMonth.of(27).unwrap();
 const common = {
   name: NonEmptyText.of("定期支出").unwrap(),
@@ -44,12 +56,34 @@ const input = (details: RecurringCostDetails): RecurringCostInput => ({
 
 describe("定期支出マスタ", () => {
   it.each([
-    [1, 1],
-    [12, 1],
-    [13, 2],
-    [100_000_000, 8_333_334],
-  ])("年額 %i 円の積立額は %i 円", (annual, installment) => {
-    expect(annualReserveInstallment(positive(annual))).toBe(installment);
+    [1, 12, 1],
+    [12, 12, 1],
+    [13, 12, 2],
+    [100_000_000, 12, 8_333_334],
+    [8_401, 2, 4_201],
+    [10_000, 3, 3_334],
+    [10_000, 5, 2_000],
+    [24_000, 24, 1_000],
+    [12_000, 12, 1_000],
+  ])(
+    "1 回 %i 円・%i か月ごとの月割り積立額は %i 円（Issue #196 例 3）",
+    (charge, n, installment) => {
+      expect(reserveInstallment(positive(charge), interval(n))).toBe(installment);
+    },
+  );
+
+  it("性質：1 回の額 ≦ 月割り積立額 × N < 1 回の額 ＋ N", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 100_000_000 }),
+        fc.integer({ min: 2, max: 60 }),
+        (charge, n) => {
+          const m = reserveInstallment(positive(charge), interval(n));
+          expect(charge).toBeLessThanOrEqual(m * n);
+          expect(m * n).toBeLessThan(charge + n);
+        },
+      ),
+    );
   });
 
   it("存在しない ID、ID の重複、使用中の項目の送り忘れはそれぞれ拒む", () => {
@@ -105,19 +139,20 @@ describe("定期支出マスタ", () => {
     ]);
   });
 
-  it("1 兆円ちょうどまで。目安額とアーカイブを除き、年払いは端数切り上げの月額を使う", () => {
+  it("1 兆円ちょうどまで。目安額とアーカイブを除き、まとめ払い積立は N で割った切り上げの月額を使う", () => {
     // HTTP の 100 件 × 1 億円では上限に届かないため、ドメイン境界で直接組み立てる。
     const nearLimit = Array.from({ length: 9_999 }, () => input(fixed(100_000_000)));
-    const annual = input({
+    const reserve = input({
       ...common,
       kind: "annual_reserve",
-      annualAmount: positive(13),
-      renewalMonth: 12,
+      chargeAmount: positive(3),
+      schedule: schedule(2, 1),
     });
+    // N=2 なので ceil(3 / 2) = 2 円（N=12 なら 1 円なので、N で割っていることもここで確かめる）
     const base = [
       ...nearLimit,
       input(fixed(99_999_998)),
-      annual,
+      reserve,
       input({ ...common, kind: "variable", referenceAmount: amount(100) }),
       input({ ...common, kind: "occasional", referenceAmount: amount(100) }),
       { ...input(fixed(100)), archived: true },

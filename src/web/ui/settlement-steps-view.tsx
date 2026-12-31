@@ -281,13 +281,13 @@ export const Step2CostsView = (props: Step2Props) => {
 
       {fixedOrAnnualRows.length > 0 ? (
         <AccordionSection
-          title="毎月定額・年払い積立"
+          title="毎月定額・まとめ払い積立"
           summary={`${fixedOrAnnualRows.length}件`}
           defaultOpen={false}
           subline={
             props.renewalReminders.length > 0 ? (
               <p className="break-words font-medium text-warning">
-                {`更新月リマインド：${props.renewalReminders.join("・")}`}
+                {`今月引き落とし：${props.renewalReminders.join("・")}`}
               </p>
             ) : undefined
           }
@@ -303,10 +303,10 @@ export const Step2CostsView = (props: Step2Props) => {
                     {row.name}
                   </span>
                   <Badge tone="neutral">
-                    {row.ruleKind === "fixed" ? "毎月定額" : "年払い積立"}
+                    {row.ruleKind === "fixed" ? "毎月定額" : "まとめ払い積立"}
                   </Badge>
                   <ChargeDay day={row.chargeDay} />
-                  {row.renewalReminder ? <Badge tone="warning">今月が更新月</Badge> : null}
+                  {row.renewalReminder ? <Badge tone="warning">今月引き落とし</Badge> : null}
                   {row.entryMode === "manual" ? <Badge tone="primary">手動変更</Badge> : null}
                 </div>
                 <YenField
@@ -389,7 +389,7 @@ export const Step2CostsView = (props: Step2Props) => {
         <div className="flex min-w-0 flex-col gap-3 border-t border-border pt-3">
           <TextField
             label="臨時固定費の項目名"
-            placeholder="例：年払い不足分"
+            placeholder="例：冠婚葬祭"
             value={props.newAdhocName}
             maxLength={50}
             error={props.adhocNameError}

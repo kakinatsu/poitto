@@ -1,6 +1,7 @@
 import { Result } from "better-result";
 import fc from "fast-check";
 import { describe, expect, it } from "vitest";
+import { IntervalMonths } from "../calendar/month";
 import { type DayCount, PlainDate } from "../calendar/plain-date";
 import { RatioBp } from "./ratio-bp";
 import {
@@ -334,9 +335,25 @@ describe("符号の分類・分割・割り算", () => {
     expect(Yen.addCapped(max, max)).toBe(Yen.totalLimit);
   });
 
-  it("ceilDivBy12：12 の倍数はそのまま、それ以外は切り上げ", () => {
-    expect(Yen.ceilDivBy12(Yen.input.positive(24).unwrap())).toBe(2);
-    expect(Yen.ceilDivBy12(Yen.input.positive(25).unwrap())).toBe(3);
+  it("ceilDiv：2〜60 で割った切り上げ。a ≦ m × n < a ＋ n", () => {
+    const n2 = IntervalMonths.of(2).unwrap();
+    const n3 = IntervalMonths.of(3).unwrap();
+    const n12 = IntervalMonths.of(12).unwrap();
+    expect(Yen.ceilDiv(Yen.input.positive(24).unwrap(), n12)).toBe(2);
+    expect(Yen.ceilDiv(Yen.input.positive(25).unwrap(), n12)).toBe(3);
+    expect(Yen.ceilDiv(Yen.input.positive(8_401).unwrap(), n2)).toBe(4_201);
+    expect(Yen.ceilDiv(Yen.input.positive(10_000).unwrap(), n3)).toBe(3_334);
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 1, max: 100_000_000 }),
+        fc.integer({ min: 2, max: 60 }),
+        (a, n) => {
+          const m = Yen.ceilDiv(Yen.input.positive(a).unwrap(), IntervalMonths.of(n).unwrap());
+          expect(a).toBeLessThanOrEqual(m * n);
+          expect(m * n).toBeLessThan(a + n);
+        },
+      ),
+    );
   });
 });
 

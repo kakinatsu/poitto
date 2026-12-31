@@ -15,6 +15,7 @@ import type { GetFirstCycleResponse, SetUpResponse } from "../contract/setup";
 import type { BudgetBox, CycleBudgetBox } from "../domain/budget/budget-box";
 import type { BoxView } from "../domain/budget/dashboard";
 import type { Instant } from "../domain/calendar/instant";
+import { PlainMonth } from "../domain/calendar/month";
 import { PlainDate } from "../domain/calendar/plain-date";
 import type { Card } from "../domain/card/card";
 import type { Category } from "../domain/category/category";
@@ -22,9 +23,10 @@ import type { Expense } from "../domain/expense/expense";
 import type { BudgetBoxId } from "../domain/ids";
 import type { NonEmptyText } from "../domain/non-empty-text";
 import {
-  annualReserveInstallment,
   type RecurringCostEntry,
+  reserveInstallment,
 } from "../domain/recurring-cost/recurring-cost";
+import { nextChargeOnOrAfter } from "../domain/recurring-cost/reserve-schedule";
 import type { Settings } from "../domain/settings/settings";
 import type { SweepRule } from "../domain/settlement/sweep-rule";
 import type { Dashboard } from "../usecase/dashboard/get-dashboard";
@@ -212,7 +214,10 @@ export const recordedExpenseResponse = (
   };
 };
 
-export const recurringCostResponse = (cost: RecurringCostEntry): RecurringCostResponse => {
+export const recurringCostResponse = (
+  cost: RecurringCostEntry,
+  today: PlainDate,
+): RecurringCostResponse => {
   const common = {
     id: cost.id,
     name: cost.name,
@@ -223,14 +228,20 @@ export const recurringCostResponse = (cost: RecurringCostEntry): RecurringCostRe
   switch (cost.kind) {
     case "fixed":
       return { ...common, kind: cost.kind, amount: cost.amount };
-    case "annual_reserve":
+    case "annual_reserve": {
+      const next = nextChargeOnOrAfter(cost.schedule, cost.chargeDay, today);
       return {
         ...common,
         kind: cost.kind,
-        annualAmount: cost.annualAmount,
-        renewalMonth: cost.renewalMonth,
-        installment: annualReserveInstallment(cost.annualAmount),
+        chargeAmount: cost.chargeAmount,
+        intervalMonths: cost.schedule.intervalMonths,
+        renewalMonth: cost.schedule.renewalMonth,
+        renewalYear: cost.schedule.renewalYear,
+        installment: reserveInstallment(cost.chargeAmount, cost.schedule.intervalMonths),
+        nextChargeMonth: next === null ? null : PlainMonth.of(next),
+        nextChargeDate: next === null ? null : date(next),
       };
+    }
     case "variable":
     case "occasional":
       return { ...common, kind: cost.kind, referenceAmount: cost.referenceAmount };

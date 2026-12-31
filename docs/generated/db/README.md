@@ -11,11 +11,11 @@
 | [cycles](cycles.md) | 6 | 精算サイクル。closed_at が NULL の行が今のサイクル（schema §4.1） | table |
 | [expenses](expenses.md) | 12 | 支出（schema §4.3） | table |
 | [push_subscriptions](push_subscriptions.md) | 5 | Web Push の購読。端末ごとに 1 行（schema §6.1） | table |
-| [recurring_costs](recurring_costs.md) | 9 | 定期支出マスタ（家賃・光熱費・サブスク・年払い積立・最低返済額）（schema §3.4） | table |
+| [recurring_costs](recurring_costs.md) | 11 | 定期支出マスタ（家賃・光熱費・サブスク・年払い積立・最低返済額）（schema §3.4） | table |
 | [reflection_deliveries](reflection_deliveries.md) | 3 | 振り返り通知の配信記録。サイクルと購読の組ごとに 1 行（schema §6.2） | table |
 | [settings](settings.md) | 15 | 単一行の全体設定（schema §3.1）。行がない状態は未セットアップ | table |
 | [settlement_balances](settlement_balances.md) | 6 | 精算のステップ3 で写した残高。場所ごとに 1 行（schema §5.3） | table |
-| [settlement_cost_lines](settlement_cost_lines.md) | 14 | 精算のステップ2 で確認・修正した定期支出と臨時固定費の行（schema §5.2） | table |
+| [settlement_cost_lines](settlement_cost_lines.md) | 16 | 精算のステップ2 で確認・修正した定期支出と臨時固定費の行（schema §5.2） | table |
 | [settlement_transfers](settlement_transfers.md) | 7 | 精算の完了時に作る振替のチェックリスト（schema §5.4） | table |
 | [settlements](settlements.md) | 23 | 精算。1 サイクルにつき 1 件で、ウィザードの途中保存と完了後の履歴を兼ねる（schema §5.1） | table |
 | [settlement_unreflected_costs](settlement_unreflected_costs.md) | 2 | 精算のステップ3 で「写した残高にまだ反映されていない」と選んだ定期支出。項目ごとに 1 行 | table |
@@ -108,6 +108,8 @@ erDiagram
   INTEGER charge_day
   INTEGER sort_order
   TEXT archived_at
+  INTEGER interval_months
+  INTEGER renewal_year
 }
 "reflection_deliveries" {
   INTEGER cycle_id PK
@@ -154,6 +156,8 @@ erDiagram
   INTEGER confirmed
   INTEGER edited
   INTEGER sort_order
+  INTEGER interval_months
+  INTEGER renewal_year
 }
 "settlement_transfers" {
   INTEGER id

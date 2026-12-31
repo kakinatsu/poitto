@@ -318,7 +318,7 @@ export const SettlementWizardView = (props: Props) => {
       <ConfirmDialog
         open={props.startConfirmOpen}
         title="前回の精算から給料日を迎えていません"
-        description="前回の精算からまだ給料日を迎えていません。1 回分の給料に対して定期支出や年払い積立が二重に差し引かれないよう確認のうえ、このまま精算を続けるか選んでください。"
+        description="前回の精算からまだ給料日を迎えていません。1 回分の給料に対して定期支出やまとめ払い積立が二重に差し引かれないよう確認のうえ、このまま精算を続けるか選んでください。"
         confirmLabel="理解して精算を続ける"
         cancelLabel="やめる"
         dismissible={false}

@@ -85,7 +85,7 @@ const ruleKindLabel = (
     case "fixed":
       return "毎月定額";
     case "annual_reserve":
-      return "年払い積立";
+      return "まとめ払い積立";
     case "variable":
       return "毎月変動";
     case "occasional":

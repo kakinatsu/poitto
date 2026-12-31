@@ -263,3 +263,195 @@ describe("from_savings の制約とマイグレーション（Issue #182）", ()
     expect(triggers).toHaveLength(6);
   });
 });
+
+describe("interval_months と renewal_year の制約とマイグレーション 0004（Issue #196）", () => {
+  it("recurring_costs と settlement_cost_lines の不正な N・年の組み合わせを DB が拒む", async () => {
+    const insertMaster = (kind: string, n: number | string, year: number | null) =>
+      run(
+        "INSERT INTO recurring_costs (name, cost_group, kind, amount, renewal_month, charge_day, sort_order, interval_months, renewal_year) VALUES ('費用', 'subscription', ?, ?, ?, 20, 0, ?, ?)",
+        kind,
+        kind === "fixed" || kind === "annual_reserve" ? 12_000 : null,
+        kind === "annual_reserve" ? 1 : null,
+        n,
+        year,
+      );
+    for (const [kind, n, year] of [
+      ["annual_reserve", 1, null],
+      ["annual_reserve", 61, 2027],
+      ["annual_reserve", 2.5, 2027],
+      ["annual_reserve", 5, null],
+      ["annual_reserve", 24, null],
+      ["annual_reserve", 2, 2027],
+      ["annual_reserve", 12, 2027],
+      ["annual_reserve", 5, 1899],
+      ["annual_reserve", 5, 10000],
+      ["fixed", 2, null],
+      ["fixed", 12, 2027],
+      ["variable", 6, null],
+      ["occasional", 3, null],
+    ] as const) {
+      await expect(insertMaster(kind, n, year)).rejects.toThrow(/CHECK constraint failed/);
+    }
+    await expect(insertMaster("annual_reserve", 2, null)).resolves.toBeDefined();
+    await expect(insertMaster("annual_reserve", 5, 2027)).resolves.toBeDefined();
+
+    const cycleId = await openCycle();
+    await run(
+      "INSERT INTO settlements (cycle_id, status, current_step, started_at) VALUES (?, 'draft', 1, '2026-12-01T00:00:00.000Z')",
+      cycleId,
+    );
+    const insertLine = (
+      source: "recurring_cost" | "adhoc",
+      ruleKind: string | null,
+      n: number | string,
+      year: number | null,
+      sortOrder: number,
+    ) =>
+      run(
+        "INSERT INTO settlement_cost_lines (settlement_id, source, recurring_cost_id, rule_kind, cost_group, name, charge_day, renewal_month, annual_amount, amount, confirmed, edited, sort_order, interval_months, renewal_year) VALUES (1, ?, ?, ?, ?, '項目', ?, ?, ?, 1000, 1, 0, ?, ?, ?)",
+        source,
+        source === "recurring_cost" ? 1 : null,
+        ruleKind,
+        source === "recurring_cost" ? "subscription" : null,
+        source === "recurring_cost" ? 20 : null,
+        ruleKind === "annual_reserve" ? 1 : null,
+        ruleKind === "annual_reserve" ? 12_000 : null,
+        sortOrder,
+        n,
+        year,
+      );
+    for (const [source, ruleKind, n, year] of [
+      ["recurring_cost", "annual_reserve", 1, null],
+      ["recurring_cost", "annual_reserve", 61, 2027],
+      ["recurring_cost", "annual_reserve", 2.5, 2027],
+      ["recurring_cost", "annual_reserve", 5, null],
+      ["recurring_cost", "annual_reserve", 24, null],
+      ["recurring_cost", "annual_reserve", 2, 2027],
+      ["recurring_cost", "annual_reserve", 5, 1899],
+      ["recurring_cost", "annual_reserve", 5, 10000],
+      ["recurring_cost", "fixed", 2, null],
+      ["adhoc", null, 2, null],
+      ["adhoc", null, 12, 2027],
+    ] as const) {
+      await expect(insertLine(source, ruleKind, n, year, 0)).rejects.toThrow(
+        /CHECK constraint failed/,
+      );
+    }
+    await expect(insertLine("recurring_cost", "annual_reserve", 5, 2027, 0)).resolves.toBeDefined();
+    await expect(insertLine("adhoc", null, 12, null, 1)).resolves.toBeDefined();
+  });
+
+  it("既存の年払い行（マスタ・下書き・確定済み）がある DB に 0004 を当てても残り、N=12 として同じ計算になる", async () => {
+    const { applyD1Migrations, reset } = await import("cloudflare:test");
+    const { buildDeps, jst } = await import("../deps");
+    const { getSettlementDraft } = await import("../../../src/usecase/settlement/settlement-draft");
+    await reset();
+    const prior = env.TEST_MIGRATIONS.filter((m) => m.name !== "0004_recurring_cost_interval.sql");
+    const target = env.TEST_MIGRATIONS.filter((m) => m.name === "0004_recurring_cost_interval.sql");
+    expect(target).toHaveLength(1);
+    await applyD1Migrations(env.DB, prior);
+
+    await run(
+      "INSERT INTO settings (id, default_salary, payday, reminder_offset_days, push_enabled, sweep_rule, updated_at) VALUES (1, 250000, 25, 3, 0, 'savings_only', '2026-11-01T00:00:00.000Z')",
+    );
+    await run(
+      "INSERT INTO budget_boxes (name, kind, amount, sort_order) VALUES ('それ以外', 'period', 50000, 0)",
+    );
+    await run(
+      "INSERT INTO recurring_costs (name, cost_group, kind, amount, renewal_month, charge_day, sort_order) VALUES ('年払いA', 'subscription', 'annual_reserve', 12000, 12, 20, 0)",
+    );
+    // 確定済みの精算（1 件目）
+    await run(
+      "INSERT INTO cycles (started_at, opening_net_balance, closed_at) VALUES ('2026-10-28T00:00:00.000Z', 100000, '2026-11-28T00:00:00.000Z')",
+    );
+    await run(
+      "INSERT INTO settlements (cycle_id, status, current_step, salary, balances_change_count, next_variable_budget, net_balance, charged_cost_total, previous_outflow, expected_net_balance, unrecorded_amount, flow_sweep, main_required, total_sweep, debit_refill, extra_repayment, savings, started_at, completed_at, pay_month) VALUES (1, 'completed', 5, 250000, 0, 50000, 100000, 0, 0, 100000, 0, 50000, 1000, 49000, 50000, 0, 49000, '2026-11-28T00:00:00.000Z', '2026-11-28T00:00:00.000Z', 202611)",
+    );
+    await run(
+      "INSERT INTO settlement_cost_lines (settlement_id, source, recurring_cost_id, rule_kind, cost_group, name, charge_day, renewal_month, annual_amount, amount, confirmed, edited, sort_order) VALUES (1, 'recurring_cost', 1, 'annual_reserve', 'subscription', '年払いA', 20, 12, 12000, 1000, 1, 0, 0)",
+    );
+    // 下書き（2 件目）
+    await run(
+      "INSERT INTO cycles (started_at, opening_net_balance) VALUES ('2026-11-28T00:00:00.000Z', 100000)",
+    );
+    await run(
+      "INSERT INTO cycle_budget_boxes (cycle_id, budget_box_id, kind, cycle_amount) VALUES (2, 1, 'period', 50000)",
+    );
+    await run(
+      "INSERT INTO settlements (cycle_id, status, current_step, salary, balances_change_count, started_at) VALUES (2, 'draft', 4, 250000, 0, '2026-12-28T00:00:00.000Z')",
+    );
+    await run(
+      "INSERT INTO settlement_cost_lines (settlement_id, source, recurring_cost_id, rule_kind, cost_group, name, charge_day, renewal_month, annual_amount, amount, confirmed, edited, sort_order) VALUES (2, 'recurring_cost', 1, 'annual_reserve', 'subscription', '年払いA', 20, 12, 12000, 1000, 1, 0, 0)",
+    );
+    await run(
+      "INSERT INTO settlement_balances (settlement_id, place, amount) VALUES (2, 'main', 200000), (2, 'debit', 50000), (2, 'suica', 0), (2, 'paypay', 0), (2, 'cash', 0)",
+    );
+
+    await applyD1Migrations(env.DB, target);
+
+    const masterRows = (
+      await env.DB.prepare(
+        "SELECT name, amount, renewal_month, interval_months, renewal_year FROM recurring_costs",
+      ).all<{
+        readonly name: string;
+        readonly amount: number;
+        readonly renewal_month: number;
+        readonly interval_months: number;
+        readonly renewal_year: number | null;
+      }>()
+    ).results;
+    expect(masterRows).toEqual([
+      {
+        name: "年払いA",
+        amount: 12_000,
+        renewal_month: 12,
+        interval_months: 12,
+        renewal_year: null,
+      },
+    ]);
+
+    const lineRows = (
+      await env.DB.prepare(
+        "SELECT settlement_id, renewal_month, annual_amount, interval_months, renewal_year FROM settlement_cost_lines ORDER BY settlement_id",
+      ).all<{
+        readonly settlement_id: number;
+        readonly renewal_month: number;
+        readonly annual_amount: number;
+        readonly interval_months: number;
+        readonly renewal_year: number | null;
+      }>()
+    ).results;
+    expect(lineRows).toEqual([
+      {
+        settlement_id: 1,
+        renewal_month: 12,
+        annual_amount: 12_000,
+        interval_months: 12,
+        renewal_year: null,
+      },
+      {
+        settlement_id: 2,
+        renewal_month: 12,
+        annual_amount: 12_000,
+        interval_months: 12,
+        renewal_year: null,
+      },
+    ]);
+
+    const deps = buildDeps(jst("2026-12-28T09:00"));
+    const draft = (await getSettlementDraft(deps)).unwrap();
+    expect(draft.preview.isOk()).toBe(true);
+    if (draft.preview.isOk()) {
+      expect(draft.preview.value.result.chargedCostTotal).toBe(12_000);
+      expect(draft.preview.value.result.netBalance).toBe(250_000);
+    }
+    expect(draft.draft.costLines[0]).toMatchObject({
+      source: {
+        kind: "annual_reserve",
+        chargeAmount: 12_000,
+        schedule: { intervalMonths: 12, renewalMonth: 12, renewalYear: null },
+      },
+      amount: 1_000,
+    });
+  });
+});

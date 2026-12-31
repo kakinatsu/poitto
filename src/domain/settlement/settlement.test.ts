@@ -3,7 +3,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { CycleBudgetBox } from "../budget/budget-box";
 import { Instant } from "../calendar/instant";
-import { Month } from "../calendar/month";
+import { IntervalMonths, Month } from "../calendar/month";
 import { DayOfMonth } from "../calendar/payday";
 import { PlainDate } from "../calendar/plain-date";
 import { type BudgetBoxId, type CardId, type CycleId, Id, type RecurringCostId } from "../ids";
@@ -12,6 +12,7 @@ import { type BoundedYen, type SignedBoundedYen, Yen } from "../money/yen";
 import { NonEmptyText } from "../non-empty-text";
 import type { ReserveHistory } from "../recurring-cost/charged-cost";
 import type { ConfirmedCostLine, CostLine, PreviousActuals } from "../recurring-cost/cost-line";
+import { ReserveSchedule } from "../recurring-cost/reserve-schedule";
 import { Balances } from "./balances";
 import {
   computeSettlement,
@@ -535,8 +536,12 @@ describe("写した残高にまだ反映されていない引き落とし（要�
         kind: "annual_reserve",
         costGroup: "subscription",
         chargeDay: DayOfMonth.of(28).unwrap(),
-        renewalMonth: Month.of(12).unwrap(),
-        annualAmount: Yen.input.positive(12_000).unwrap(),
+        chargeAmount: Yen.input.positive(12_000).unwrap(),
+        schedule: ReserveSchedule.of({
+          intervalMonths: IntervalMonths.of(12).unwrap(),
+          renewalMonth: Month.of(12).unwrap(),
+          renewalYear: null,
+        }).unwrap(),
       },
       name: text("年払い"),
       amount: yen(1_000),
@@ -1024,8 +1029,12 @@ describe("ReadySettlement.validateForCompletion（要件 §5.3、domain-design �
         kind: "annual_reserve",
         costGroup: "subscription",
         chargeDay: DayOfMonth.of(1).unwrap(),
-        renewalMonth: Month.of(6).unwrap(),
-        annualAmount: Yen.input.positive(12_000).unwrap(),
+        chargeAmount: Yen.input.positive(12_000).unwrap(),
+        schedule: ReserveSchedule.of({
+          intervalMonths: IntervalMonths.of(12).unwrap(),
+          renewalMonth: Month.of(6).unwrap(),
+          renewalYear: null,
+        }).unwrap(),
       },
       name: text("年払い"),
       amount: yen(L),
@@ -1036,6 +1045,111 @@ describe("ReadySettlement.validateForCompletion（要件 §5.3、domain-design �
         history: new Map([[costId(9), [{ settledOn: date(2026, 11, 28), amount: yen(1) }]]]),
       }),
     ).toEqual(["CostTotalOutOfRange"]);
+  });
+
+  it("Issue #196 例2：総スイープ額がそろう（請求額が同じ・400円高い・余裕0円）", () => {
+    const biMonthlyLine: ConfirmedCostLine = {
+      state: "confirmed",
+      source: {
+        id: costId(1),
+        kind: "annual_reserve",
+        costGroup: "living",
+        chargeDay: DayOfMonth.of(20).unwrap(),
+        chargeAmount: Yen.input.positive(8_000).unwrap(),
+        schedule: ReserveSchedule.of({
+          intervalMonths: IntervalMonths.of(2).unwrap(),
+          renewalMonth: Month.of(1).unwrap(),
+          renewalYear: null,
+        }).unwrap(),
+      },
+      name: text("定期配送"),
+      amount: yen(4_000),
+      edited: false,
+    };
+    const monthlyFixed = fixed(2, 26, 142_000);
+    const lines = [biMonthlyLine, monthlyFixed];
+    const base = {
+      salary: 250_000,
+      lines,
+      expenseTotal: 50_000,
+      current: boxes(50_000),
+      next: boxes(50_000),
+      rule: savingsOnly,
+    };
+
+    // 使い始めのメイン口座の余裕 100,000円（デビット 50,000円、正味残高 150,000円）
+    // 2027-01-28（請求あり）：請求額 8,000円 → 残高は 150,000 + 250,000 - 142,000 - 8,000 - 50,000 = 200,000（メイン 150,000・デビット 50,000）
+    const janMatched = settle({
+      ...base,
+      lastSettledOn: date(2026, 12, 28),
+      today: date(2027, 1, 28),
+      opening: 150_000,
+      previousOutflow: 0,
+      balances: { main: 200_000, debit: 0, cards: [0] },
+      history: new Map(),
+    });
+    expect([janMatched.totalSweep, janMatched.unrecordedAmount]).toEqual([54_000, 0]);
+
+    // 2027-02-28（請求なし）：前回 54,000円スイープ後、正味残高 146,000円
+    // 146,000 + 250,000 - 142,000 - 0 - 50,000 = 204,000
+    const febMatched = settle({
+      ...base,
+      lastSettledOn: date(2027, 1, 28),
+      today: date(2027, 2, 28),
+      opening: 200_000,
+      previousOutflow: 54_000,
+      balances: { main: 204_000, debit: 0, cards: [0] },
+      history: new Map([[costId(1), [{ settledOn: date(2027, 1, 28), amount: yen(4_000) }]]]),
+    });
+    expect([febMatched.totalSweep, febMatched.unrecordedAmount]).toEqual([54_000, 0]);
+
+    // 請求額 8,400円（登録 8,000円より 400円多い）
+    const janOver = settle({
+      ...base,
+      lastSettledOn: date(2026, 12, 28),
+      today: date(2027, 1, 28),
+      opening: 150_000,
+      previousOutflow: 0,
+      balances: { main: 199_600, debit: 0, cards: [0] },
+      history: new Map(),
+    });
+    expect([janOver.totalSweep, janOver.unrecordedAmount]).toEqual([53_600, 400]);
+
+    const febAfterOver = settle({
+      ...base,
+      lastSettledOn: date(2027, 1, 28),
+      today: date(2027, 2, 28),
+      opening: 199_600,
+      previousOutflow: 53_600,
+      balances: { main: 204_000, debit: 0, cards: [0] },
+      history: new Map([[costId(1), [{ settledOn: date(2027, 1, 28), amount: yen(4_000) }]]]),
+    });
+    expect([febAfterOver.totalSweep, febAfterOver.unrecordedAmount]).toEqual([54_000, 0]);
+
+    // 使い始めの余裕 0円（メイン 0円・デビット 50,000円、正味残高 50,000円）
+    // 1 回目（2027-01-28）：メイン 100,000・デビット 0、積立残高 4,000、来月枠 50,000 → 総スイープ額 46,000
+    const janNoBuffer = settle({
+      ...base,
+      lastSettledOn: date(2026, 12, 28),
+      today: date(2027, 1, 28),
+      opening: 50_000,
+      previousOutflow: 0,
+      balances: { main: 100_000, debit: 0, cards: [0] },
+      history: new Map(),
+    });
+    expect([janNoBuffer.totalSweep, janNoBuffer.unrecordedAmount]).toEqual([46_000, 0]);
+
+    // 2 回目（2027-02-28）：前回スイープ 46,000、メイン残り 4,000＋デビット 50,000 → 112,000
+    const febNoBuffer = settle({
+      ...base,
+      lastSettledOn: date(2027, 1, 28),
+      today: date(2027, 2, 28),
+      opening: 100_000,
+      previousOutflow: 46_000,
+      balances: { main: 112_000, debit: 0, cards: [0] },
+      history: new Map([[costId(1), [{ settledOn: date(2027, 1, 28), amount: yen(4_000) }]]]),
+    });
+    expect([febNoBuffer.totalSweep, febNoBuffer.unrecordedAmount]).toEqual([54_000, 0]);
   });
 
   it("今のサイクルか次のサイクルの枠の合計が上限を超えたら VariableBudgetOutOfRange", () => {

@@ -1,5 +1,13 @@
 import { describe, expect, test } from "vitest";
-import { formatDate, formatSettlementTitle, formatShortDate, parseDayOfMonth } from "./date";
+import {
+  formatDate,
+  formatFullDate,
+  formatSettlementTitle,
+  formatShortDate,
+  isoDateYearMonth,
+  parseDayOfMonth,
+  parseIntervalMonths,
+} from "./date";
 
 describe("formatDate", () => {
   test.each([
@@ -30,6 +38,33 @@ describe("formatShortDate", () => {
   });
 });
 
+describe("formatFullDate", () => {
+  test.each([
+    ["2027-01-20", "2027年1月20日"],
+    ["2026-12-05", "2026年12月5日"],
+    ["2024-02-29", "2024年2月29日"],
+  ])("%s → %s", (iso, text) => {
+    expect(formatFullDate(iso)).toBe(text);
+  });
+
+  test("暦日の形でなければ例外", () => {
+    expect(() => formatFullDate("2027/01/20")).toThrow("暦日の形ではありません");
+  });
+});
+
+describe("isoDateYearMonth", () => {
+  test.each([
+    ["2026-12-10", { year: 2026, month: 12 }],
+    ["2027-01-01", { year: 2027, month: 1 }],
+  ])("%s → %j", (iso, expected) => {
+    expect(isoDateYearMonth(iso)).toEqual(expected);
+  });
+
+  test("暦日の形でなければ例外", () => {
+    expect(() => isoDateYearMonth("invalid")).toThrow("暦日の形ではありません");
+  });
+});
+
 describe("parseDayOfMonth", () => {
   test.each([
     ["1", 1],
@@ -44,6 +79,25 @@ describe("parseDayOfMonth", () => {
 
   test.each(["", "0", "32", "100", "1.5", "-1", "日"])("%j は null", (text) => {
     expect(parseDayOfMonth(text)).toBeNull();
+  });
+});
+
+describe("parseIntervalMonths", () => {
+  test.each([
+    ["2", 2],
+    ["60", 60],
+    ["05", 5],
+    [" 5か月ごと ", 5],
+    ["12ヶ月ごと", 12],
+    ["３か月", 3],
+    ["２４ヶ月", 24],
+    [" ５ か月ごと ", 5],
+  ])("%j → %d", (text, months) => {
+    expect(parseIntervalMonths(text)).toBe(months);
+  });
+
+  test.each(["", "0", "1", "61", "100", "2.5", "-2", "か月ごと", "5年"])("%j は null", (text) => {
+    expect(parseIntervalMonths(text)).toBeNull();
   });
 });
 

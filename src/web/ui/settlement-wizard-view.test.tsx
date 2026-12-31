@@ -178,7 +178,7 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
     expect(screen.getByText("27日")).toBeDefined();
     expect(screen.getByText(/^10日・今月なし/)).toBeDefined();
     expect(screen.getByText("今月請求の可能性あり")).toBeDefined();
-    expect(screen.getByText("更新月リマインド：年払いクラウド")).toBeDefined();
+    expect(screen.getByText("今月引き落とし：年払いクラウド")).toBeDefined();
     expect(screen.getByText(/今回の期間中に支払い済みのものを入れます/)).toBeDefined();
     expect(screen.getByText("確定後の見込みは Step 4 で表示されます。")).toBeDefined();
   });

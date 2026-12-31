@@ -80,12 +80,13 @@ export const settlementCompletionRepository = (
             sql`(SELECT count(*) FROM settlement_cost_lines WHERE settlement_id=${draft.id}) = ${originalLines.length}
               AND NOT EXISTS (
                 SELECT sort_order, source, recurring_cost_id, rule_kind, cost_group, charge_day,
-                  renewal_month, annual_amount, name, amount, confirmed, edited
+                  renewal_month, annual_amount, interval_months, renewal_year, name, amount, confirmed, edited
                 FROM settlement_cost_lines WHERE settlement_id=${draft.id}
                 EXCEPT
                 SELECT key, value ->> '$.source', value ->> '$.recurringCostId', value ->> '$.ruleKind',
                   value ->> '$.costGroup', value ->> '$.chargeDay', value ->> '$.renewalMonth',
-                  value ->> '$.annualAmount', value ->> '$.name', value ->> '$.amount',
+                  value ->> '$.annualAmount', value ->> '$.intervalMonths', value ->> '$.renewalYear',
+                  value ->> '$.name', value ->> '$.amount',
                   value ->> '$.confirmed', value ->> '$.edited'
                 FROM json_each(${writeCostLines(originalLines)})
               )`,
@@ -142,7 +143,8 @@ export const settlementCompletionRepository = (
             sql`SELECT NULL, s.id, j.value ->> '$.source', j.value ->> '$.recurringCostId', j.value ->> '$.ruleKind',
               j.value ->> '$.costGroup', j.value ->> '$.name', j.value ->> '$.chargeDay', j.value ->> '$.renewalMonth',
               j.value ->> '$.annualAmount', j.value ->> '$.amount',
-              j.value ->> '$.confirmed', j.value ->> '$.edited', j.key
+              j.value ->> '$.confirmed', j.value ->> '$.edited', j.key,
+              j.value ->> '$.intervalMonths', j.value ->> '$.renewalYear'
             FROM settlements s CROSS JOIN json_each(${writeCostLines(draft.costLines)}) j
             WHERE s.id = ${target}`,
           ),

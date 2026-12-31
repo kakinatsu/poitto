@@ -1,10 +1,11 @@
 import { Result } from "better-result";
 import type { Instant } from "../calendar/instant";
-import type { Month } from "../calendar/month";
+import type { IntervalMonths } from "../calendar/month";
 import type { DayOfMonth } from "../calendar/payday";
 import type { RecurringCostId } from "../ids";
 import { type BoundedYen, type PositiveBoundedYen, Yen } from "../money/yen";
 import type { NonEmptyText } from "../non-empty-text";
+import type { ReserveSchedule } from "./reserve-schedule";
 
 /** 定期支出の区分（schema §3.4） */
 export type CostGroup = "living" | "subscription" | "debt_minimum" | "other";
@@ -24,8 +25,8 @@ export type RecurringCostDetails =
   | (Common & { readonly kind: "fixed"; readonly amount: BoundedYen })
   | (Common & {
       readonly kind: "annual_reserve";
-      readonly annualAmount: PositiveBoundedYen;
-      readonly renewalMonth: Month;
+      readonly chargeAmount: PositiveBoundedYen;
+      readonly schedule: ReserveSchedule;
     })
   | (Common & {
       readonly kind: "variable" | "occasional";
@@ -35,9 +36,11 @@ export type RecurringCostDetails =
 export type RecurringCost = RecurringCostDetails & { readonly id: RecurringCostId };
 export type RecurringCostEntry = RecurringCost & { readonly archivedAt: Instant | null };
 
-/** 年払いの月割り積立額 ceil(年額 ÷ 12)（要件 §6 端数処理ルール） */
-export const annualReserveInstallment = (annual: PositiveBoundedYen): PositiveBoundedYen =>
-  Yen.ceilDivBy12(annual);
+/** まとめ払い積立の月割り積立額 ceil(1 回の額 ÷ N)（要件 §6 端数処理ルール） */
+export const reserveInstallment = (
+  chargeAmount: PositiveBoundedYen,
+  intervalMonths: IntervalMonths,
+): PositiveBoundedYen => Yen.ceilDiv(chargeAmount, intervalMonths);
 
 export type RecurringCostInput = {
   readonly id: RecurringCostId | null;
@@ -72,7 +75,7 @@ const confirmedAmount = (input: RecurringCostInput): BoundedYen => {
     case "fixed":
       return input.details.amount;
     case "annual_reserve":
-      return annualReserveInstallment(input.details.annualAmount);
+      return reserveInstallment(input.details.chargeAmount, input.details.schedule.intervalMonths);
     case "variable":
     case "occasional":
       return Yen.zero;
