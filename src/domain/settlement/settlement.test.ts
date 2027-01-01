@@ -3,7 +3,7 @@ import fc from "fast-check";
 import { describe, expect, it } from "vitest";
 import type { CycleBudgetBox } from "../budget/budget-box";
 import { Instant } from "../calendar/instant";
-import { IntervalMonths, Month } from "../calendar/month";
+import { IntervalMonths, Month, Year } from "../calendar/month";
 import { DayOfMonth } from "../calendar/payday";
 import { PlainDate } from "../calendar/plain-date";
 import { type BudgetBoxId, type CardId, type CycleId, Id, type RecurringCostId } from "../ids";
@@ -549,6 +549,172 @@ describe("写した残高にまだ反映されていない引き落とし（要�
     };
     const r = settle({ ...example1, lines: [...example1.lines, yearly], unreflected: [5] });
     expect([r.unreflectedCostTotal, r.netBalance]).toEqual([12_000, 108_000]);
+  });
+});
+
+describe("引き落とし日の当日に精算したときのまとめ払い積立残高（Issue #200）", () => {
+  const reserveLine = (
+    id: number,
+    intervalMonths: number,
+    chargeAmount: number,
+    installment: number,
+  ): ConfirmedCostLine => {
+    const interval = IntervalMonths.of(intervalMonths).unwrap();
+    return {
+      state: "confirmed",
+      source: {
+        id: costId(id),
+        kind: "annual_reserve",
+        costGroup: "subscription",
+        chargeDay: DayOfMonth.of(28).unwrap(),
+        chargeAmount: Yen.input.positive(chargeAmount).unwrap(),
+        schedule: ReserveSchedule.of({
+          intervalMonths: interval,
+          renewalMonth: Month.of(1).unwrap(),
+          renewalYear: IntervalMonths.dividesYear(interval) ? null : Year.of(2027).unwrap(),
+        }).unwrap(),
+      },
+      name: text("まとめ払い"),
+      amount: yen(installment),
+      edited: false,
+    };
+  };
+
+  // Issue #200 の計算例（ダミー値）：
+  // 1 回 8,000 円・2 か月ごと・1 月 28 日引き落とし、カード未払い 100,000 円、変動費の枠 50,000 円、デビット口座 0 円
+  const biMonthly = reserveLine(10, 2, 8_000, 4_000);
+  const baseScenario: Scenario = {
+    lastSettledOn: date(2026, 12, 28),
+    today: date(2027, 1, 28),
+    salary: 250_000,
+    lines: [biMonthly],
+    expenseTotal: 0,
+    opening: 0,
+    previousOutflow: 0,
+    balances: { main: 200_000, debit: 0, cards: [100_000] },
+    unreflected: [],
+    current: boxes(50_000),
+    next: boxes(50_000),
+    rule: savingsOnly,
+    history: new Map([[costId(10), [{ settledOn: date(2026, 12, 28), amount: yen(4_000) }]]]),
+  };
+
+  it("計算例 5 行：1/28（当日）・1/29（翌日）のオン/オフと、1/28 精算後の 2/27 で期待どおりの積立残高と総スイープ額になる", () => {
+    const cases: readonly {
+      readonly label: string;
+      readonly scenario: Scenario;
+      readonly expectedReserve: number;
+      readonly expectedUnreflected: number;
+      readonly expectedTotalSweep: number;
+    }[] = [
+      {
+        label: "1/28（当日）・まだ引かれていないオフ・メイン 200,000円",
+        scenario: baseScenario,
+        expectedReserve: 4_000,
+        expectedUnreflected: 0,
+        expectedTotalSweep: 46_000,
+      },
+      {
+        label: "1/28（当日）・まだ引かれていないオン・メイン 208,000円",
+        scenario: {
+          ...baseScenario,
+          balances: { ...baseScenario.balances, main: 208_000 },
+          unreflected: [10],
+        },
+        expectedReserve: 4_000,
+        expectedUnreflected: 8_000,
+        expectedTotalSweep: 46_000,
+      },
+      {
+        label: "1/29（翌日）・まだ引かれていないオフ・メイン 200,000円",
+        scenario: { ...baseScenario, today: date(2027, 1, 29) },
+        expectedReserve: 4_000,
+        expectedUnreflected: 0,
+        expectedTotalSweep: 46_000,
+      },
+      {
+        label: "1/29（翌日）・まだ引かれていないオン・メイン 208,000円",
+        scenario: {
+          ...baseScenario,
+          today: date(2027, 1, 29),
+          balances: { ...baseScenario.balances, main: 208_000 },
+          unreflected: [10],
+        },
+        expectedReserve: 4_000,
+        expectedUnreflected: 8_000,
+        expectedTotalSweep: 46_000,
+      },
+      {
+        label: "2/27（1/28 に精算した次の回）・メイン 200,000円",
+        scenario: {
+          ...baseScenario,
+          lastSettledOn: date(2027, 1, 28),
+          today: date(2027, 2, 27),
+          history: new Map([
+            [
+              costId(10),
+              [
+                { settledOn: date(2026, 12, 28), amount: yen(4_000) },
+                { settledOn: date(2027, 1, 28), amount: yen(4_000) },
+              ],
+            ],
+          ]),
+        },
+        expectedReserve: 8_000,
+        expectedUnreflected: 0,
+        expectedTotalSweep: 42_000,
+      },
+    ];
+
+    for (const c of cases) {
+      const prepared = ready(c.scenario);
+      const result = computeSettlement(prepared);
+      expect(prepared.annualReserveBalance, c.label).toBe(c.expectedReserve);
+      expect(result.unreflectedCostTotal, c.label).toBe(c.expectedUnreflected);
+      expect(result.sweepReduction, c.label).toBeGreaterThan(0);
+      expect(result.totalSweep, c.label).toBe(c.expectedTotalSweep);
+    }
+  });
+
+  it("引き落とし日の当日と翌日で、同じ残高ならオン・オフの両方で総スイープ額と積立残高が同じになる（年払いを含む全間隔）", () => {
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 2, max: 60 }),
+        fc.integer({ min: 1, max: 500_000 }),
+        fc.integer({ min: 0, max: 1_000_000 }),
+        fc.integer({ min: 0, max: 200_000 }),
+        fc.integer({ min: 0, max: 200_000 }),
+        fc.integer({ min: 0, max: 200_000 }),
+        fc.boolean(),
+        (intervalMonths, chargeAmount, main, debit, cardUnpaid, nextBudget, unreflectedOn) => {
+          const installment = Math.ceil(chargeAmount / intervalMonths);
+          const line = reserveLine(10, intervalMonths, chargeAmount, installment);
+          const common: Scenario = {
+            ...baseScenario,
+            lines: [line],
+            balances: {
+              main: unreflectedOn ? main + chargeAmount : main,
+              debit,
+              cards: [cardUnpaid],
+            },
+            unreflected: unreflectedOn ? [10] : [],
+            current: boxes(nextBudget),
+            next: boxes(nextBudget),
+            history: new Map([
+              [costId(10), [{ settledOn: date(2026, 12, 28), amount: yen(installment) }]],
+            ]),
+          };
+          const onChargeDayReady = ready({ ...common, today: date(2027, 1, 28) });
+          const nextDayReady = ready({ ...common, today: date(2027, 1, 29) });
+          const onChargeDay = computeSettlement(onChargeDayReady);
+          const nextDay = computeSettlement(nextDayReady);
+          expect(onChargeDayReady.annualReserveBalance).toBe(installment);
+          expect(nextDayReady.annualReserveBalance).toBe(installment);
+          expect(onChargeDay.totalSweep).toBe(nextDay.totalSweep);
+          expect(onChargeDay).toEqual(nextDay);
+        },
+      ),
+    );
   });
 });
 
