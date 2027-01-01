@@ -203,17 +203,16 @@ const reserveOfAnnual = (
   settledOn: PlainDate,
 ): readonly Result<BoundedYen, unknown>[] => {
   const lastCharge = lastChargeOnOrBefore(source.schedule, source.chargeDay, settledOn);
-  // 引き落とし日より後の精算だけを数える。引き落とし日の当日の精算は、引き落とした後とみなす
-  const after = (date: PlainDate) => lastCharge === null || date > lastCharge;
+  // 引き落とし日以降の精算を数える。当日の引き落としは済んだものとして扱うので、当日の積立は次の引き落としの備えになる
   const past = (history.get(source.id) ?? [])
-    .filter((entry) => after(entry.settledOn))
+    .filter((entry) => lastCharge === null || entry.settledOn >= lastCharge)
     .map((entry) => Yen.bounded(entry.amount));
-  return after(settledOn) ? [...past, Result.ok(installment)] : past;
+  return [...past, Result.ok(installment)];
 };
 
 /**
  * まとめ払い積立の積立残高（要件 §6 メイン口座に必要な額）。
- * 今回の精算のまとめ払い積立の項目ごとに、前回の引き落とし日より後の精算（今回を含む）で
+ * 今回の精算のまとめ払い積立の項目ごとに、前回の引き落とし日以降の精算（当日と今回を含む）で
  * 差し引いた月割り積立額を足す。今回の分は、今回の行の金額（上書きした額を含む）を使う。
  */
 export const annualReserveBalance = (

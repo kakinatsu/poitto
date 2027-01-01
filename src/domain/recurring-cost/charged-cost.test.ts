@@ -238,31 +238,31 @@ describe("pendingCostTotal（まだ引き落とされていない今月の定期
   });
 });
 
-describe("annualReserveBalance（年払いの積立残高。要件 §6）", () => {
+describe("annualReserveBalance（まとめ払いの積立残高。要件 §6）", () => {
   const line = annual(1, { month: 11, day: 27 }, 12_000, 1_000);
   const history = (entries: readonly [PlainDate, number][]): ReserveHistory =>
     new Map([
       [costId(1), entries.map(([settledOn, amount]) => ({ settledOn, amount: bounded(amount) }))],
     ]);
 
-  it("例：11/27 の更新のあと、12/28・1/28 と積み立てたら、2/28 の精算で 3 回分", () => {
+  it("例：11/27 の更新当日と 12/28・1/28 に積み立てたら、2/28 の精算で 4 回分（10/28 は数えない）", () => {
     const h = history([
       [date(2026, 10, 28), 1_000],
       [date(2026, 11, 27), 1_000],
       [date(2026, 12, 28), 1_000],
       [date(2027, 1, 28), 1_000],
     ]);
-    expect(annualReserveBalance([line], h, date(2027, 2, 28))).toEqual(Result.ok(3_000));
+    expect(annualReserveBalance([line], h, date(2027, 2, 28))).toEqual(Result.ok(4_000));
   });
 
-  it("更新月の引き落とし日の直後の精算では、その精算の月割り積立額だけになる", () => {
+  it("引き落とし日以降の最初の精算（当日を含む）では、それより前の履歴は数えず今回の月割り積立額だけになる", () => {
     fc.assert(
       fc.property(
         fc.integer({ min: 1, max: 12 }),
         fc.integer({ min: 1, max: 31 }),
         fc.integer({ min: 2001, max: 2090 }),
-        fc.integer({ min: 1, max: 27 }),
-        fc.array(fc.tuple(fc.nat(800), arbAmount), { maxLength: 12 }),
+        fc.integer({ min: 0, max: 27 }),
+        fc.array(fc.tuple(fc.integer({ min: 1, max: 800 }), arbAmount), { maxLength: 12 }),
         arbAmount,
         (month, day, year, after, past, installment) => {
           const l = annual(1, { month, day }, 12_000, installment);
@@ -280,9 +280,9 @@ describe("annualReserveBalance（年払いの積立残高。要件 §6）", () =
     );
   });
 
-  it("引き落とし日の当日の精算は、引き落とした後とみなし、今回の分も数えない", () => {
+  it("引き落とし日の当日の精算は、それより前の履歴を数えず、今回の分を数える", () => {
     const h = history([[date(2026, 10, 28), 1_000]]);
-    expect(annualReserveBalance([line], h, date(2026, 11, 27))).toEqual(Result.ok(0));
+    expect(annualReserveBalance([line], h, date(2026, 11, 27))).toEqual(Result.ok(1_000));
     expect(annualReserveBalance([line], h, date(2026, 11, 26))).toEqual(Result.ok(2_000));
   });
 
@@ -311,13 +311,13 @@ describe("annualReserveBalance（年払いの積立残高。要件 §6）", () =
 
   it("更新日は 1 年前までさかのぼって探す（2 月 29 日をはさむ年も）", () => {
     const leap = annual(1, { month: 2, day: 29 }, 12_000, 1_000);
-    // 2028-02-29 の次は 2029-02-28。その前日の精算では 2028-02-29 より後を数える
+    // 2028-02-29 の次は 2029-02-28。その前日の精算では 2028-02-29 以降を数える
     const h = history([
       [date(2028, 2, 28), 700],
       [date(2028, 3, 1), 300],
     ]);
     expect(annualReserveBalance([leap], h, date(2029, 2, 27))).toEqual(Result.ok(1_300));
-    expect(annualReserveBalance([leap], h, date(2029, 2, 28))).toEqual(Result.ok(0));
+    expect(annualReserveBalance([leap], h, date(2029, 2, 28))).toEqual(Result.ok(1_000));
   });
 
   it("合計が上限（1兆円）を超えるか、履歴の額が上限を超えていれば失敗する", () => {
@@ -483,7 +483,7 @@ describe("まとめ払い積立（Issue #196）", () => {
     }
   });
 
-  it("N=60 で前回の引き落とし日より前の積立が積立残高に入らない", () => {
+  it("N=60 で前回の引き落とし日より前の積立が積立残高に入らない（当日は入る）", () => {
     const fiveYear = annual(
       1,
       { intervalMonths: 60, year: 2027, month: 1, day: 20 },
@@ -502,11 +502,11 @@ describe("まとめ払い積立（Issue #196）", () => {
         ],
       ],
     ]);
-    // 2022-01-21 と 2026-12-28 の 2 件 + 今回分 1,000 = 3,000
-    expect(annualReserveBalance([fiveYear], h, date(2027, 1, 19))).toEqual(Result.ok(3_000));
-    // 引き落とし当日（2027-01-20）は 0
-    expect(annualReserveBalance([fiveYear], h, date(2027, 1, 20))).toEqual(Result.ok(0));
-    // 翌日（2027-01-21）は今回分のみ
+    // 2022-01-20・2022-01-21・2026-12-28 の 3 件 + 今回分 1,000 = 4,000（2022-01-19 は入らない）
+    expect(annualReserveBalance([fiveYear], h, date(2027, 1, 19))).toEqual(Result.ok(4_000));
+    // 引き落とし当日（2027-01-20）は、それより前の履歴を数えず今回分のみ
+    expect(annualReserveBalance([fiveYear], h, date(2027, 1, 20))).toEqual(Result.ok(1_000));
+    // 翌日（2027-01-21）も今回分のみ
     expect(annualReserveBalance([fiveYear], h, date(2027, 1, 21))).toEqual(Result.ok(1_000));
   });
 
