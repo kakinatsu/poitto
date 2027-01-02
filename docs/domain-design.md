@@ -18,6 +18,7 @@
 改訂：2026-12-29（明細出力の合計を末尾の「合計」にまとめ、「使った額の全部」を出す形に合わせて §4.5・§7.1・§7.6 を更新）
 改訂：2026-12-30（「1か月の計画」の計算関数・ユースケース・API と一括保存の同時更新を反映）
 改訂：2026-12-30（まとめ払い積立の型・引き落とし月判定・積立残高・API・当日確認の仕様を反映）
+改訂：2027-01-02（まとめ払いの積立残高 `annualReserveBalance` で、引き落とし日の当日に精算した回の積立も数えることを反映）
 
 本書は、[コード構成・コーディング規約](coding-guide.md) の層ごとに、型・計算関数・ユースケース・API の形を決める。業務要件と計算式の正本は [要件定義書](requirements.md)、テーブル定義の正本は [DBスキーマ](schema.md) である。計算式は転記せず、節番号で参照する。
 
@@ -307,7 +308,7 @@ function unreflectedCostTotal(
 function pendingCostTotal(lines: readonly ConfirmedCostLine[], pending: DateRange): Result<BoundedYen, { readonly type: "AboveTotalLimit" }>;
 
 // 要件 §6：まとめ払いの積立残高
-// 項目ごとに、前回の引き落とし月の引き落とし日より後の精算（今回を含む）で差し引いた月割り積立額を足す
+// 項目ごとに、前回の引き落とし月の引き落とし日以降の精算（当日と今回を含む）で差し引いた月割り積立額を足す
 function annualReserveBalance(lines: readonly ConfirmedCostLine[], history: ReserveHistory, settledOn: PlainDate): Result<BoundedYen, { readonly type: "AboveTotalLimit" }>;
 
 // 開始日と終了日を両端に含む日付の範囲。開始日が終了日より後なら空
@@ -318,7 +319,7 @@ type ReserveHistory = ReadonlyMap<RecurringCostId, readonly { readonly settledOn
 ```
 
 - 月の引き落とし日は、`dayIn(月, chargeDay)` で求める。その月にない日は月末日とする［要件 §4 用語］。
-- `annualReserveBalance` は `lastChargeOnOrBefore(schedule, chargeDay, settledOn)` で前回の引き落とし日を直接求める。最大間隔 N＝60（5 年）を含め、前回の引き落とし日より後の精算だけを積立残高に数える（暦の下限より前にしか引き落とし日がない場合は `null` となり、すべての精算を数える）。
+- `annualReserveBalance` は `lastChargeOnOrBefore(schedule, chargeDay, settledOn)` で前回の引き落とし日を直接求める。最大間隔 N＝60（5 年）を含め、前回の引き落とし日以降の過去の精算（当日を含む）と今回の月割り積立額を積立残高に数える。`lastChargeOnOrBefore` は常に `settledOn` 以前の日か `null` を返すため、今回の分は常に足す。暦の下限より前にしか引き落とし日がない場合は `null` となり、過去の精算もすべて数える。
 - 期間が長いと、同じ項目の引き落とし日が 2 回以上来ることがある。`chargedCostTotal` は回数分を数えるが、`unreflectedCostTotal` が未反映とみなすのは最後の 1 回分だけである［要件 §6］。
 - `recentCharges` の 7 日という範囲は、年末年始などの休みで引き落としが後ろへずれる日数（6 日ほど）と、銀行アプリの反映の遅れを見込んで定めている。すでにオンにした項目を 7 日経過後も出し続けるのは、下書きを何日か置いても、写した残高が選んだときのままだからである。
 - 4 つの額は、どれも合計の上限（1兆円）を超えたら `AboveTotalLimit` を返す。精算の期間の長さ・積立の履歴の件数・行の数は型で抑えられず、合計は 1兆円を超えうるからである［要件 §6 合計の上限］。
@@ -712,7 +713,7 @@ function weekAllowance(remainingAtWeekStart: Yen, weekStart: PlainDate, target: 
 | `recentCharges(lines, period, today, unreflected)` | 要件 §5.3-3 | 0 円の行と `adhoc` は含めない。最後の引き落とし日が 7 日前以降の項目と、`unreflected` に含まれる項目だけを返す |
 | `unreflectedCostTotal(lines, period, unreflected)` | 要件 §6 | `unreflected` が空なら 0 円。期間中に 2 回以上引き落とされても最後の 1 回分だけを足し、期間中に引き落とし日が来ていない行は足さない |
 | `pendingCostTotal(lines, pending)` | 要件 §6 | `annual_reserve` と `adhoc` の行を足しても、結果が変わらない |
-| `annualReserveBalance(lines, history, settledOn)` | 要件 §6 | 引き落とし月の引き落とし日の直後の精算では、その精算の月割り積立額だけになる。N＝60 を含め、前回の引き落とし日より前の精算で差し引いた積立は残高に入らない |
+| `annualReserveBalance(lines, history, settledOn)` | 要件 §6 | 引き落とし月の引き落とし日以降の最初の精算（当日を含む）では、その精算の月割り積立額だけになる。N＝60 を含め、前回の引き落とし日より前の精算で差し引いた積立は残高に入らず、当日以降の積立は残高に入る |
 | `lowVariableWarnings(...)` | 要件 §5.3-2 | 前回実績が無ければ空。`amount × 2 < previous` または `amount = 0` のときだけ警告がある |
 | `occasionalHints(...)`・`renewalReminders(...)` | 要件 §5.3-2 | `renewalReminders` は給料月が引き落とし月に当たる項目だけを返す（例のテストで確かめる） |
 | `renderRecurringCosts(costs, today): string` | 要件 §4 用語・§5.4 | 使用中の項目だけを出力する。まとめ払い積立は、N＝12 なら年払い表記（`年払い \| 年額 …円 \| 引き落とし日：毎年M月D日`）、N≠12 なら `まとめ払い \| Nか月ごとに …円 \| 引き落とし日：次はYYYY年M月D日` の形にする（次の引き落とし日が暦の上限を超えるときは `引き落とし日：範囲外`）。「読み方」にまとめ払いの説明を載せる。合計の「年払いの合計（1年分）」は N＝12 だけを足し、N≠12 があるときだけ月割り積立額を足した「まとめ払いの積立の合計（1か月分）」を別行で出す |
