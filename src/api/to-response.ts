@@ -179,6 +179,7 @@ export const dashboardBoxResponse = (
         name: nameOf(box.budgetBoxId),
         cycleAmount: box.cycleAmount,
         weekAllowance: box.weekAllowance,
+        weekAllowanceChange: box.weekAllowanceChange,
         weekRemaining: box.weekRemaining,
         cycleRemaining: box.cycleRemaining,
         overflowReceived: box.overflowReceived,

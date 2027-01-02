@@ -861,6 +861,7 @@ no additional properties
     - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
     - **`overflowReceived` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
     - **`weekAllowance` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+    - **`weekAllowanceChange` (required)**: `integer | null`, minimum: `-9007199254740991`, maximum: `9007199254740991`
     - **`weekRemaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
 - **`expense` (required)**: `object`, no additional properties
   - **`amount` (required)**: `integer`, minimum: `0`, maximum: `100000000`
@@ -1029,6 +1030,7 @@ no additional properties
     - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
     - **`overflowReceived` (required)**: `integer`, minimum: `0`, maximum: `1000000000000`
     - **`weekAllowance` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+    - **`weekAllowanceChange` (required)**: `integer | null`, minimum: `-9007199254740991`, maximum: `9007199254740991`
     - **`weekRemaining` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
 - **`cycleId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
 - **`cycleStartedOn` (required)**: `string`, format: `date`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))$`
@@ -1726,6 +1728,17 @@ no additional properties
 
 no additional properties
 
+- **`budgetLeftover` (required)**: `object`, no additional properties
+  - **`boxes` (required)**: `array`
+
+    **Items:**
+
+    no additional properties
+    - **`budgetBoxId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+    - **`leftover` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+    - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+  - **`total` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+  - **`unrecorded` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
 - **`completedAt` (required)**: `string`, format: `date-time`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$`
 - **`cycleId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
 - **`id` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
@@ -2881,6 +2894,17 @@ no additional properties
   **Items:**
 
   no additional properties
+  - **`budgetLeftover` (required)**: `object`, no additional properties
+    - **`boxes` (required)**: `array`
+
+      **Items:**
+
+      no additional properties
+      - **`budgetBoxId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
+      - **`leftover` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+      - **`name` (required)**: `string`, minLength: `1`, maxLength: `50`
+    - **`total` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
+    - **`unrecorded` (required)**: `integer`, minimum: `-9007199254740991`, maximum: `9007199254740991`
   - **`completedAt` (required)**: `string`, format: `date-time`, pattern: `^(?:(?:\d\d[2468][048]|\d\d[13579][26]|\d\d0[48]|[02468][048]00|[13579][26]00)-02-29|\d{4}-(?:(?:0[13578]|1[02])-(?:0[1-9]|[12]\d|3[01])|(?:0[469]|11)-(?:0[1-9]|[12]\d|30)|(?:02)-(?:0[1-9]|1\d|2[0-8])))T(?:(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d+)?(?:Z))$`
   - **`cycleId` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`
   - **`id` (required)**: `integer`, minimum: `1`, maximum: `9007199254740991`

@@ -1,5 +1,6 @@
 // 月次精算ウィザード Step 4（見込みの確認）と Step 5（完了とチェックリスト・直近取り消し）（ui-design §6.6）
 import { formatSignedYen, formatYen } from "../format/yen";
+import { BudgetLeftoverCard, type BudgetLeftoverView } from "./budget-leftover-card";
 import { Badge, Banner } from "./feedback";
 import { Button, Card } from "./parts";
 import {
@@ -293,6 +294,7 @@ export const Step4PreviewView = (props: Step4Props) => {
 };
 
 type Step5Props = {
+  readonly budgetLeftover: BudgetLeftoverView;
   readonly unrecordedAmount: number;
   readonly totalSweep: number;
   readonly nextVariableBudget: number;
@@ -320,6 +322,8 @@ export const Step5CompleteView = (props: Step5Props) => {
         title="今月の精算を確定しました"
         message="銀行アプリで下の振替を実行し、終わった項目にチェックを入れてください。"
       />
+
+      <BudgetLeftoverCard leftover={props.budgetLeftover} />
 
       <Card>
         <div className="flex min-w-0 flex-wrap items-center justify-between gap-2">

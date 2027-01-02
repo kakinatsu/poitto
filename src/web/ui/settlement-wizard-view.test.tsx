@@ -548,6 +548,14 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
         {...props}
         activeStep={5}
         step5={{
+          budgetLeftover: {
+            boxes: [
+              { budgetBoxId: 1, name: "昼ごはん", leftover: 2_200 },
+              { budgetBoxId: 2, name: "それ以外", leftover: 3_500 },
+            ],
+            unrecorded: -1_200,
+            total: 4_500,
+          },
           unrecordedAmount: 2000,
           totalSweep: 45_000,
           nextVariableBudget: 50_000,
@@ -570,6 +578,7 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
     expect(screen.queryByRole("button", { name: "Step 1" })).toBeNull();
     expect(screen.getByText("今月の精算を確定しました")).toBeDefined();
     expect(screen.getByText("+2,000円")).toBeDefined();
+    expect(screen.getByText("予算の余り").nextElementSibling?.textContent).toBe("+4,500円");
     expect(screen.getByText("50,000円")).toBeDefined();
     expect(screen.getByText("+30,000円")).toBeDefined();
     expect(screen.queryByText("貯金から出した額")).toBeNull();
@@ -641,6 +650,14 @@ describe("SettlementWizardView（ui-design §6.6 精算ウィザード UI）", (
         {...props}
         activeStep={5}
         step5={{
+          budgetLeftover: {
+            boxes: [
+              { budgetBoxId: 1, name: "昼ごはん", leftover: 2_200 },
+              { budgetBoxId: 2, name: "それ以外", leftover: 3_500 },
+            ],
+            unrecorded: -1_200,
+            total: 4_500,
+          },
           unrecordedAmount: 0,
           totalSweep: 60_000,
           nextVariableBudget: 50_000,

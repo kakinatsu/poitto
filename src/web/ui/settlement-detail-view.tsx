@@ -1,6 +1,7 @@
 // 精算詳細画面（/settlements/:id、要件 §5.6、ui-design §6.7）。個別 ID 画面には取り消しボタンを置かない
 import { formatSettlementTitle } from "../format/date";
 import { formatSignedYen, formatYen } from "../format/yen";
+import { BudgetLeftoverCard, type BudgetLeftoverView } from "./budget-leftover-card";
 import { Badge, Banner } from "./feedback";
 import { Card } from "./parts";
 import type { CostGroupLabelKey } from "./settlement-steps-view";
@@ -65,6 +66,7 @@ export type SettlementDetailViewData = {
     readonly savingsNet: number;
     readonly allocation: SweepAllocationView;
   };
+  readonly budgetLeftover: BudgetLeftoverView;
   readonly transfers: readonly ChecklistTransferItem[];
 };
 
@@ -150,6 +152,8 @@ export const SettlementDetailView = (props: Props) => {
             : {})}
         />
       )}
+
+      <BudgetLeftoverCard leftover={settlement.budgetLeftover} />
 
       {/* 1. 総スイープ額・配分サマリ */}
       <Card>

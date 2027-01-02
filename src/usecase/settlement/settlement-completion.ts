@@ -62,7 +62,7 @@ export const completeSettlement = (
     const computed = computeSettlement(ready.value);
     const pm = payMonth(PlainDate.fromInstant(draft.draftStartedAt), settings.payday);
     const savedMonth = pm.isOk() ? pm.value : null;
-    const transfers = await deps.settlements.complete({
+    const saved = await deps.settlements.complete({
       payMonth: savedMonth,
       context,
       draft: refreshedDraft,
@@ -75,7 +75,7 @@ export const completeSettlement = (
       result: computed,
       now,
     });
-    if (transfers === null) {
+    if (saved === null) {
       return Result.err({ type: "CompleteConflict" } satisfies CompleteSettlementError);
     }
     const { transfers: _planned, ...resultValues } = computed;
@@ -94,7 +94,8 @@ export const completeSettlement = (
         nextVariableBudget: ready.value.nextVariableBudget,
       },
       result: resultValues,
-      transfers,
+      budgetLeftover: saved.budgetLeftover,
+      transfers: saved.transfers,
     });
   });
 

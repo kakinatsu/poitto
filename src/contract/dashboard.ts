@@ -37,6 +37,8 @@ export const DashboardBox = z.discriminatedUnion("kind", [
     name,
     cycleAmount: boundedAmount,
     weekAllowance: signedAmount,
+    /** 先週までの余り（プラス）・超過（マイナス）による今週の枠の増減。目安日を過ぎた週は null */
+    weekAllowanceChange: signedAmount.nullable(),
     weekRemaining: signedAmount,
     cycleRemaining: signedAmount,
     /** cycleRemaining のうち、平日型の枠の超過で引いた額 */

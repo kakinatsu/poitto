@@ -61,6 +61,14 @@ const makeDetailSettlement = (checkedAt: string | null = null) => ({
     savingsNet: 58_500,
     allocation: { kind: "surplus" as const, extraRepayment: 0, savings: 58_500 },
   },
+  budgetLeftover: {
+    boxes: [
+      { budgetBoxId: 1, name: "昼ごはん", leftover: 2_200 },
+      { budgetBoxId: 2, name: "それ以外", leftover: 3_500 },
+    ],
+    unrecorded: -1_200,
+    total: 4_500,
+  },
   transfers: [{ id: 701, kind: "debit_refill" as const, amount: 32_000, checkedAt }],
 });
 

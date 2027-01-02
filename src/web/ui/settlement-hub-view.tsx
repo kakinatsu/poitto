@@ -1,6 +1,7 @@
 // 精算ハブ＆履歴一覧画面（/settlements、要件 §5.3-6・§5.6、ui-design §6.7）
 import { formatSettlementTitle, formatShortDate } from "../format/date";
 import { formatSignedYen, formatYen } from "../format/yen";
+import { leftoverLabel } from "./budget-leftover-card";
 import { ConfirmDialog } from "./dialog";
 import { Badge, Banner, EmptyState } from "./feedback";
 import { ChevronRightIcon } from "./icons";
@@ -15,6 +16,7 @@ export type SettlementHubHistoryItem = {
   readonly completedAt: string;
   readonly payMonth: { readonly year: number; readonly month: number } | null;
   readonly unrecordedAmount: number;
+  readonly budgetLeftoverTotal: number;
   readonly totalSweep: number;
   readonly allocationKind: SweepAllocationView["kind"];
   readonly transfers: readonly ChecklistTransferItem[];
@@ -249,6 +251,14 @@ export const SettlementHubView = (props: Props) => {
                         </div>
                         <span className="text-muted text-xs tabular-nums">
                           {`記録漏れ ${formatSignedYen(item.unrecordedAmount)}`}
+                        </span>
+                        <span className="text-muted text-xs tabular-nums">
+                          {`${leftoverLabel(item.budgetLeftoverTotal)} `}
+                          <strong
+                            className={item.budgetLeftoverTotal < 0 ? "text-danger" : "text-text"}
+                          >
+                            {formatSignedYen(item.budgetLeftoverTotal)}
+                          </strong>
                         </span>
                       </div>
                       <div className="flex shrink-0 items-center gap-2">

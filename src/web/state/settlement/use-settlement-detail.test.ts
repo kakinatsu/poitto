@@ -54,6 +54,14 @@ const sampleSettlement = (id: number): CompletedSettlement => ({
     savingsNet: 42_000,
     allocation: { kind: "surplus", extraRepayment: 18_000, savings: 42_000 },
   },
+  budgetLeftover: {
+    boxes: [
+      { budgetBoxId: 1, name: "昼ごはん", leftover: 2_200 },
+      { budgetBoxId: 2, name: "それ以外", leftover: 3_500 },
+    ],
+    unrecorded: -1_200,
+    total: 4_500,
+  },
   transfers: [{ id: 101, kind: "debit_refill", amount: 32_000, checkedAt: null }],
 });
 

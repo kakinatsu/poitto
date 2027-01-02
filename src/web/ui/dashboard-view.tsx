@@ -1,7 +1,7 @@
 // ホーム（ダッシュボード `/`、ui-design §6.2）：精算時期バナー・予算の枠ごとのカード・精算目安
 import type { ReactNode } from "react";
 import { formatShortDate } from "../format/date";
-import { formatYen } from "../format/yen";
+import { formatSignedYen, formatYen } from "../format/yen";
 import { Badge, Banner, ProgressBar } from "./feedback";
 import { Card } from "./parts";
 import { AppShell, type NavTab } from "./shell";
@@ -24,6 +24,7 @@ export type DashboardBoxView =
       readonly name: string;
       readonly cycleAmount: number;
       readonly weekAllowance: number;
+      readonly weekAllowanceChange: number | null;
       readonly weekRemaining: number;
       readonly cycleRemaining: number;
       readonly overflowReceived: number;
@@ -85,6 +86,14 @@ const renderAmountRow = (label: string, amount: number) => (
   </div>
 );
 
+// 増減がない週と、目安日を過ぎて枠を割り振らない週は出さない
+const renderAllowanceChange = (change: number | null) =>
+  change === null || change === 0 ? null : (
+    <p className="text-muted text-xs tabular-nums wrap-anywhere">
+      {`${change > 0 ? "先週までの余りから" : "先週までの超過から"} ${formatSignedYen(change)}`}
+    </p>
+  );
+
 const weekdayBoxNames = (boxes: readonly DashboardBoxView[]): string =>
   boxes
     .filter((box) => box.kind === "weekday")
@@ -134,6 +143,7 @@ const renderBoxCard = (box: DashboardBoxView, weekdayNames: string) => {
             <p className="text-muted text-xs tabular-nums wrap-anywhere">
               {`今週の枠 ${formatYen(box.weekAllowance)}`}
             </p>
+            {renderAllowanceChange(box.weekAllowanceChange)}
           </div>
           {renderCycleSection(box.name, box.cycleRemaining, box.cycleAmount)}
           {box.dailyGuide === null ? null : renderAmountRow("1日の目安", box.dailyGuide)}

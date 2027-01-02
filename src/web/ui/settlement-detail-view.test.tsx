@@ -80,6 +80,14 @@ const makeDetail = (overrides?: Partial<SettlementDetailViewData>): SettlementDe
     savingsNet: -15_000,
     allocation: { kind: "deficit", shortfall: 15_000 },
   },
+  budgetLeftover: {
+    boxes: [
+      { budgetBoxId: 1, name: "昼ごはん", leftover: 2_200 },
+      { budgetBoxId: 2, name: "それ以外", leftover: 3_500 },
+    ],
+    unrecorded: -1_200,
+    total: 4_500,
+  },
   transfers: [
     { id: 301, kind: "debit_return", amount: 10_000, checkedAt: null },
     {
@@ -119,6 +127,8 @@ describe("SettlementDetailView（ui-design §6.7 精算詳細 UI）", () => {
     expect(screen.getByText(/来月枠は削らず貯金口座から補填しました/)).toBeDefined();
     expect(screen.queryByText("貯金から出した額")).toBeNull();
     expect(screen.queryByText("差し引き")).toBeNull();
+
+    expect(screen.getByText("予算の余り").nextElementSibling?.textContent).toBe("+4,500円");
 
     // 計算結果（API の値をそのまま出す）
     expect(screen.getByText("-45,000円")).toBeDefined();
@@ -185,6 +195,14 @@ describe("SettlementDetailView（ui-design §6.7 精算詳細 UI）", () => {
             savingsNet: 43_400,
             allocation: { kind: "surplus", extraRepayment: 18_600, savings: 43_400 },
           },
+          budgetLeftover: {
+            boxes: [
+              { budgetBoxId: 1, name: "昼ごはん", leftover: 2_200 },
+              { budgetBoxId: 2, name: "それ以外", leftover: 3_500 },
+            ],
+            unrecorded: -1_200,
+            total: 4_500,
+          },
           transfers: [
             {
               id: 402,
@@ -232,6 +250,14 @@ describe("SettlementDetailView（ui-design §6.7 精算詳細 UI）", () => {
             savingsNet: -60_000,
             allocation: { kind: "surplus", extraRepayment: 20_000, savings: 40_000 },
           },
+          budgetLeftover: {
+            boxes: [
+              { budgetBoxId: 1, name: "昼ごはん", leftover: 2_200 },
+              { budgetBoxId: 2, name: "それ以外", leftover: 3_500 },
+            ],
+            unrecorded: -1_200,
+            total: 4_500,
+          },
           transfers: [
             { id: 501, kind: "extra_repayment", label: "返済先", amount: 20_000, checkedAt: null },
             { id: 502, kind: "savings_withdrawal", amount: 60_000, checkedAt: null },
@@ -267,6 +293,14 @@ describe("SettlementDetailView（ui-design §6.7 精算詳細 UI）", () => {
             fromSavingsTotal: 100_000,
             savingsNet: -110_000,
             allocation: { kind: "deficit", shortfall: 10_000 },
+          },
+          budgetLeftover: {
+            boxes: [
+              { budgetBoxId: 1, name: "昼ごはん", leftover: 2_200 },
+              { budgetBoxId: 2, name: "それ以外", leftover: 3_500 },
+            ],
+            unrecorded: -1_200,
+            total: 4_500,
           },
           transfers: [{ id: 601, kind: "savings_withdrawal", amount: 110_000, checkedAt: null }],
         })}

@@ -330,6 +330,14 @@ describe("SettlementWizardScreen（画面操作とエラー表示パターンの
               savingsNet: 140_000,
               allocation: { kind: "surplus", extraRepayment: 0, savings: 140_000 },
             },
+            budgetLeftover: {
+              boxes: [
+                { budgetBoxId: 1, name: "昼ごはん", leftover: 2_200 },
+                { budgetBoxId: 2, name: "それ以外", leftover: 3_500 },
+              ],
+              unrecorded: -1_200,
+              total: 4_500,
+            },
             transfers: [
               { id: 1, kind: "debit_refill", amount: 32_000, checkedAt: transferCheckedAt },
               { id: 2, kind: "savings", amount: 140_000, checkedAt: null },
