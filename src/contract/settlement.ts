@@ -1,5 +1,11 @@
 import { z } from "zod";
-import { boundedAmount, nonNegativeAmount, nonNegativeInputAmount, positiveAmount } from "./amount";
+import {
+  boundedAmount,
+  nonNegativeAmount,
+  nonNegativeInputAmount,
+  positiveAmount,
+  signedAmount,
+} from "./amount";
 import { Balances } from "./balances";
 import { instant, plainMonth } from "./calendar";
 import { ConfirmedCostLine } from "./cost-line";
@@ -44,6 +50,15 @@ export const SettlementTransfer = z.discriminatedUnion("kind", [
 ]);
 export type SettlementTransfer = z.infer<typeof SettlementTransfer>;
 
+/** 精算したサイクルの、予算の余り（Issue #203）。マイナスは超過。total は枠ごとの余りと unrecorded の合計 */
+export const BudgetLeftover = z.strictObject({
+  boxes: z.array(z.strictObject({ budgetBoxId: entityId, name, leftover: signedAmount })),
+  /** 余りに足す記録漏れ。result.unrecordedAmount の符号を反転した額 */
+  unrecorded: signedAmount,
+  total: signedAmount,
+});
+export type BudgetLeftover = z.infer<typeof BudgetLeftover>;
+
 /** 完了した精算（要件 §5.6、domain-design §3.5・§7.7.1・Issue #102 補足） */
 export const CompletedSettlement = z.strictObject({
   id: entityId,
@@ -61,6 +76,7 @@ export const CompletedSettlement = z.strictObject({
     nextVariableBudget: boundedAmount,
   }),
   result: SettlementResultValues,
+  budgetLeftover: BudgetLeftover,
   transfers: z.array(SettlementTransfer),
 });
 export type CompletedSettlement = z.infer<typeof CompletedSettlement>;

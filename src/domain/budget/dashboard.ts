@@ -6,7 +6,7 @@ import type { BudgetBoxId } from "../ids";
 import { type BoundedYen, type LinearYen, Yen } from "../money/yen";
 import type { CycleBudgetBox } from "./budget-box";
 import { type CarryOver, carryOver } from "./carry-over";
-import { weekAllowance } from "./week-allowance";
+import { weekAllowance, weekAllowanceChange } from "./week-allowance";
 
 /**
  * 今のサイクルで集計した合計。サイクルの境目で 0 から数え直す。
@@ -59,6 +59,8 @@ export type BoxView =
       readonly budgetBoxId: BudgetBoxId;
       readonly cycleAmount: BoundedYen;
       readonly weekAllowance: Yen;
+      /** 先週までの余り・超過による今週の枠の増減。目安日を過ぎた週は null */
+      readonly weekAllowanceChange: Yen | null;
       readonly weekRemaining: Yen;
       readonly cycleRemaining: Yen;
       /** サイクルの残りのうち、平日型の枠の超過で引いた額 */
@@ -101,7 +103,12 @@ const NO_OVERFLOW: Overflow = {
 export const buildDashboard = (input: DashboardInput): DashboardView => {
   // 週初め：今週の月曜日。サイクルの開始日が今週の途中なら、サイクルの開始日（要件 §6）
   const weekStart = PlainDate.later(PlainDate.weekStart(input.today), input.cycleStart);
-  const dates: Dates = { today: input.today, weekStart, target: input.settlementTargetDate };
+  const dates: Dates = {
+    today: input.today,
+    cycleStart: input.cycleStart,
+    weekStart,
+    target: input.settlementTargetDate,
+  };
   const pastDays = DateRange.days(DateRange.fromUntil(input.cycleStart, input.today));
   const usageOf = (box: CycleBudgetBox): BoxUsage => input.usage.get(box.budgetBoxId) ?? NO_USAGE;
   const carryOverOf = (box: WeekdayBox): CarryOver =>
@@ -142,6 +149,7 @@ type PeriodBox = Extract<CycleBudgetBox, { kind: "period" }>;
 
 type Dates = {
   readonly today: PlainDate;
+  readonly cycleStart: PlainDate;
   readonly weekStart: PlainDate;
   readonly target: PlainDate;
 };
@@ -191,6 +199,7 @@ const periodView = (box: PeriodBox, usage: BoxUsage, overflow: Overflow, dates: 
     budgetBoxId: box.budgetBoxId,
     cycleAmount: box.cycleAmount,
     weekAllowance: allowance,
+    weekAllowanceChange: weekAllowanceChange(allowance, box.cycleAmount, dates),
     // 今週の残り ＝ 今週の枠 − 今週のその枠の支出合計 − 今週の超過
     weekRemaining: Yen.combine([allowance], [usage.sinceWeekStartTotal, overflow.sinceWeekStart]),
     // 枠のサイクルの残り ＝ 枠のサイクルの額 − 当サイクルのその枠の支出合計 − 超過の合計

@@ -2441,6 +2441,18 @@
                               "minimum": -9007199254740991,
                               "maximum": 9007199254740991
                             },
+                            "weekAllowanceChange": {
+                              "anyOf": [
+                                {
+                                  "type": "integer",
+                                  "minimum": -9007199254740991,
+                                  "maximum": 9007199254740991
+                                },
+                                {
+                                  "type": "null"
+                                }
+                              ]
+                            },
                             "weekRemaining": {
                               "type": "integer",
                               "minimum": -9007199254740991,
@@ -2475,6 +2487,7 @@
                             "name",
                             "cycleAmount",
                             "weekAllowance",
+                            "weekAllowanceChange",
                             "weekRemaining",
                             "cycleRemaining",
                             "overflowReceived",
@@ -2996,6 +3009,18 @@
                                 "minimum": -9007199254740991,
                                 "maximum": 9007199254740991
                               },
+                              "weekAllowanceChange": {
+                                "anyOf": [
+                                  {
+                                    "type": "integer",
+                                    "minimum": -9007199254740991,
+                                    "maximum": 9007199254740991
+                                  },
+                                  {
+                                    "type": "null"
+                                  }
+                                ]
+                              },
                               "weekRemaining": {
                                 "type": "integer",
                                 "minimum": -9007199254740991,
@@ -3030,6 +3055,7 @@
                               "name",
                               "cycleAmount",
                               "weekAllowance",
+                              "weekAllowanceChange",
                               "weekRemaining",
                               "cycleRemaining",
                               "overflowReceived",
@@ -5760,6 +5786,56 @@
                       ],
                       "additionalProperties": false
                     },
+                    "budgetLeftover": {
+                      "type": "object",
+                      "properties": {
+                        "boxes": {
+                          "type": "array",
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "budgetBoxId": {
+                                "type": "integer",
+                                "minimum": 1,
+                                "maximum": 9007199254740991
+                              },
+                              "name": {
+                                "type": "string",
+                                "minLength": 1,
+                                "maxLength": 50
+                              },
+                              "leftover": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "budgetBoxId",
+                              "name",
+                              "leftover"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "unrecorded": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        },
+                        "total": {
+                          "type": "integer",
+                          "minimum": -9007199254740991,
+                          "maximum": 9007199254740991
+                        }
+                      },
+                      "required": [
+                        "boxes",
+                        "unrecorded",
+                        "total"
+                      ],
+                      "additionalProperties": false
+                    },
                     "transfers": {
                       "type": "array",
                       "items": {
@@ -5972,6 +6048,7 @@
                     "payMonth",
                     "input",
                     "result",
+                    "budgetLeftover",
                     "transfers"
                   ],
                   "additionalProperties": false
@@ -10905,6 +10982,56 @@
                             ],
                             "additionalProperties": false
                           },
+                          "budgetLeftover": {
+                            "type": "object",
+                            "properties": {
+                              "boxes": {
+                                "type": "array",
+                                "items": {
+                                  "type": "object",
+                                  "properties": {
+                                    "budgetBoxId": {
+                                      "type": "integer",
+                                      "minimum": 1,
+                                      "maximum": 9007199254740991
+                                    },
+                                    "name": {
+                                      "type": "string",
+                                      "minLength": 1,
+                                      "maxLength": 50
+                                    },
+                                    "leftover": {
+                                      "type": "integer",
+                                      "minimum": -9007199254740991,
+                                      "maximum": 9007199254740991
+                                    }
+                                  },
+                                  "required": [
+                                    "budgetBoxId",
+                                    "name",
+                                    "leftover"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "unrecorded": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              },
+                              "total": {
+                                "type": "integer",
+                                "minimum": -9007199254740991,
+                                "maximum": 9007199254740991
+                              }
+                            },
+                            "required": [
+                              "boxes",
+                              "unrecorded",
+                              "total"
+                            ],
+                            "additionalProperties": false
+                          },
                           "transfers": {
                             "type": "array",
                             "items": {
@@ -11117,6 +11244,7 @@
                           "payMonth",
                           "input",
                           "result",
+                          "budgetLeftover",
                           "transfers"
                         ],
                         "additionalProperties": false

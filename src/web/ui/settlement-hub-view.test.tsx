@@ -35,6 +35,7 @@ const makeHistoryItems = (): readonly SettlementHubHistoryItem[] => [
     completedAt: "2026-12-27T15:00:00.000Z",
     payMonth: { year: 2026, month: 12 },
     unrecordedAmount: -3000,
+    budgetLeftoverTotal: -2300,
     totalSweep: -15_000,
     allocationKind: "deficit",
     transfers: [
@@ -48,6 +49,7 @@ const makeHistoryItems = (): readonly SettlementHubHistoryItem[] => [
     completedAt: "2026-11-27T05:00:00.000Z",
     payMonth: { year: 2026, month: 11 },
     unrecordedAmount: 2000,
+    budgetLeftoverTotal: 4500,
     totalSweep: 100_000_000_000,
     allocationKind: "surplus",
     transfers: [
@@ -66,6 +68,7 @@ const makeHistoryItems = (): readonly SettlementHubHistoryItem[] => [
     completedAt: "2026-10-27T05:00:00.000Z",
     payMonth: null,
     unrecordedAmount: 0,
+    budgetLeftoverTotal: 0,
     totalSweep: 0,
     allocationKind: "surplus",
     transfers: [],
@@ -96,6 +99,7 @@ describe("SettlementHubView（ui-design §6.7 精算ハブ＆履歴一覧 UI）"
       completedAt: "2026-12-27T15:00:00.000Z",
       payMonth: { year: 2026, month: 12 },
       unrecordedAmount: 0,
+      budgetLeftoverTotal: 800,
       totalSweep: 60_000,
       allocationKind: "surplus",
       transfers: [{ id: 301, kind: "savings_withdrawal", amount: 60_000, checkedAt: null }],
@@ -164,6 +168,12 @@ describe("SettlementHubView（ui-design §6.7 精算ハブ＆履歴一覧 UI）"
     expect(screen.getAllByText("記録漏れ -3,000円").length).toBeGreaterThanOrEqual(2);
     expect(screen.getByText("記録漏れ +2,000円")).toBeDefined();
     expect(screen.getByText("+100,000,000,000円")).toBeDefined();
+    // 予算の余り：合計だけを、超過・余り・0 円で出し分ける
+    expect(screen.getByText("-2,300円").parentElement?.textContent).toBe("予算の超過 -2,300円");
+    expect(screen.getByText("+4,500円").parentElement?.textContent).toBe("予算の余り +4,500円");
+    expect(screen.getByText("0円", { selector: "strong" }).parentElement?.textContent).toBe(
+      "予算の余り 0円",
+    );
 
     fireEvent.click(screen.getByRole("button", { name: /2026年11月分（11月27日確定）/ }));
     expect(props.onOpenDetail).toHaveBeenCalledWith(11);

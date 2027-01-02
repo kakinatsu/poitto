@@ -94,6 +94,8 @@ describe("buildDashboard（要件 §5.1・§6、domain-design §3.6）", () => {
           cycleAmount: 38_000,
           // floor(28,000 × 7 ÷ 24)
           weekAllowance: 8_166,
+          // 8,166 − floor(38,000 × 7 ÷ 31)
+          weekAllowanceChange: -414,
           weekRemaining: 6_166,
           cycleRemaining: 26_000,
           overflowReceived: 0,
@@ -122,6 +124,7 @@ describe("buildDashboard（要件 §5.1・§6、domain-design §3.6）", () => {
       budgetBoxId: 2,
       cycleAmount: 38_000,
       weekAllowance: 8_580,
+      weekAllowanceChange: 0,
       weekRemaining: 8_580,
       cycleRemaining: 38_000,
       overflowReceived: 0,

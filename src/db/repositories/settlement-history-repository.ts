@@ -30,12 +30,13 @@ import {
   settlementTransfers,
 } from "../schema";
 import { readBalances, readCostLine, readTransfer } from "../settlement-draft-row";
+import { readBudgetLeftover, selectBoxSpending } from "./budget-leftover-query";
 
 export const settlementHistoryRepository = (
   db: Database,
 ): Pick<SettlementRepository, "listCompleted" | "setTransferCheck"> => ({
   async listCompleted(): Promise<CompletedSettlementList> {
-    const [rows, lineRows, balanceRows, transferRows, fromSavingsRows] = await db.batch([
+    const [rows, lineRows, balanceRows, transferRows, fromSavingsRows, boxRows] = await db.batch([
       db
         .select({
           settlement: settlements,
@@ -71,6 +72,7 @@ export const settlementHistoryRepository = (
         .from(expenses)
         .where(eq(expenses.fromSavings, 1))
         .groupBy(expenses.cycleId),
+      selectBoxSpending(db),
     ]);
 
     const linesBySettlement = new Map<number, ConfirmedCostLine[]>();
@@ -125,6 +127,10 @@ export const settlementHistoryRepository = (
       const netBalance = readYen(
         nonNull(row.netBalance, "settlements.net_balance"),
         "settlements.net_balance",
+      );
+      const unrecordedAmount = readYen(
+        nonNull(row.unrecordedAmount, "settlements.unrecorded_amount"),
+        "settlements.unrecorded_amount",
       );
       const fromSavingsTotal = fromSavingsByCycle.get(row.cycleId) ?? Yen.zero;
       const extraRepayment = valid(
@@ -198,10 +204,7 @@ export const settlementHistoryRepository = (
             nonNull(row.expectedNetBalance, "settlements.expected_net_balance"),
             "settlements.expected_net_balance",
           ),
-          unrecordedAmount: readYen(
-            nonNull(row.unrecordedAmount, "settlements.unrecorded_amount"),
-            "settlements.unrecorded_amount",
-          ),
+          unrecordedAmount,
           fromSavingsTotal,
           flowSweep,
           mainRequired: readYen(
@@ -215,6 +218,7 @@ export const settlementHistoryRepository = (
           savingsNet,
           allocation,
         },
+        budgetLeftover: readBudgetLeftover(boxRows, row.cycleId, unrecordedAmount),
         transfers: transfersBySettlement.get(row.id) ?? [],
       };
     });

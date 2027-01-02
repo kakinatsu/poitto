@@ -120,6 +120,7 @@ export const SettlementWizardScreen = ({ onAppStateChanged, onNavigate }: Props)
         completed === null
           ? null
           : {
+              budgetLeftover: completed.budgetLeftover,
               unrecordedAmount: completed.result.unrecordedAmount,
               totalSweep: completed.result.totalSweep,
               nextVariableBudget: completed.input.nextVariableBudget,

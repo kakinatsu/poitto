@@ -21,6 +21,7 @@ const periodBox = {
   name: "それ以外",
   cycleAmount: 30_000,
   weekAllowance: 7_500,
+  weekAllowanceChange: -500,
   weekRemaining: -500,
   cycleRemaining: 22_000,
   overflowReceived: 0,
@@ -53,6 +54,12 @@ describe("WeekdayToday・DashboardBox", () => {
     expect(DashboardBox.safeParse({ ...weekdayBox, today: {} }).success).toBe(false);
     expect(DashboardBox.safeParse({ ...periodBox, weekAllowance: undefined }).success).toBe(false);
     expect(DashboardBox.safeParse({ ...weekdayBox, weekAllowance: 0 }).success).toBe(false);
+    // 増減は、目安日を過ぎた週だけ null になる。整数の円に限る
+    expect(DashboardBox.safeParse({ ...periodBox, weekAllowanceChange: null }).success).toBe(true);
+    expect(DashboardBox.safeParse({ ...periodBox, weekAllowanceChange: undefined }).success).toBe(
+      false,
+    );
+    expect(DashboardBox.safeParse({ ...periodBox, weekAllowanceChange: 0.5 }).success).toBe(false);
   });
   it("平日型の貯めた分は 0 以上。今日の超過は、引いた枠の名前と 1 以上の額か null", () => {
     const overflowToday = { fromBoxName: "それ以外", amount: 1 };

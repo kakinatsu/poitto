@@ -42,6 +42,14 @@ const settlement = (id: number, cycleId: number, completedAt: string): Completed
     savingsNet: 0,
     allocation: { kind: "surplus", extraRepayment: 0, savings: 0 },
   },
+  budgetLeftover: {
+    boxes: [
+      { budgetBoxId: 1, name: "昼ごはん", leftover: 2_200 },
+      { budgetBoxId: 2, name: "それ以外", leftover: 3_500 },
+    ],
+    unrecorded: -1_200,
+    total: 4_500,
+  },
   transfers: [],
 });
 

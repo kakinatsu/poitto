@@ -1,5 +1,7 @@
 // 月次精算ウィザード全体のレイアウト・固定バー・確認ダイアログ（ui-design §3.1・§5.2・§6.6）
+
 import { formatSignedYen, formatYen } from "../format/yen";
+import type { BudgetLeftoverView } from "./budget-leftover-card";
 import { ConfirmDialog } from "./dialog";
 import { Banner } from "./feedback";
 import {
@@ -108,6 +110,7 @@ type Props = {
     readonly canComplete: boolean;
   };
   readonly step5: {
+    readonly budgetLeftover: BudgetLeftoverView;
     readonly unrecordedAmount: number;
     readonly totalSweep: number;
     readonly nextVariableBudget: number;

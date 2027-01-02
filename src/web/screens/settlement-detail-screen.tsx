@@ -37,6 +37,7 @@ const toDetailData = (settlement: CompletedSettlementData): SettlementDetailView
     savingsNet: settlement.result.savingsNet,
     allocation: settlement.result.allocation,
   },
+  budgetLeftover: settlement.budgetLeftover,
   transfers: settlement.transfers,
 });
 

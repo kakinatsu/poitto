@@ -171,5 +171,14 @@ export const completedSettlementResponse = (
     nextVariableBudget: entry.input.nextVariableBudget,
   },
   result: resultValuesResponse(entry.result),
+  budgetLeftover: {
+    boxes: entry.budgetLeftover.boxes.map((box) => ({
+      budgetBoxId: box.budgetBoxId,
+      name: box.name,
+      leftover: box.leftover,
+    })),
+    unrecorded: entry.budgetLeftover.unrecorded,
+    total: entry.budgetLeftover.total,
+  },
   transfers: entry.transfers.map(transferResponse),
 });

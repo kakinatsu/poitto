@@ -97,6 +97,7 @@ describe("getDashboard（要件 §5.1・§6）", () => {
           budgetBoxId: 2,
           cycleAmount: 20_000,
           weekAllowance: 4_444,
+          weekAllowanceChange: 0,
           weekRemaining: 4_444,
           cycleRemaining: 20_000,
           overflowReceived: 0,
@@ -129,6 +130,7 @@ describe("getDashboard（要件 §5.1・§6）", () => {
       budgetBoxId: 2,
       cycleAmount: 20_000,
       weekAllowance: 4_444,
+      weekAllowanceChange: 0,
       weekRemaining: 3_244,
       cycleRemaining: 18_800,
       overflowReceived: 0,
@@ -146,6 +148,9 @@ describe("getDashboard（要件 §5.1・§6）", () => {
     const r = (await getDashboard(deps)).unwrap();
     expect(r.view.boxes[1]).toMatchObject({
       cycleRemaining: 9_500,
+      // 前週に使いすぎた分だけ、均等割り floor(20,000 × 7 ÷ 18) から減る
+      weekAllowance: 5_000,
+      weekAllowanceChange: -2_777,
     });
   });
 

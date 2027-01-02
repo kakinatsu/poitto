@@ -636,3 +636,53 @@ it("貯金から出す印の編集で残高の写し直しになり、確定と�
   expect(list.settlements[0]).toEqual(second);
   expect(list.settlements[1]).toEqual(past);
 });
+
+it("予算の余りを確定時と履歴で同じ値で返し、貯金から出した支出を除き、記録漏れを引く", async () => {
+  const { call, deps } = await setup();
+  const category = (id: number | null, name: string, budgetBoxId: number) => ({
+    id,
+    name,
+    budgetBoxId,
+    archived: false,
+  });
+  const putCategories = async (categories: readonly ReturnType<typeof category>[]) =>
+    expect((await call("PUT", "/api/categories", { categories })).status).toBe(200);
+  await putCategories([category(1, "食品", 2), category(null, "昼食", 1)]);
+  // 昼ごはんの枠は 0 円なので、500 円はまるごと昼ごはんの超過になる（それ以外には移さない）
+  await expense(call, 4_000);
+  await call("POST", "/api/expenses", { amount: 500, categoryId: 2 });
+  await call("POST", "/api/expenses", { amount: 9_000, categoryId: 1, fromSavings: true });
+  await prepare(call);
+  const first = success(await complete(call));
+  const unrecorded = -first.result.unrecordedAmount;
+  expect(unrecorded).not.toBe(0);
+  expect(first.budgetLeftover).toEqual({
+    boxes: [
+      { budgetBoxId: 1, name: "昼ごはん", leftover: -500 },
+      { budgetBoxId: 2, name: "それ以外", leftover: 26_000 },
+    ],
+    unrecorded,
+    total: 25_500 + unrecorded,
+  });
+  expect((await history(call))[0]).toEqual(first);
+
+  // 支出のない次のサイクルは、枠の額がまるごと余る。前のサイクルの支出は混ざらない
+  deps.clock.set(jst("2026-12-28T08:00"));
+  SettlementDraftResponse.parse((await call("POST", root, {})).body);
+  await prepare(call);
+  const second = success(await complete(call));
+  expect(second.budgetLeftover.boxes.map((box) => box.leftover)).toEqual([0, 30_000]);
+
+  // 内訳は、いまのカテゴリの割り当てで集計する。割り当てを変えても、合計は変わらない
+  await putCategories([category(1, "食品", 1), category(2, "昼食", 1)]);
+  const [latest, moved] = await history(call);
+  expect(latest).toEqual(second);
+  expect(moved?.budgetLeftover).toEqual({
+    boxes: [
+      { budgetBoxId: 1, name: "昼ごはん", leftover: -4_500 },
+      { budgetBoxId: 2, name: "それ以外", leftover: 30_000 },
+    ],
+    unrecorded,
+    total: first.budgetLeftover.total,
+  });
+});

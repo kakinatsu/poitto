@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import {
+  BudgetLeftover,
   CheckTransferParams,
   CheckTransferRequest,
   CheckTransferResponse,
@@ -51,6 +52,14 @@ const settlement = {
     sweepReduction: 0,
     savingsNet: -6_200,
     allocation: { kind: "deficit", shortfall: 6_200 },
+  },
+  budgetLeftover: {
+    boxes: [
+      { budgetBoxId: 1, name: "昼ごはん", leftover: 2_200 },
+      { budgetBoxId: 2, name: "それ以外", leftover: 3_500 },
+    ],
+    unrecorded: -1_200,
+    total: 4_500,
   },
   transfers: [
     { id: 1, kind: "debit_refill", amount: 48_000, checkedAt: null },
@@ -134,5 +143,25 @@ describe("取り消し・振替チェック", () => {
     expect(
       CheckTransferResponse.parse({ id: 1, kind: "savings", amount: 100, checkedAt: null }),
     ).toEqual({ id: 1, kind: "savings", amount: 100, checkedAt: null });
+  });
+});
+
+describe("BudgetLeftover（予算の余り）", () => {
+  const leftover = settlement.budgetLeftover;
+  it("余り・超過のどちらの符号も受け付け、欠けた値と小数を拒む", () => {
+    const over = { ...leftover, unrecorded: 500, total: -2_300 };
+    expect(BudgetLeftover.parse(over)).toEqual(over);
+    for (const key of ["boxes", "unrecorded", "total"]) {
+      expect(BudgetLeftover.safeParse(omit(leftover, key)).success).toBe(false);
+    }
+    expect(BudgetLeftover.safeParse({ ...leftover, total: 0.5 }).success).toBe(false);
+    expect(BudgetLeftover.safeParse({ ...leftover, extra: 1 }).success).toBe(false);
+    expect(BudgetLeftover.safeParse({ ...leftover, boxes: [{}] }).success).toBe(false);
+    expect(
+      BudgetLeftover.safeParse({
+        ...leftover,
+        boxes: [{ budgetBoxId: 1, name: "昼ごはん", leftover: -1, extra: 1 }],
+      }).success,
+    ).toBe(false);
   });
 });

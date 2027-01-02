@@ -20,6 +20,7 @@ const periodBox: DashboardBoxView = {
   name: "それ以外",
   cycleAmount: 38_000,
   weekAllowance: 9_500,
+  weekAllowanceChange: 0,
   weekRemaining: 6_200,
   cycleRemaining: 24_700,
   overflowReceived: 0,
@@ -72,6 +73,19 @@ describe("DashboardView（ui-design §6.2 予算の枠ごとのホーム）", ()
     expect(screen.queryByText("貯金から出した額（今月）")).toBeNull();
     expect(screen.queryByText("全体であといくら")).toBeNull();
     expect(screen.queryByText("実質あと使える額")).toBeNull();
+  });
+
+  it.each([
+    [1_000, "先週までの余りから +1,000円"],
+    [-1_000, "先週までの超過から -1,000円"],
+  ])("今週の枠の増減 %i を、枠の下に出す", (weekAllowanceChange, text) => {
+    render(<DashboardView {...baseProps} boxes={[{ ...periodBox, weekAllowanceChange }]} />);
+    expect(screen.getByText("今週の枠 9,500円").nextElementSibling?.textContent).toBe(text);
+  });
+
+  it.each([0, null])("今週の枠の増減が %s なら出さない", (weekAllowanceChange) => {
+    render(<DashboardView {...baseProps} boxes={[{ ...periodBox, weekAllowanceChange }]} />);
+    expect(screen.queryByText(/先週までの/u)).toBeNull();
   });
 
   it("貯金から出した額が 1 円以上のときだけ合計行を出す", () => {
@@ -149,6 +163,7 @@ describe("DashboardView（ui-design §6.2 予算の枠ごとのホーム）", ()
             name: longPeriod,
             cycleAmount: 0,
             weekAllowance: -5_000,
+            weekAllowanceChange: 0,
             weekRemaining: -12_000,
             cycleRemaining: 0,
             overflowReceived: 0,

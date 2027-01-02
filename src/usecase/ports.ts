@@ -36,6 +36,7 @@ import type {
 } from "../domain/recurring-cost/recurring-cost";
 import type { InitialSetup, Settings } from "../domain/settings/settings";
 import type { Balances } from "../domain/settlement/balances";
+import type { BudgetLeftover } from "../domain/settlement/budget-leftover";
 import type { SettlementResult } from "../domain/settlement/compute-settlement";
 import type { CheckedTransfer } from "../domain/settlement/previous-outflow";
 import type { SettlementDraft } from "../domain/settlement/settlement-draft";
@@ -265,6 +266,9 @@ export type SavedTransfer = Transfer & {
   readonly checkedAt: Instant | null;
 };
 
+/** 確定の書き込みのあとに読み出した値 */
+export type SavedCompletion = Pick<CompletedSettlementRecord, "transfers" | "budgetLeftover">;
+
 export type CompletedSettlementRecord = {
   readonly payMonth: PlainMonth | null;
   readonly id: SettlementId;
@@ -280,6 +284,7 @@ export type CompletedSettlementRecord = {
     readonly nextVariableBudget: BoundedYen;
   };
   readonly result: Omit<SettlementResult, "transfers">;
+  readonly budgetLeftover: BudgetLeftover;
   readonly transfers: readonly SavedTransfer[];
 };
 
@@ -299,7 +304,7 @@ export interface SettlementRepository {
   loadDraftContext(): Promise<DraftContext | null>;
   startDraft(cycleId: CycleId, lines: readonly CostLine[], now: Instant): Promise<void>;
   saveDraft(id: SettlementId, cycleId: CycleId, write: DraftStepWrite): Promise<boolean>;
-  complete(command: CompleteSettlementCommand): Promise<readonly SavedTransfer[] | null>;
+  complete(command: CompleteSettlementCommand): Promise<SavedCompletion | null>;
   latestUndoContext(): Promise<UndoContext | null>;
   undo(plan: UndoPlan, nextCycleId: CycleId): Promise<boolean>;
   listCompleted(): Promise<CompletedSettlementList>;

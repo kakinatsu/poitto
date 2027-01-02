@@ -24,6 +24,7 @@ const periodBox = {
   name: "それ以外",
   cycleAmount: 50_000,
   weekAllowance: 12_000,
+  weekAllowanceChange: 0,
   weekRemaining: 12_000,
   cycleRemaining: 20_000,
   overflowReceived: 0,

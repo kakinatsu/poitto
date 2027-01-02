@@ -34,6 +34,7 @@ const toHistoryItem = (settlement: CompletedSettlementData): SettlementHubHistor
   completedAt: settlement.completedAt,
   payMonth: settlement.payMonth,
   unrecordedAmount: settlement.result.unrecordedAmount,
+  budgetLeftoverTotal: settlement.budgetLeftover.total,
   totalSweep: settlement.result.totalSweep,
   allocationKind: settlement.result.allocation.kind,
   transfers: settlement.transfers,

@@ -15,6 +15,7 @@ import {
 } from "../schema";
 import { sweepRuleColumns } from "../settings-row";
 import { readTransfer, writeBalances, writeCostLines } from "../settlement-draft-row";
+import { readBudgetLeftover, selectBoxSpending } from "./budget-leftover-query";
 
 export const settlementCompletionRepository = (
   db: Database,
@@ -131,7 +132,7 @@ export const settlementCompletionRepository = (
         );
       const target = sql`(SELECT s.id FROM settlements s JOIN cycles c ON c.id=s.cycle_id WHERE s.id=${draft.id} AND s.status='draft' AND c.closed_at=${time})`;
       try {
-        const [, , , , , , completed, insertedTransfers] = await db.batch([
+        const [, , , , , , completed, insertedTransfers, boxRows] = await db.batch([
           db
             .update(cycles)
             .set({ closedAt: time })
@@ -198,9 +199,13 @@ export const settlementCompletionRepository = (
             .from(settlementTransfers)
             .where(eq(settlementTransfers.settlementId, draft.id))
             .orderBy(asc(settlementTransfers.sortOrder), asc(settlementTransfers.id)),
+          selectBoxSpending(db, eq(cycleBudgetBoxes.cycleId, cycle.id)),
         ]);
         if (completed.length === 0) return null;
-        return insertedTransfers.map(readTransfer);
+        return {
+          transfers: insertedTransfers.map(readTransfer),
+          budgetLeftover: readBudgetLeftover(boxRows, cycle.id, result.unrecordedAmount),
+        };
       } catch (error) {
         if (failedWith(error, "settlement completion conflict")) return null;
         throw error;
